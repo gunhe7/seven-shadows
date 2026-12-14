@@ -1,0 +1,1847 @@
+// UI: 홈 / 구슬 도감 / 게임(HUD, 보드, 사이드바, 구슬 트레이) / 오버레이
+// 게임 상태는 읽기만 하고, 변경은 항상 ctl.act(action) 으로 규칙 엔진에 보낸다.
+import { CONFIG, DECK_SIZE } from './config.js';
+import { sfx, isMuted, setMuted } from './sound.js';
+import {
+  N,
+  COL_LABELS,
+  lineIndex,
+  lineCells,
+  getUnit,
+  unitAt,
+  aliveUnits,
+  isSmoked,
+  trackedBy,
+  activeBarriers,
+  playerName,
+  fireDelay,
+  wheelCount,
+  isReal,
+  realsLost,
+  colorName,
+} from './state.js';
+import {
+  executeOptions,
+  canPlaceAt,
+  canExecuteNow,
+  executeTargets,
+  executeAttackers,
+  canLoad,
+  canDraw,
+  receiverOf,
+  legalMoves,
+} from './rules.js';
+import {
+  CARD_DEFS,
+  zoneCells,
+  infoText,
+  shockwavePushes,
+  swapPartners,
+  canPlaceBarrier,
+  cardPlayable,
+  scanCount,
+} from './cards.js';
+import { ICONS, CARD_ICON, CARD_TINT, logIcon, orbStyle } from './icons.js';
+
+const MEMO = ['', 'X', '?', '!'];
+const MEMO_CLASS = ['', 'memo-x', 'memo-q', 'memo-e'];
+const STEP_DEG = 360 / CONFIG.WHEEL_SLOTS; // 원판 한 칸 각도
+// public/assets/wheel.webp (1254 x 1254) 의 구멍 7개: 중심 좌표와 안쪽 지름 (px, 그림에서 측정).
+// 0 = 12시 구멍, 시계 방향. 그림이 완전히 대칭이 아니라서 구멍마다 따로 맞춘다.
+const WHEEL_IMG = 1254;
+const HOLES = [
+  [622, 280, 265.5],
+  [910.6, 423, 263],
+  [966.8, 723.9, 260],
+  [770, 951.5, 257],
+  [460, 950.5, 255],
+  [271.2, 722.9, 259],
+  [332.4, 421.5, 261],
+];
+const ORB_FILL = 292 / 286; // 구슬 그림 한 칸(292px) 안에서 구슬 지름(약 286px) 보정
+/** 원판이 회전한 횟수 = 본 게임 턴 수 (매 턴 시작에 1칸) */
+const spinCount = (s) => (s.phase === 'play' || s.phase === 'over' ? s.turn : 0);
+/** 원판 칸 i 의 카드가 들어 있는 그림 구멍 번호 */
+const holeOf = (s, i) => (((i - spinCount(s)) % CONFIG.WHEEL_SLOTS) + CONFIG.WHEEL_SLOTS) % CONFIG.WHEEL_SLOTS;
+/** 구멍 위치/크기 CSS 변수 */
+function holeVars(h, fill = 1) {
+  const [x, y, d] = HOLES[h];
+  return { '--hx': `${((x / WHEEL_IMG) * 100).toFixed(3)}%`, '--hy': `${((y / WHEEL_IMG) * 100).toFixed(3)}%`, '--hd': ((d / WHEEL_IMG) * fill).toFixed(4) };
+}
+const setVars = (node, vars) => Object.entries(vars).forEach(([k, v]) => node.style.setProperty(k, v));
+const UNITS_PER_SIDE = CONFIG.START_UNITS.length / 2;
+/** 모바일(세로 좁은 화면) 레이아웃인지 - style.css 의 @media (max-width: 760px) 와 같은 기준 */
+const MOBILE = () => window.matchMedia('(max-width: 760px)').matches;
+/** 마우스 오버가 없는 터치 화면 */
+const TOUCH = () => window.matchMedia('(hover: none)').matches;
+const key = (r, c) => `${r},${c}`;
+
+// -- 벌집 보드 기하: 칸 폭 100 기준 (뾰족한 위쪽 육각형, 홀수 행 반 칸 밀림) --
+const HEX_H = 115.47; // 폭 100 육각형의 높이
+const ROW_P = 86.6; // 행 간격
+const BOARD_W = (N + 0.5) * 100;
+const BOARD_H = Math.round((N - 1) * ROW_P + HEX_H);
+const hexCenter = (r, c) => [(c + 0.5 * (r & 1)) * 100 + 50, r * ROW_P + HEX_H / 2];
+/** 칸 위치 CSS 변수 */
+const hp = (r, c) => `--r:${r};--c:${c};--o:${r & 1}`;
+const AXES = [
+  ['row', '가로'],
+  ['q', '사선 \\'],
+  ['s', '사선 /'],
+];
+
+// 그림자 말: 두건 쓴 실루엣 + 빛나는 눈 + 찢어진 망토 자락
+const SHADOW_FIG = /* html */ `
+<svg class="fig" viewBox="0 0 100 120" aria-hidden="true">
+  <path class="cloak" d="M50 5C31 5 21 21 21 40c0 10 3 17 7 22C17 72 11 90 7 113l12-7 10 10 11-9 10 10 10-10 11 9 10-10 12 7c-4-23-10-41-21-51 4-5 7-12 7-22C79 21 69 5 50 5z"/>
+  <path class="fold" d="M50 62c-6 14-8 30-8 50M58 64c4 13 6 28 6 44"/>
+  <ellipse class="face" cx="50" cy="42" rx="15" ry="17"/>
+  <path class="eyes" d="M38 40l10 3-1 3-9-3zM62 40l-10 3 1 3 9-3z"/>
+</svg>`;
+
+// -- 홈 배경: 네 개의 그림자 실루엣 ------------
+const FIG = 'M60 0C86 0 102 22 102 50c0 18-8 31-17 39l37 22 14 300H-14L0 111l37-22c-9-8-17-21-17-39C20 22 34 0 60 0z';
+const HOME_ART = /* html */ `
+<svg class="home-art" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="figB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5d86c4" stop-opacity=".5"/><stop offset=".75" stop-color="#16243d" stop-opacity=".15"/><stop offset="1" stop-color="#0a1120" stop-opacity="0"/></linearGradient>
+    <linearGradient id="figO" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f99e1a" stop-opacity=".85"/><stop offset=".7" stop-color="#7a3d0c" stop-opacity=".2"/><stop offset="1" stop-color="#0a1120" stop-opacity="0"/></linearGradient>
+    <radialGradient id="glow" cx=".72" cy=".42" r=".55"><stop offset="0" stop-color="#2a4f86" stop-opacity=".55"/><stop offset="1" stop-color="#0a1120" stop-opacity="0"/></radialGradient>
+    <pattern id="hexgrid" width="60" height="104" patternUnits="userSpaceOnUse"><path d="M30 0l30 17v35L30 69 0 52V17zM30 69v35" fill="none" stroke="#9fc2ff" stroke-opacity=".05" stroke-width="1.5"/></pattern>
+  </defs>
+  <rect width="1600" height="900" fill="url(#glow)"/>
+  <rect width="1600" height="900" fill="url(#hexgrid)"/>
+  <g class="figs">
+    <path class="fig f1" d="${FIG}" fill="url(#figB)" transform="translate(880 330) scale(1.15)"/>
+    <path class="fig f2" d="${FIG}" fill="url(#figB)" transform="translate(1340 300) scale(1.25)"/>
+    <path class="fig f3" d="${FIG}" fill="url(#figB)" transform="translate(1060 250) scale(1.45)"/>
+    <path class="fig f4 real" d="${FIG}" fill="url(#figO)" transform="translate(1180 200) scale(1.7)"/>
+  </g>
+  <path d="M0 760L1600 660V900H0z" fill="#0b2a6e" opacity=".75"/>
+  <path d="M0 760L1600 660" stroke="#0b1d45" stroke-width="6" fill="none"/>
+</svg>`;
+
+const MODE_ART = (a, b) => /* html */ `
+<svg class="mode-art" viewBox="0 0 160 90" aria-hidden="true">
+  ${Array.from({ length: 5 }, (_, i) => `<path d="M${12 + i * 32} 22l10 6v12l-10 6-10-6V28z" fill="${a}" opacity="${i === 2 ? 1 : 0.45}"/>`).join('')}
+  ${Array.from({ length: 5 }, (_, i) => `<path d="M${12 + i * 32} 50l10 6v12l-10 6-10-6V56z" fill="${b}" opacity="${i === 3 ? 1 : 0.45}"/>`).join('')}
+</svg>`;
+
+const TEMPLATE = /* html */ `
+<section id="menu" class="screen home">
+  ${HOME_ART}
+  <div class="home-content">
+    <div class="logo">
+      <div class="logo-mark"><i></i><i></i><i></i><i></i><i></i><i></i><i class="real"></i></div>
+      <h1><span class="logo-en">SEVEN SHADOWS</span><span class="logo-ko">일곱 개의 그림자</span></h1>
+      <p class="tagline">벌집 위의 그림자들, 그중 둘이 진짜. 먼저 모두 찾아내는 쪽이 승리한다.</p>
+    </div>
+    <nav class="home-nav" id="homeNav">
+      <button class="nav-btn primary" data-nav="play">${ICONS.play()}<span>플레이</span></button>
+      <button class="nav-btn" data-nav="codex">${ICONS.book()}<span>구슬 도감</span></button>
+      <button class="nav-btn" data-open-rules>${ICONS.rules()}<span>게임 방법</span></button>
+    </nav>
+    <div class="mode-pick hidden" id="modePick">
+      <button class="back-link" data-nav="main">${ICONS.back()}<span>뒤로</span></button>
+      <h2 class="section-title">모드 선택</h2>
+      <div class="modes">
+        <button class="mode-card" data-mode="ai">${MODE_ART('#3fb4ff', '#ff4655')}<span class="mode-tag">솔로</span><b>컴퓨터와 대전</b><small>추리 AI를 상대로 실력을 시험합니다.</small></button>
+        <button class="mode-card" data-mode="hotseat">${MODE_ART('#3fb4ff', '#ff4655')}<span class="mode-tag">2인</span><b>로컬 대전</b><small>한 화면에서 번갈아 플레이합니다. 차례가 바뀌면 화면이 가려집니다.</small></button>
+        <button class="mode-card" data-mode="online">${MODE_ART('#ffc53a', '#3fb4ff')}<span class="mode-tag">온라인</span><b>온라인 대전</b><small>방 코드나 링크를 친구에게 보내 각자의 기기에서 대전합니다.</small></button>
+      </div>
+    </div>
+  </div>
+  <footer class="home-foot"><span>PROTOTYPE</span><span>${N} x ${N} &nbsp;/&nbsp; ${UNITS_PER_SIDE} UNITS &nbsp;/&nbsp; ${DECK_SIZE} ORBS</span></footer>
+</section>
+
+<section id="codex" class="screen codex hidden">
+  <header class="page-head">
+    <button class="back-link" data-nav="main">${ICONS.back()}<span>홈</span></button>
+    <h2 class="section-title">구슬 도감</h2>
+    <span class="page-sub">구슬 ${DECK_SIZE}개 &nbsp;/&nbsp; 시작 보유 구슬 ${CONFIG.HAND_START}개 &nbsp;/&nbsp; 최대 ${CONFIG.HAND_MAX}개</span>
+  </header>
+  <div class="codex-grid">${Object.entries(CARD_DEFS)
+    .map(
+      ([t, d]) => `
+    <article class="codex-card" style="${orbStyle(t)}">
+      <div class="codex-art"><span class="orb">${CARD_ICON[t]}</span><span class="codex-count">x${CONFIG.DECK[t]}</span></div>
+      <div class="codex-body"><b>${d.name}</b><p>${d.desc}</p></div>
+    </article>`,
+    )
+    .join('')}</div>
+</section>
+
+<section id="game" class="screen game hidden">
+  <header class="hud">
+    <div class="team-plate p0" id="plate0"></div>
+    <div class="hud-center"><span class="hud-turn" id="turnLabel"></span><span class="hud-sub" id="turnSub"></span></div>
+    <div class="team-plate p1" id="plate1"></div>
+    <div class="hud-tools">
+      <button class="icon-btn" data-open-rules title="게임 방법">${ICONS.rules()}</button>
+      <button class="icon-btn" id="soundBtn" title="소리 켜기/끄기">${isMuted() ? ICONS.soundOff() : ICONS.soundOn()}</button>
+      <button class="icon-btn" id="menuBtn" title="메뉴">${ICONS.more()}</button>
+    </div>
+  </header>
+  <main class="body">
+    <section class="stage" id="stage">
+      <p class="hint" id="hint"></p>
+      <div class="stage-row">
+      <div class="arena" id="arena">
+        <div class="col-labels">${[...COL_LABELS].map((ch) => `<span>${ch}</span>`).join('')}</div>
+        <div class="row-labels">${Array.from({ length: N }, (_, i) => `<span>${i + 1}</span>`).join('')}</div>
+        <div class="board" id="board">
+          <div class="cells" id="cells"></div>
+          <div class="layer" id="overlayLayer"></div>
+          <div class="layer" id="scanLayer"></div>
+          <svg class="layer fx" id="fxSvg" viewBox="0 0 ${BOARD_W} ${BOARD_H}" preserveAspectRatio="none"></svg>
+          <div class="layer" id="unitLayer"></div>
+        </div>
+      </div>
+      <div class="wheel-dock" id="wheelDock"></div>
+      </div>
+    </section>
+    <aside class="sidebar">
+      <section class="panel turn-panel">
+        <div class="panel-head"><span id="turnWho"></span><span class="ap" id="ap"></span></div>
+        <div class="actions" id="actions"></div>
+      </section>
+      <section class="panel wheel-panel">
+        <div class="panel-head"><span class="label" id="oppWheelLabel">원판 도착 순서</span><span class="next-fire" id="oppNext"></span></div>
+        <ol class="arrivals" id="oppWheel"></ol>
+      </section>
+      <section class="panel log-panel">
+        <div class="panel-head"><span class="label">전투 기록</span></div>
+        <ol class="log" id="log"></ol>
+      </section>
+    </aside>
+  </main>
+  <footer class="tray" id="tray"></footer>
+</section>
+
+<div id="curtain" class="overlay curtain hidden"><div class="curtain-inner"><span class="curtain-bar"></span><h2></h2><p></p><span class="btn primary">준비 완료</span></div></div>
+<div id="modal" class="overlay hidden"><div class="alert"><h3></h3><p></p><div class="alert-btns"></div></div></div>
+<div id="rules" class="overlay hidden"><div class="sheet">
+  <div class="sheet-head"><h3>게임 방법</h3><button class="btn ghost" data-close-rules>닫기</button></div>
+  <div class="sheet-body">
+    <ul class="rules">
+      <li><b>목표</b>상대 본체 ${CONFIG.REALS}기를 모두 처형하면 승리합니다.</li>
+      <li><b>준비</b>중앙선 기준 자기 진영(4줄)에 매 게임 무작위로 놓이는 말 ${UNITS_PER_SIDE}개 중 ${CONFIG.REALS}개를 몰래 본체로 정합니다. 나머지는 분신입니다.</li>
+      <li><b>시작</b>각자 구슬 ${CONFIG.HAND_START}개를 받고 동전 던지기로 블루(선공)와 레드를 정합니다. 레드가 누가 먼저 배치할지 정하고, 번갈아 1개씩 공용 원판에 구슬을 놓습니다. 배치가 끝나면 블루부터 시작합니다.</li>
+      <li><b>공용 원판</b>원판 ${CONFIG.WHEEL_SLOTS}칸 하나를 둘이 함께 씁니다. 매 턴 시작마다 시계 방향으로 1칸 돌고, 12시에 온 구슬의 능력을 <b>그 턴의 플레이어</b>가 사용합니다(누가 놓았는지 상관없음). <b>구슬은 원판에서 사라지지 않고</b> 계속 돌며 ${CONFIG.WHEEL_SLOTS}턴마다 다시 12시에 옵니다. 칸이 ${CONFIG.WHEEL_SLOTS}개(홀수)라 한 바퀴마다 <b>쓰는 사람이 번갈아 바뀝니다</b>. 게임 시작 때 한 칸에는 무작위 특수 구슬이 미리 놓여 있습니다. 칸의 숫자는 도착까지 남은 턴, 색은 그때 쓰게 될 플레이어입니다.</li>
+      <li><b>턴</b>매 턴 <b>행동력(AP) ${CONFIG.AP_PER_TURN}</b>. <b>말 1칸 이동</b>(맞닿은 빈칸)은 1 AP, <b>구슬 뽑기</b>는 ${CONFIG.DRAW_AP} AP, <b>원판에 구슬 놓기</b>는 ${CONFIG.LOAD_AP} AP입니다. 보유 구슬을 원판 칸에 끌어다 놓으면 그 칸의 구슬과 <b>교체</b>되고, 빠진 구슬은 <b>내 주머니</b>로 섞여 들어갑니다(12시 칸 제외).</li>
+      <li><b>보드</b>벌집 모양의 육각 칸입니다. 한 칸에 맞닿은 칸은 6개입니다.</li>
+      <li><b>처형</b>내 차례에 <b>한 번</b>, <b>AP 없이</b> 처형할 수 있습니다. <b>내 말과 맞닿은</b> 상대 말 하나를 고릅니다. 처형 기회는 <b>게임 전체에서 ${CONFIG.EXECUTE_CHANCES}번</b>이고, 맞히든 빗나가든 1번씩 씁니다. 대상이 본체면 그 본체가 쓰러집니다. 분신이면 <b>대상만 사라지고</b> 턴이 끝납니다. 남은 기회가 상대의 남은 본체 수보다 적어지면(더 이길 수 없으면) <b>패배</b>합니다.</li>
+      <li><b>구슬</b>정보 구슬(상대 본체 추리, 결과는 쓴 사람만 봄)과 전술 구슬(치환, 연막 등)이 있습니다. ${Object.values(CARD_DEFS)
+        .map((d) => `<b>${d.name}</b> ${d.desc}`)
+        .join(' ')}</li>
+      <li><b>구슬</b>구슬은 행동으로만 뽑습니다(보유 최대 ${CONFIG.HAND_MAX}개). 원판은 모두에게 공개되고 보유 구슬만 비밀입니다.</li>
+      <li><b>메모</b>상대 말을 우클릭(휴대폰은 길게 누르기)하면 X(분신), ?(의심), !(본체) 순으로 표시됩니다. 메모 버튼을 켜면 누를 때마다 바뀝니다.</li>
+      <li><b>단축키</b>E 턴 종료, M 메모, R 라인 방향(가로 / 사선 두 방향), Esc 취소</li>
+    </ul>
+  </div>
+</div></div>
+<div id="lobby" class="overlay hidden"><div class="sheet lobby">
+  <div class="sheet-head"><h3>온라인 대전</h3><button class="btn ghost" data-lobby-close>닫기</button></div>
+  <div class="sheet-body">
+    <section class="lobby-sec">
+      <b class="lobby-title">방 만들기</b>
+      <p class="lobby-sub">방을 만들면 P1(방장)이 됩니다. 코드나 링크를 상대에게 보내세요.</p>
+      <button class="btn primary block" data-lobby-host>방 만들기</button>
+      <div class="lobby-code hidden" id="lobbyCode"></div>
+    </section>
+    <section class="lobby-sec">
+      <b class="lobby-title">방 참가</b>
+      <p class="lobby-sub">받은 방 코드 5자리를 입력하세요. 참가하면 P2가 됩니다.</p>
+      <div class="lobby-join"><input id="lobbyInput" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="코드" /><button class="btn primary" data-lobby-join>참가</button></div>
+    </section>
+    <p class="lobby-status" id="lobbyStatus"></p>
+    <p class="lobby-note">기기끼리 직접 연결합니다(WebRTC). 일부 회사망 / 학교망에서는 연결되지 않을 수 있습니다.</p>
+  </div>
+</div></div>
+<div id="toasts" class="toasts"></div>
+`;
+
+export function createUI(root, ctl) {
+  root.innerHTML = TEMPLATE;
+  const $ = (sel) => root.querySelector(sel);
+  const el = {
+    menu: $('#menu'),
+    codex: $('#codex'),
+    homeNav: $('#homeNav'),
+    modePick: $('#modePick'),
+    game: $('#game'),
+    stage: $('#stage'),
+    board: $('#board'),
+    cells: $('#cells'),
+    overlayLayer: $('#overlayLayer'),
+    scanLayer: $('#scanLayer'),
+    fxSvg: $('#fxSvg'),
+    unitLayer: $('#unitLayer'),
+    hint: $('#hint'),
+    log: $('#log'),
+    turnLabel: $('#turnLabel'),
+    turnSub: $('#turnSub'),
+    plates: [$('#plate0'), $('#plate1')],
+    turnWho: $('#turnWho'),
+    ap: $('#ap'),
+    actions: $('#actions'),
+    tray: $('#tray'),
+    dock: $('#wheelDock'),
+    oppWheel: $('#oppWheel'),
+    oppWheelLabel: $('#oppWheelLabel'),
+    oppNext: $('#oppNext'),
+    curtain: $('#curtain'),
+    modal: $('#modal'),
+    rules: $('#rules'),
+    lobby: $('#lobby'),
+    toasts: $('#toasts'),
+  };
+
+  let ui = freshUI();
+  let coinPending = null;
+  function freshUI() {
+    return {
+      tool: 'move', // move | execute | card
+      selected: null,
+      card: null, // { uid, type, data }
+      pending: null, // 장착하려고 고른 보유 구슬 { uid, type } -> 원판 칸 선택 대기
+      drag: null, // 끌고 있는 보유 구슬 uid
+      spin: 0, // 원판 회전 애니메이션 시각
+      swapA: null, // 원판 배치 바꾸기: 먼저 고른 칸
+      hover: null,
+      lineAxis: 'row',
+      memoMode: false,
+      setupPicks: [],
+      setupStep: 'place', // 세팅: 'place' 말 배치 -> 'real' 본체 지정
+      memos: [{}, {}],
+      logKey: '',
+      trayKey: '',
+      dockKey: '',
+      tokens: new Map(), // 원판 구슬 토큰 (uid -> { node, angle })
+    };
+  }
+
+  // -- 정적 DOM -------------------------------
+  const cellEls = [];
+  for (let r = 0; r < N; r++)
+    for (let c = 0; c < N; c++) {
+      const d = document.createElement('div');
+      d.className = 'cell';
+      d.setAttribute('style', hp(r, c));
+      if ((c + (r % 3)) % 3 === 0) d.classList.add('alt');
+      el.cells.appendChild(d);
+      cellEls.push(d);
+    }
+  const cellEl = (r, c) => cellEls[r * N + c];
+  const unitEls = new Map();
+
+  // 보드 옆 원판 지름 = 보드 한 변 x WHEEL_RATIO
+  const WHEEL_RATIO = 0.62;
+  const fit = () => {
+    if (MOBILE()) {
+      // 모바일(세로): 보드가 화면 폭을 꽉 채우고, 원판은 그 아래
+      const w = window.innerWidth - 18 - 5 - 34 - 12; // 행 라벨 + 간격 + 보드 테두리 + 여백
+      const cell = Math.max(22, Math.floor(w / (N + 0.5)));
+      el.game.style.setProperty('--cell', `${cell}px`);
+      el.game.style.setProperty('--wsize', `${Math.round(Math.min(window.innerWidth * 0.62, 300))}px`);
+      return;
+    }
+    // 보드 프레임(약 17px x 2) + 좌표 라벨 + 원판 간격만큼 뺀다
+    const w = el.stage.clientWidth - 40 - 44 - 70;
+    const h = el.stage.clientHeight - 64 - 60;
+    // 육각 칸 폭 = --cell, 보드 = (N + 0.5) 폭 x BOARD_H/100 높이
+    const cell = Math.max(28, Math.floor(Math.min(h / (BOARD_H / 100), w / (N + 0.5 + N * WHEEL_RATIO * 1.12))));
+    el.game.style.setProperty('--cell', `${cell}px`);
+    // 원판 아래 12시 구슬 설명 + 버튼(약 280px)이 들어갈 높이는 남긴다
+    const wsize = Math.max(200, Math.min(cell * N * WHEEL_RATIO, (el.stage.clientHeight - 66 - 280) / 1.05));
+    el.game.style.setProperty('--wsize', `${Math.round(wsize)}px`);
+  };
+  new ResizeObserver(fit).observe(el.stage);
+  window.addEventListener('resize', fit);
+
+  // 터치: 상대 말을 길게 누르면 메모 (우클릭 대신)
+  let pressTimer = null;
+  el.board.addEventListener(
+    'touchstart',
+    (e) => {
+      clearTimeout(pressTimer);
+      const t = e.touches[0];
+      pressTimer = setTimeout(() => {
+        pressTimer = 'fired';
+        const s = S_();
+        const cell = cellFromEvent({ clientX: t.clientX, clientY: t.clientY, target: document.elementFromPoint(t.clientX, t.clientY) });
+        const u = s && cell ? unitAt(s, cell[0], cell[1]) : null;
+        const vw = V_().viewer;
+        if (u && isPlayer(vw) && u.owner !== vw && s.phase === 'play') {
+          cycleMemo(u.id);
+          navigator.vibrate?.(15);
+        }
+      }, 480);
+    },
+    { passive: true },
+  );
+  const cancelPress = () => pressTimer !== 'fired' && clearTimeout(pressTimer);
+  el.board.addEventListener('touchmove', cancelPress, { passive: true });
+  el.board.addEventListener('touchend', (e) => {
+    if (pressTimer === 'fired') e.preventDefault(); // 길게 누른 뒤 뒤따르는 클릭 무시
+    else clearTimeout(pressTimer);
+    pressTimer = null;
+  });
+
+  // -- 헬퍼 -----------------------------------
+  const S_ = () => ctl.getState();
+  const V_ = () => ctl.getView();
+  const viewer = () => {
+    const s = S_();
+    if (!s) return null;
+    return s.phase === 'over' ? 'all' : V_().viewer;
+  };
+  const isPlayer = (v) => v === 0 || v === 1;
+  const canInteract = () => {
+    const s = S_();
+    const v = V_();
+    return s && ['order', 'placement', 'play'].includes(s.phase) && !v.locked && v.viewer === s.current;
+  };
+  const inPlay = () => S_()?.phase === 'play' && canInteract();
+  const fmtText = (t) =>
+    t
+      .replace(/\{arrow\}/g, `<span class="inline-ic">${ICONS.arrow()}</span>`)
+      .replace(/\{swap\}/g, `<span class="inline-ic">${ICONS.swapArrows()}</span>`)
+      .replace(/\[([A-I]\d(?:~[A-I]\d)?)\]/g, '<span class="coord">$1</span>');
+
+  function cellFromEvent(e) {
+    const rect = el.board.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * BOARD_W;
+    const y = ((e.clientY - rect.top) / rect.height) * BOARD_H;
+    let best = null;
+    for (let r = 0; r < N; r++)
+      for (let c = 0; c < N; c++) {
+        const [cx, cy] = hexCenter(r, c);
+        const d = (cx - x) ** 2 + (cy - y) ** 2;
+        if (!best || d < best.d) best = { r, c, d };
+      }
+    return best && best.d < 58 * 58 ? [best.r, best.c] : null;
+  }
+
+  function cancelSelection() {
+    ui.tool = 'move';
+    ui.selected = null;
+    ui.card = null;
+    ui.pending = null;
+    ui.swapA = null;
+    render();
+  }
+
+  /** 현재 모드에서 강조할 칸/유닛 */
+  function highlights(s) {
+    const h = { cells: new Set(), own: new Set(), enemy: new Set(), sel: new Set() };
+    if (s.phase === 'setup' && ui.setupStep === 'place' && !V_().locked) {
+      if (ui.selected) {
+        h.sel.add(ui.selected);
+        for (const r of CONFIG.START_ROWS[s.setupPlayer]) for (let c = 0; c < N; c++) if (canPlaceAt(s, s.setupPlayer, r, c) && !unitAt(s, r, c)) h.cells.add(key(r, c));
+      }
+      return h;
+    }
+    if (!inPlay() || ui.memoMode) return h;
+    const me = s.current;
+    const mine = aliveUnits(s, me);
+    const theirs = aliveUnits(s, 1 - me);
+    if (ui.selected) h.sel.add(ui.selected);
+    if (ui.tool === 'move') {
+      // 기본 선택 도구: 1칸 이동할 수 있는 칸 + 처형 대상
+      if (ui.selected) {
+        for (const m of legalMoves(s, ui.selected)) h.cells.add(key(m.r, m.c));
+        executeTargets(s, ui.selected).forEach((id) => h.enemy.add(id));
+      }
+    } else if (ui.tool === 'execute') {
+      if (ui.selected) executeTargets(s, ui.selected).forEach((id) => h.enemy.add(id));
+      else executeAttackers(s).forEach((id) => h.own.add(id));
+    } else if (ui.tool === 'card') {
+      const { type, data } = ui.card;
+      if (data.unit) h.sel.add(data.unit);
+      if (data.a) h.sel.add(data.a);
+      switch (type) {
+        case 'scan':
+          (data.ids || []).forEach((id) => h.sel.add(id));
+          theirs.filter((u) => !(data.ids || []).includes(u.id)).forEach((u) => h.enemy.add(u.id));
+          break;
+        case 'swap':
+          if (data.a) swapPartners(s, data.a).forEach((id) => h.own.add(id));
+          else mine.filter((u) => swapPartners(s, u.id).length).forEach((u) => h.own.add(u.id));
+          break;
+        case 'remoteSwap':
+          mine.filter((u) => u.id !== data.a).forEach((u) => h.own.add(u.id));
+          break;
+        case 'shockwave':
+          mine.filter((u) => shockwavePushes(s, u.id).length).forEach((u) => h.own.add(u.id));
+          break;
+        case 'tracker':
+          theirs.forEach((u) => h.enemy.add(u.id));
+          break;
+        case 'barrier':
+          for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (canPlaceBarrier(s, r, c)) h.cells.add(key(r, c));
+          break;
+        case 'sonar':
+        case 'smoke':
+          mine.forEach((u) => h.own.add(u.id));
+          break;
+        case 'compare':
+        case 'chain':
+        case 'pinpoint':
+          theirs.filter((u) => u.id !== data.a).forEach((u) => h.enemy.add(u.id));
+          break;
+      }
+    }
+    return h;
+  }
+
+  // -- 렌더 -----------------------------------
+  function render() {
+    const s = S_();
+    if (!s) return;
+    const vw = viewer();
+    const interact = canInteract();
+    const placing = s.phase === 'setup' && ui.setupStep === 'place' && !V_().locked;
+    if (!interact) {
+      if (!placing) ui.selected = null;
+      ui.card = null;
+      ui.pending = null;
+      ui.swapA = null;
+      ui.tool = 'move';
+    }
+    // 동전 던지기로 블루가 P2가 되면 팀 색을 맞바꾼다
+    el.game.classList.toggle('swap-colors', s.phase !== 'setup' && s.blue === 1);
+    if (ui.selected) {
+      const su = getUnit(s, ui.selected);
+      if (!su || !su.alive || su.owner !== (placing ? s.setupPlayer : s.current)) ui.selected = null;
+    }
+    const inHand = (uid) => s.cards[s.current].hand.some((c) => c.uid === uid);
+    // ui.card = 사용 중인 발동 대기 구슬, ui.pending = 장착하려고 고른 보유 구슬
+    if ((ui.card && (!s.armed || s.armed.uid !== ui.card.uid)) || (ui.pending && !inHand(ui.pending.uid))) {
+      ui.card = null;
+      ui.pending = null;
+      ui.tool = 'move';
+    }
+    const h = highlights(s);
+    renderHud(s);
+    renderCells(s, h);
+    renderOverlays(s);
+    renderUnits(s, vw, h);
+    renderScans(s);
+    renderTurnPanel(s, interact);
+    renderTray(s, vw, interact);
+    renderDock(s, vw, interact);
+    renderOppWheel(s, vw);
+    renderHint(s, interact);
+    renderLog(s, vw);
+  }
+
+  function renderHud(s) {
+    const PH = { setup: ['준비', '본체 지정'], order: ['준비', '배치 순서 선택'], placement: ['배치', `${playerName(s.current)} 배치 중`] };
+    el.turnLabel.textContent = PH[s.phase] ? PH[s.phase][0] : s.phase === 'over' ? '종료' : `턴 ${s.turn}`;
+    el.turnSub.textContent = PH[s.phase]
+      ? PH[s.phase][1]
+      : s.phase === 'play'
+        ? `${playerName(s.current)} 차례`
+        : `${playerName(s.winner)} 승리`;
+    for (const p of [0, 1]) {
+      const pc = s.cards[p];
+      const left = CONFIG.REALS - realsLost(s, p); // 처형된 본체 수는 공개 정보
+      const segs = Array.from({ length: CONFIG.REALS }, (_, k) => `<i class="${k < left ? 'on' : ''}"></i>`).join('');
+      const active = ['order', 'placement', 'play'].includes(s.phase) && s.current === p;
+      const who = s.mode === 'ai' ? (p === 1 ? '컴퓨터' : '플레이어') : s.mode === 'online' ? (p === ctl.me() ? '나' : '상대') : `플레이어 ${p + 1}`;
+      const tag = s.phase === 'setup' ? who : `${who} / ${colorName(s, p)}${p === s.blue ? ' 선공' : ''}`;
+      const alive = aliveUnits(s, p).length;
+      el.plates[p].classList.toggle('active', active);
+      el.plates[p].innerHTML = `
+        <div class="plate-id"><b>${playerName(p)}</b><small>${tag}</small></div>
+        <div class="plate-energy"><span class="segs">${segs}</span><small>본체 ${left}/${CONFIG.REALS}</small></div>
+        <div class="plate-miss" title="남은 처형 기회 (게임 전체 ${CONFIG.EXECUTE_CHANCES}번)">${Array.from(
+          { length: CONFIG.EXECUTE_CHANCES },
+          (_, k) => `<i class="${k < s.execLeft[p] ? 'on' : ''}"></i>`,
+        ).join('')}<small>처형 ${s.execLeft[p]}</small></div>
+        <div class="plate-stats">
+          <span title="남은 말"><em class="mini-hex"></em>${alive}</span>
+          ${s.phase === 'setup' ? '' : `<span title="보유 구슬">${ICONS.hand()}${pc.hand.length}</span><span title="주머니">${ICONS.deck()}${pc.deck.length}</span>`}
+        </div>`;
+    }
+  }
+
+  function renderCells(s, h) {
+    for (let r = 0; r < N; r++)
+      for (let c = 0; c < N; c++) cellEl(r, c).classList.toggle('target', h.cells.has(key(r, c)));
+    const aiming =
+      canInteract() && !ui.memoMode && ui.tool === 'card' && ['lineScan', 'zoneScan'].includes(ui.card.type);
+    el.board.classList.toggle('aiming', aiming);
+  }
+
+  function renderOverlays(s) {
+    el.overlayLayer.innerHTML =
+      activeBarriers(s)
+        .map((b) => `<div class="barrier" style="${hp(b.r, b.c)}"><span>${b.until - s.turn + 1}</span></div>`)
+        .join('');
+  }
+
+  function unitElFor(u) {
+    let d = unitEls.get(u.id);
+    if (!d) {
+      d = document.createElement('div');
+      d.className = `unit p${u.owner}`;
+      d.style.setProperty('--i', unitEls.size);
+      d.innerHTML = `
+        <span class="aura"></span>
+        <div class="hex">${SHADOW_FIG}</div>
+        <span class="uid">${u.id}</span>
+        <span class="crown">${ICONS.crown()}</span>
+        <span class="badge-exposed">노출</span>
+        <span class="badge-smoke">${ICONS.smoke()}</span>
+        <span class="ring-track"></span>
+        <span class="memo"></span>`;
+      el.unitLayer.appendChild(d);
+      unitEls.set(u.id, d);
+    }
+    return d;
+  }
+
+  function renderUnits(s, vw, h) {
+    for (const u of s.units) {
+      const d = unitElFor(u);
+      if (!u.alive) {
+        if (!d.dataset.dead) {
+          d.dataset.dead = '1';
+          d.classList.add('dying');
+          setTimeout(() => d.classList.add('gone'), 700);
+        }
+        continue;
+      }
+      d.style.setProperty('--r', u.r);
+      d.style.setProperty('--c', u.c);
+      d.style.setProperty('--o', u.r & 1);
+      let isMyReal = false;
+      if (s.phase === 'setup') isMyReal = vw === s.setupPlayer && ui.setupPicks.includes(u.id);
+      else if (vw === 'all') isMyReal = isReal(s, u.owner, u.id);
+      else if (isPlayer(vw)) isMyReal = u.owner === vw && isReal(s, vw, u.id);
+      d.classList.toggle('real', isMyReal);
+      d.classList.toggle('exposed', u.exposed);
+      d.classList.toggle('smoked', isSmoked(s, u) && (vw === 'all' || vw === u.owner));
+      d.classList.toggle('tracked', s.phase === 'play' && trackedBy(s, u) !== null);
+      d.classList.toggle('selected', h.sel.has(u.id));
+      d.classList.toggle('pickable', h.own.has(u.id) || (s.phase === 'setup' && vw === s.setupPlayer && u.owner === vw));
+      d.classList.toggle('targetable', h.enemy.has(u.id));
+      const memoEl = d.querySelector('.memo');
+      const m = isPlayer(vw) && u.owner !== vw ? ui.memos[vw][u.id] || 0 : 0;
+      memoEl.textContent = MEMO[m];
+      memoEl.className = 'memo ' + MEMO_CLASS[m];
+    }
+  }
+
+  const box = (cls, r, c, label = '') => `<div class="hexmark ${cls}" style="${hp(r, c)}">${label}</div>`;
+  const lineBox = (cls, axis, index, label = '') =>
+    lineCells(axis, index)
+      .map(([r, c], i) => box(cls, r, c, i === 0 ? label : ''))
+      .join('');
+
+  function renderScans(s) {
+    let html = '';
+    if (s.phase !== 'setup')
+      for (const sc of s.scans.filter((x) => x.turn >= s.turn - 1)) {
+        const label = `<span>${playerName(sc.player)} 스캔</span>`;
+        if (sc.kind === 'line') html += lineBox(`scan-mark p${sc.player}`, sc.axis, sc.index, label);
+        else if (sc.kind === 'cells') html += sc.cells.map(([r, c], i) => box(`scan-mark p${sc.player}`, r, c, i ? '' : label)).join('');
+        else
+          for (const id of sc.ids) {
+            const u = getUnit(s, id);
+            if (u && u.alive) html += box(`scan-mark unit-mark p${sc.player}`, u.r, u.c, `<span>${playerName(sc.player)}</span>`);
+          }
+      }
+    if (canInteract() && ui.hover && !ui.memoMode && ui.tool === 'card') {
+      const [hr, hc] = ui.hover;
+      const t = ui.card.type;
+      if (t === 'lineScan') {
+        html += lineBox(`scan-preview p${s.current}`, ui.lineAxis, lineIndex(ui.lineAxis, hr, hc));
+      } else if (t === 'zoneScan') {
+        html += zoneCells(hr, hc).map(([r, c]) => box(`scan-preview p${s.current}`, r, c)).join('');
+      }
+    }
+    el.scanLayer.innerHTML = html;
+  }
+
+  function renderTurnPanel(s, interact) {
+    if (s.phase === 'setup' && s.mode === 'online' && s.real[s.setupPlayer].length) {
+      el.turnWho.innerHTML = `<span class="who p${s.setupPlayer}">${playerName(s.setupPlayer)}</span>준비 완료`;
+      el.ap.innerHTML = '';
+      el.actions.innerHTML = `<p class="panel-note"><span class="thinking"><i></i><i></i><i></i></span>상대가 말 배치와 본체 지정을 마치기를 기다리는 중입니다.</p>`;
+      return;
+    }
+    if (s.phase === 'setup') {
+      el.turnWho.innerHTML = `<span class="who p${s.setupPlayer}">${playerName(s.setupPlayer)}</span>본체 지정`;
+      el.ap.innerHTML = '';
+      const n = ui.setupPicks.length;
+      const can = !V_().locked && n === CONFIG.REALS;
+      if (ui.setupStep === 'place') {
+        el.turnWho.innerHTML = `<span class="who p${s.setupPlayer}">${playerName(s.setupPlayer)}</span>말 배치`;
+        const off = V_().locked ? 'disabled' : '';
+        el.actions.innerHTML =
+          `<p class="gb-tip">내 말을 누르고 진영 안의 빈칸을 누르면 옮겨집니다.<br>다른 내 말을 누르면 둘의 자리가 바뀝니다.</p>` +
+          `<button class="btn block" data-act="setup-shuffle" ${off}>무작위 배치</button>` +
+          `<button class="btn primary block" data-act="setup-done" ${off}>배치 완료 - 본체 고르기</button>`;
+        return;
+      }
+      el.actions.innerHTML =
+        `<button class="btn primary block" id="confirmSetup" ${can ? '' : 'disabled'}>${can ? `${ui.setupPicks.join(', ')} 본체로 확정` : `본체로 쓸 말 ${CONFIG.REALS}개를 고르세요 (${n}/${CONFIG.REALS})`}</button>` +
+        `<button class="btn ghost block" data-act="setup-back" ${V_().locked ? 'disabled' : ''}>배치로 돌아가기</button>`;
+      return;
+    }
+    if (s.phase === 'over') {
+      el.turnWho.innerHTML = `<span class="who p${s.winner}">${playerName(s.winner)}</span>승리`;
+      el.ap.innerHTML = '';
+      el.actions.innerHTML = `<button class="btn primary block" data-act="restart">다시 하기</button><button class="btn block" data-act="menu">홈으로</button>`;
+      return;
+    }
+    const aiTurn = (s.mode === 'ai' && s.current === 1) || (s.mode === 'online' && s.current !== ctl.me());
+    const me = s.current;
+    if (s.phase === 'order') {
+      el.turnWho.innerHTML = `<span class="who p${me}">${playerName(me)}</span>레드 - 배치 순서 선택`;
+      el.ap.innerHTML = '';
+      el.actions.innerHTML = interact
+        ? `<p class="panel-note">동전 던지기에서 ${playerName(s.blue)}가 블루(선공)가 되었습니다. 레드인 당신이 공용 원판에 누가 먼저 구슬을 놓을지 정하세요.</p>
+           <button class="btn primary block" data-order="${me}">내가 먼저 배치</button>
+           <button class="btn block" data-order="${1 - me}">상대가 먼저 배치</button>`
+        : `<p class="panel-note">${playerName(me)}(레드)가 배치 순서를 정하는 중입니다.</p>`;
+      return;
+    }
+    if (s.phase === 'placement') {
+      el.turnWho.innerHTML = `<span class="who p${me}">${playerName(me)}</span>${aiTurn ? (s.mode === 'online' ? '상대 장착 중' : '컴퓨터 장착 중') : '구슬 장착'}`;
+      el.ap.innerHTML = `<span class="pip on p${me}">남은 ${s.cards[me].hand.length}개</span>`;
+      el.actions.innerHTML = `<p class="panel-note">보유 구슬 ${CONFIG.HAND_START}개를 번갈아 1개씩 공용 원판에 놓습니다. 칸의 숫자는 12시에 도착하는 턴, 색은 그 턴에 구슬을 쓰게 될 플레이어입니다. 배치가 끝나면 ${playerName(s.blue)}(블루)부터 시작합니다.</p>`;
+      return;
+    }
+    el.turnWho.innerHTML = `<span class="who p${me}">${playerName(me)}</span>${aiTurn ? (s.mode === 'online' ? '상대 차례' : '컴퓨터 차례') : '차례'}`;
+    el.ap.innerHTML =
+      `<span class="ap-label">AP</span>` +
+      Array.from({ length: CONFIG.AP_PER_TURN }, (_, k) => `<span class="ap-gem ${k < s.ap ? 'on' : ''}"></span>`).join('') +
+      `<span class="pip ${s.armed ? 'on' : ''} p${me}">발동</span>`;
+    const armed = s.armed && interact ? s.armed : null;
+    const opts = interact ? executeOptions(s) : [];
+    const noAp = s.ap <= 0;
+    // 비용 배지: AP 보석 n개, 0이면 '무료'
+    const cost = (n) =>
+      n ? `<span class="gb-cost">${'<i class="gb-gem"></i>'.repeat(n)}</span>` : '<span class="gb-cost free">무료</span>';
+    // 큼직한 게임 버튼 (색 / 아이콘 / 이름 / 짧은 상태 / 비용)
+    const tile = (attr, color, icon, label, sub, n, enabled, active = false) =>
+      `<button class="gbtn ${color} ${active ? 'active' : ''}" ${attr} ${enabled ? '' : 'disabled'}>
+        ${n === null ? '' : cost(n)}<span class="gb-ic">${icon}</span><b>${label}</b><small>${sub}</small>
+      </button>`;
+    const playable = armed && cardPlayable(s, me, armed.type);
+    const hero = armed
+      ? `<button class="gbtn hero ${playable ? 'live' : ''} ${ui.tool === 'card' ? 'active' : ''}" data-act="use" style="${orbStyle(armed.type)}">
+          <span class="gb-orb"></span>
+          <span class="gb-hero-text"><small>12시 구슬</small><b>${CARD_DEFS[armed.type].name}</b><em>${playable ? '눌러서 사용' : '쓸 대상 없음'}</em></span>
+          ${cost(0)}
+        </button>`
+      : `<button class="gbtn hero empty" data-act="use" disabled>
+          <span class="gb-orb none"></span>
+          <span class="gb-hero-text"><small>12시 구슬</small><b>${s.armed ? CARD_DEFS[s.armed.type].name : '없음'}</b><em>${s.armed ? '상대가 사용 중' : '이번 턴에 쓸 구슬 없음'}</em></span>
+        </button>`;
+    const left = s.execLeft[me];
+    const execSub = !left
+      ? '기회 없음'
+      : s.executedThisTurn
+        ? '이번 턴 사용함'
+        : `${opts.length ? `${executeTargets(s).length}명 가능` : '맞닿은 상대 없음'} / 기회 ${left}`;
+    const drawSub = s.cards[me].hand.length >= CONFIG.HAND_MAX ? '보유 최대' : '주머니에서 1개';
+    el.actions.innerHTML =
+      hero +
+      `<div class="gb-grid">` +
+      tile('data-act="execute"', 'red', ICONS.execute(), '처형', execSub, 0, opts.length > 0, interact && ui.tool === 'execute') +
+      tile('data-act="draw"', 'blue', ICONS.draw(), '구슬 뽑기', s.ap < CONFIG.DRAW_AP ? `AP ${CONFIG.DRAW_AP} 필요` : drawSub, CONFIG.DRAW_AP, interact && canDraw(s)) +
+      `</div>` +
+      tile('data-act="memo"', 'slate', ICONS.memo(), '메모', '상대 말 표시', null, isPlayer(V_().viewer), ui.memoMode) +
+      `<p class="gb-tip">내 말을 누르고 옆 칸을 누르면 1칸 이동 (1 AP)<br>보유 구슬을 원판 칸에 끌어다 놓기 (${CONFIG.LOAD_AP} AP)</p>` +
+      `<button class="btn primary block" data-act="end" ${interact ? '' : 'disabled'}>턴 종료</button>`;
+  }
+
+  /** 보유 구슬을 끌어다 놓을 수 있는 원판 칸: 배치 단계 = 빈 칸, 본 게임 = 12시 외 모든 칸(교체) */
+  function canDropOn(s, i) {
+    if (s.phase === 'placement') return !s.wheel[i];
+    return s.phase === 'play' && i !== 0;
+  }
+
+  function renderTray(s, vw, interact) {
+    if (s.phase === 'setup') {
+      const k = 'empty|setup';
+      if (ui.trayKey === k) return;
+      ui.trayKey = k;
+      el.tray.innerHTML = `<p class="tray-empty">본체를 정하면 구슬 ${CONFIG.HAND_START}개를 받고, 동전 던지기로 블루/레드를 정합니다.</p>`;
+      return;
+    }
+    const owner = isPlayer(vw) ? vw : vw === 'all' ? meOf(s) : null;
+    const pc = owner === null ? null : s.cards[owner];
+    const myTurn = interact && s.current === owner;
+    const placing = s.phase === 'placement';
+    const loadable = myTurn && (placing || canLoad(s));
+    const items = pc
+      ? pc.hand.map((c) => ({ c, playable: loadable, sel: !!ui.pending && ui.pending.uid === c.uid }))
+      : [];
+    const k = JSON.stringify([owner, s.phase, items.map((i) => [i.c.uid, i.c.type, i.playable, i.sel]), pc && pc.deck.length]);
+    if (ui.trayKey === k) return;
+    ui.trayKey = k;
+    const handHTML = pc
+      ? `<div class="hand-wrap">
+        <div class="hand">${
+          items.length
+            ? items
+                .map(
+                  ({ c, playable, sel }) => `
+          <button class="card ${sel ? 'selected' : ''}" style="${orbStyle(c.type)}" data-card="${c.uid}" ${playable ? 'draggable="true"' : 'disabled'}>
+            <span class="face"><span class="card-art">${CARD_ICON[c.type]}</span>
+            <span class="cname">${CARD_DEFS[c.type].name}</span></span>
+            <span class="pop"><b>${CARD_DEFS[c.type].name}</b>${CARD_DEFS[c.type].desc}</span>
+          </button>`,
+                )
+                .join('')
+            : '<p class="tray-empty">보유 구슬이 없습니다 - 행동으로 구슬을 뽑을 수 있습니다</p>'
+        }</div>
+      </div>
+      <div class="pile"><span class="pile-stack"></span><b>${pc.deck.length}</b><small>주머니</small><b class="sub">${pc.hand.length}<small>/${CONFIG.HAND_MAX}</small></b><small>보유 구슬</small></div>`
+      : '<p class="tray-empty">보유 구슬은 차례인 플레이어에게만 보입니다.</p>';
+    el.tray.innerHTML = `<span class="tray-label">보유 구슬</span>${handHTML}`;
+  }
+
+  /**
+   * 보드 옆 큰 공용 원판 + 12시 구슬.
+   * 원판 DOM 은 한 번만 만들고 갱신만 한다. 구슬 토큰은 구슬 uid 별로 유지되며
+   * 각도(--a)가 CSS 로 전환되어 원을 따라 미끄러진다 (회전 / 배치 바꾸기).
+   * 교체로 빠진 구슬은 보유 구슬 쪽으로 빠져나가고, 새 구슬은 튀어나오며 들어온다.
+   */
+  function renderDock(s, vw, interact) {
+    if (!el.dock.querySelector('.wheel')) buildDock();
+    const owner = isPlayer(vw) ? vw : vw === 'all' ? meOf(s) : null;
+    const myTurn = interact && s.current === owner;
+    const picking = myTurn && (ui.tool === 'slot' || !!ui.drag);
+    const swapping = false;
+    updateWheel(s, picking, swapping);
+
+    const play = s.phase === 'play';
+    const armed = play ? s.armed : null;
+    const top = play && s.wheel[0] ? s.wheel[0].card : null;
+    const using = !!armed && ui.tool === 'card';
+    const k = JSON.stringify([s.phase, s.turn, s.current, top && top.uid, armed && armed.uid, using, myTurn]);
+    if (ui.dockKey === k) return;
+    ui.dockKey = k;
+    const sub =
+      s.phase === 'setup'
+        ? '본체 지정 후 구슬을 장착합니다'
+        : play
+          ? '구슬은 원판에 남습니다 - 보유 구슬을 놓으면 교체'
+          : '번갈아 1개씩 장착';
+    el.dock.querySelector('.dock-head small').textContent = sub;
+    let info = '';
+    if (top) {
+      const def = CARD_DEFS[top.type];
+      const state = armed ? (myTurn ? '이번 턴에 능력을 쓸 수 있습니다' : `${playerName(s.current)}의 능력 사용 대기`) : '이번 턴 능력 처리 완료';
+      info = `<div class="dock-card ${armed ? 'live' : 'done'}" style="${orbStyle(top.type)}">
+          <span class="dock-art">${CARD_ICON[top.type]}</span>
+          <div class="dock-text"><small>발동 - ${playerName(s.current)} 사용</small><b>${def.name}</b><p>${def.desc}</p><em>${state}</em></div>
+        </div>
+        <div class="dock-btns">
+          <button class="btn primary" data-armed="1" ${armed && myTurn ? '' : 'disabled'}>${using ? '대상 고르는 중' : '능력 사용'}</button>
+          <button class="btn ghost" data-act="skip" ${armed && myTurn ? '' : 'disabled'}>넘기기</button>
+        </div>`;
+    } else {
+      info = `<p class="dock-note">${
+        s.phase === 'placement'
+          ? '보유 구슬을 원판 빈 칸에 번갈아 놓습니다. 칸 색 = 그 구슬이 발동 자리에 왔을 때 쓰게 될 플레이어.'
+          : '배치 단계에서 원판이 채워집니다.'
+      }</p>`;
+    }
+    el.dock.querySelector('.dock-info').innerHTML = info;
+  }
+
+  function buildDock() {
+    const sockets = Array.from(
+      { length: CONFIG.WHEEL_SLOTS },
+      (_, i) => `<button class="slot socket" data-slot="${i}" style="--a:${i * STEP_DEG}deg"></button>`,
+    ).join('');
+    const badges = Array.from({ length: CONFIG.WHEEL_SLOTS }, (_, i) => `<span class="wbadge" style="--a:${i * STEP_DEG}deg"></span>`).join('');
+    const rivets = Array.from({ length: 12 }, (_, i) => `<i style="--a:${i * 30 + 15}deg"></i>`).join('');
+    el.dock.innerHTML = `
+      <div class="dock-head"><b>공용 원판</b><small></small></div>
+      <div class="wheel shared big">
+        <div class="wheel-spin">
+          <div class="wheel-frame"><div class="rivets">${rivets}</div></div>
+          <div class="sockets">${sockets}</div>
+          <div class="tokens"></div>
+        </div>
+        <div class="badges">${badges}</div>
+        <div class="wheel-hub"><b></b><small></small></div>
+        <div class="trigger-plaque">발동</div>
+        <svg class="spin-arrow" viewBox="0 0 100 100" aria-hidden="true">
+          <path d="M18 30 A44 44 0 0 1 72 12" />
+          <path class="head" d="M64 4 L80 13 L64 22 Z" />
+        </svg>
+      </div>
+      <div class="dock-info"></div>`;
+    ui.tokens = new Map();
+  }
+
+  /** 가장 가까운 같은 방향 각도로 (회전이 원을 반대로 도는 일이 없도록) */
+  const nearAngle = (prev, base) => prev + ((((base - prev) % 360) + 540) % 360) - 180;
+
+  function updateWheel(s, picking, swapping) {
+    const wheel = el.dock.querySelector('.wheel');
+    const play = s.phase === 'play';
+    wheel.classList.toggle('live', play && !!s.armed);
+    wheel.querySelector('.wheel-hub b').textContent = play ? s.turn : wheelCount(s);
+    wheel.querySelector('.wheel-hub small').textContent = play ? '턴' : `/${CONFIG.WHEEL_SLOTS}`;
+    wheel.querySelector('.trigger-plaque').classList.toggle('on', play && !!s.armed);
+    // 원판 그림 + 칸 + 구슬이 함께 돈다 (턴마다 한 칸)
+    wheel.querySelector('.wheel-spin').style.setProperty('--spin', `${spinCount(s) * STEP_DEG}deg`);
+
+    // 칸(소켓): 클릭/드롭 대상, 받는 플레이어 색
+    const sockets = wheel.querySelectorAll('.socket');
+    const badges = wheel.querySelectorAll('.wbadge');
+    s.wheel.forEach((slot, i) => {
+      const to = receiverOf(s, i);
+      const now = play && i === 0;
+      const name = slot ? CARD_DEFS[slot.card.type].name : '빈 칸';
+      const sk = sockets[i];
+      setVars(sk, holeVars(holeOf(s, i)));
+      sk.className = [
+        'slot socket',
+        slot ? 'loaded' : 'empty',
+        now ? 'now' : '',
+        now && s.armed ? 'live' : '',
+        picking && canDropOn(s, i) ? 'pickable' : '',
+        swapping && i !== 0 ? 'swappable' : '',
+        ui.swapA === i ? 'swap-pick' : '',
+      ].join(' ');
+      sk.title = now
+        ? `${name} - 지금 발동, ${playerName(to)}가 사용 (${CONFIG.WHEEL_SLOTS}턴 뒤 다시 도착)`
+        : `${name} - ${fireDelay(i)}턴 뒤 발동, ${playerName(to)}가 사용`;
+      const b = badges[i];
+      b.className = `wbadge ${now ? 'hide' : ''}`;
+      b.textContent = fireDelay(i);
+    });
+
+    // 구슬 토큰: uid 별로 유지. 각 구슬은 그림의 구멍 하나에 꽂혀 있고, 원판과 함께 돈다.
+    // 회전 때는 구멍이 그대로라 원판만 돌고, 교체/배치 바꾸기 때만 다른 구멍으로 옮겨 간다.
+    const layer = wheel.querySelector('.tokens');
+    const seen = new Set();
+    s.wheel.forEach((slot, i) => {
+      if (!slot) return;
+      const { uid, type } = slot.card;
+      seen.add(uid);
+      const h = holeOf(s, i);
+      let t = ui.tokens.get(uid);
+      if (!t) {
+        const node = document.createElement('div');
+        node.className = 'wtoken entering';
+        node.style.cssText += ';' + orbStyle(type);
+        setVars(node, holeVars(h, ORB_FILL));
+        node.innerHTML = `<span class="gem">${CARD_ICON[type]}</span><span class="sname">${CARD_DEFS[type].name}</span>`;
+        layer.appendChild(node);
+        setTimeout(() => node.classList.remove('entering'), 600);
+        t = { node, hole: h };
+        ui.tokens.set(uid, t);
+      } else if (t.hole !== h) {
+        t.hole = h;
+        setVars(t.node, holeVars(h, ORB_FILL));
+      }
+      t.node.classList.toggle('now', play && i === 0);
+      t.node.classList.toggle('live', play && i === 0 && !!s.armed);
+    });
+    for (const [uid, t] of ui.tokens) {
+      if (seen.has(uid)) continue;
+      ui.tokens.delete(uid);
+      t.node.classList.add('leaving');
+      setTimeout(() => t.node.remove(), 550);
+    }
+  }
+
+  /** 사이드바: 공용 원판 도착 순서 (누가 어떤 구슬을 받게 되는지) */
+  function renderOppWheel(s) {
+    if (s.phase === 'setup' || s.phase === 'order') {
+      el.oppWheel.innerHTML = '<li class="empty">배치 단계에서 채워집니다</li>';
+      el.oppNext.textContent = '';
+      return;
+    }
+    const rows = [];
+    for (let i = CONFIG.WHEEL_SLOTS - 1; i >= 0; i--) {
+      const slot = s.wheel[i];
+      const to = receiverOf(s, i);
+      rows.push(
+        `<li class="to-p${to}"><b>${fireDelay(i)}</b><span>${slot ? CARD_DEFS[slot.card.type].name : '<i>빈 칸</i>'}</span><em class="p${to}">${playerName(to)}</em></li>`,
+      );
+    }
+    el.oppWheel.innerHTML = rows.join('');
+    el.oppNext.textContent = s.phase === 'placement' ? '배치 중' : '턴 뒤 / 구슬 / 사용자';
+  }
+
+  function renderHint(s, interact) {
+    let h = '';
+    if (s.phase === 'setup') {
+      h = V_().locked
+        ? ''
+        : ui.setupStep === 'place'
+          ? `<b>말 배치</b>${playerName(s.setupPlayer)}, 내 말 ${UNITS_PER_SIDE}개를 진영(내 쪽 4줄) 안에서 원하는 곳에 놓으세요.`
+          : `<b>본체 지정</b>${playerName(s.setupPlayer)}, 본체로 쓸 말 ${CONFIG.REALS}개를 고르세요. 상대에게는 보이지 않습니다.`;
+    } else if (s.phase === 'over') {
+      h = '게임이 끝났습니다. 양쪽 본체가 공개되었습니다.';
+    } else if (!interact) {
+      h =
+        s.mode === 'ai' && s.current === 1
+          ? '<span class="thinking"><i></i><i></i><i></i></span>컴퓨터가 수를 읽는 중'
+          : s.mode === 'online' && ['order', 'placement', 'play'].includes(s.phase) && s.current !== ctl.me()
+            ? '<span class="thinking"><i></i><i></i><i></i></span>상대 차례입니다'
+            : '';
+    } else if (s.phase === 'order') {
+      h = `<b>배치 순서</b>${MOBILE() ? '아래' : '오른쪽'} 패널에서 누가 먼저 원판에 구슬을 놓을지 고르세요.`;
+    } else if (s.phase === 'placement') {
+      h = ui.pending
+        ? `<b>${CARD_DEFS[ui.pending.type].name}</b>놓을 원판 빈 칸을 고르세요.<span class="esc">Esc 취소</span>`
+        : '<b>배치</b>보유 구슬 1개를 원판 빈 칸에 끌어다 놓으세요. 칸 색은 그 구슬이 도착할 때 쓰게 될 플레이어입니다.';
+    } else if (ui.memoMode) {
+      h = '메모 모드 - 상대 말을 누를 때마다 X, ?, ! 순으로 바뀝니다.';
+    } else if (ui.tool === 'slot') {
+      h = `<b>${CARD_DEFS[ui.pending.type].name}</b>놓을 원판 칸을 고르세요. 구슬이 있는 칸이면 교체되고 빠진 구슬은 내 주머니로 들어갑니다 (12시 칸 제외).<span class="esc">Esc 취소</span>`;
+    } else if (ui.tool === 'card') {
+      const def = CARD_DEFS[ui.card.type];
+      const d = ui.card.data;
+      const step = d.unit || d.a ? 1 : 0;
+      h = `<b>${def.name}</b>${def.steps[Math.min(step, def.steps.length - 1)]}`;
+      if (ui.card.type === 'scan') h += ` (${(d.ids || []).length}/${scanCount(s, s.current)})`;
+      if (ui.card.type === 'lineScan')
+        h += `<span class="seg">${AXES.map(([a, label]) => `<button class="${ui.lineAxis === a ? 'on' : ''}" data-axis="${a}">${label}</button>`).join('')}</span>`;
+      h += '<span class="esc">Esc 취소</span>';
+    } else if (ui.tool === 'execute') {
+      h = ui.selected ? `<b>처형</b>${ui.selected}가 공격할 상대 말을 고르세요.` : '<b>처형</b>공격할 내 말을 고르세요.';
+      h += '<span class="esc">Esc 취소</span>';
+    } else if (s.armed && !ui.selected) {
+      h = `<b>${CARD_DEFS[s.armed.type].name}</b>12시 구슬의 능력을 쓸 수 있습니다. ${MOBILE() ? '' : '오른쪽 '}금색 버튼을 누르세요. 구슬은 원판에 남습니다.`;
+    } else if (s.ap <= 0) {
+      h = executeOptions(s).length
+        ? `AP를 모두 썼습니다. 처형(AP 없음, 기회 ${s.execLeft[s.current]}번 남음)을 하거나 턴을 종료하세요.`
+        : '이번 턴에 할 수 있는 일을 모두 마쳤습니다.';
+    } else if (canExecuteNow(s) && executeOptions(s).length && !ui.selected) {
+      h = `<b>처형 가능</b>내 말과 맞닿은 상대 말이 있습니다. 빨간 처형 버튼 또는 내 말 -> 상대 말 (AP 없음, 기회 ${s.execLeft[s.current]}번 남음).`;
+    } else {
+      h = ui.selected
+        ? `${ui.selected} 선택됨 - 빛나는 칸을 눌러 1칸 이동 (1 AP).`
+        : `AP ${s.ap}: 말 1칸 이동 1 / 구슬 뽑기 ${CONFIG.DRAW_AP} / 원판에 구슬 놓기 ${CONFIG.LOAD_AP}.`;
+    }
+    el.hint.innerHTML = h;
+  }
+
+  function renderLog(s, vw) {
+    const k = `${s.log.length}|${vw}`;
+    if (ui.logKey === k) return;
+    ui.logKey = k;
+    el.log.innerHTML = s.log
+      .map((e) => {
+        if (e.type === 'turnStart') return `<li class="turn-sep p${e.player}"><span>턴 ${e.turn}</span><b>${playerName(e.player)}</b></li>`;
+        const chips = e.privates
+          .filter((p) => vw === 'all' || p.player === vw)
+          .map((p) => `<span class="chip k-${p.kind}">${vw === 'all' ? playerName(p.player) + ' ' : ''}${p.text}</span>`)
+          .join('');
+        return `<li class="entry t-${e.type} p${e.player}"><span class="log-ic">${logIcon(e)}</span><span class="txt">${fmtText(e.text)}</span>${chips}</li>`;
+      })
+      .join('');
+    el.log.scrollTop = el.log.scrollHeight;
+  }
+
+  // -- 이펙트 ---------------------------------
+  function playFx(evs) {
+    const vw = viewer();
+    const s = S_();
+    playFxEvents(evs, vw, s, () => {});
+  }
+
+  /** 이벤트별 효과음 */
+  const EVENT_SFX = {
+    move: 'move',
+    rotate: 'rotate',
+    arm: 'trigger',
+    place: 'place',
+    draw: 'draw',
+    scan: 'scan',
+    swap: 'whoosh',
+    coin: 'coin',
+    turnStart: 'turn',
+    card: 'use',
+  };
+
+  function playFxEvents(evs, vw, s, markSpun) {
+    let spun = false;
+    for (const ev of evs) {
+      if (ev.type === 'execute') sfx(ev.hit ? 'hit' : 'miss');
+      else if (ev.type === 'load') sfx(ev.replaced ? 'replace' : 'place');
+      else if (EVENT_SFX[ev.type]) sfx(EVENT_SFX[ev.type]);
+      switch (ev.type) {
+        case 'scan': {
+          const tmp = document.createElement('div');
+          tmp.innerHTML =
+            ev.kind === 'line'
+              ? lineBox(`scan-flash p${ev.player}`, ev.axis, ev.index)
+              : ev.kind === 'cells'
+                ? ev.cells.map(([r, c]) => box(`scan-flash p${ev.player}`, r, c)).join('')
+                : ev.ids
+                    .map((id) => getUnit(s, id))
+                    .filter((u) => u && u.alive)
+                    .map((u) => box(`scan-flash p${ev.player}`, u.r, u.c))
+                    .join('');
+          for (const node of [...tmp.children]) {
+            el.board.appendChild(node);
+            setTimeout(() => node.remove(), 1000);
+          }
+          if (ev.card === 'compare') linkFx(ev.params.a, ev.params.b, `link p${ev.player}`);
+          const name = CARD_DEFS[ev.card].name;
+          if (vw === ev.player) toast(`${name} - ${infoText(ev.card, ev.result)}`, 'good');
+          else toast(`${playerName(ev.player)} - ${name}`);
+          break;
+        }
+        case 'execute':
+          linkFx(ev.attacker, ev.target, 'link strike');
+          if (ev.hit) {
+            toast(`${ev.target}는 본체였습니다 - 남은 본체 ${ev.left}기`, 'warn');
+            pulse(el.plates[1 - ev.player], 'gain', 900);
+          }
+          else toast(`${ev.target}는 분신 - 처형 기회 ${ev.chances}번 남음`, ev.chances <= 2 ? 'warn' : '');
+          break;
+        case 'arm':
+          toast(
+            vw === ev.player
+              ? `12시 도착 - ${CARD_DEFS[ev.card].name}. 이번 턴에 사용하세요`
+              : `12시 도착 - ${playerName(ev.player)}가 ${CARD_DEFS[ev.card].name} 사용 가능`,
+            vw === ev.player ? 'good' : '',
+          );
+          break;
+        case 'rotate':
+          ui.spin = Date.now();
+          spun = true;
+          break;
+        case 'load':
+        case 'place':
+          if (vw !== ev.player)
+            toast(
+              ev.replaced
+                ? `${playerName(ev.player)} 원판 교체 - ${CARD_DEFS[ev.replaced].name} 빼고 ${CARD_DEFS[ev.card].name} 넣음`
+                : `${playerName(ev.player)} - ${CARD_DEFS[ev.card].name} 장착`,
+              ev.replaced ? 'warn' : '',
+            );
+          else if (ev.replaced) toast(`주머니로 회수 - ${CARD_DEFS[ev.replaced].name}`, 'good');
+          break;
+        case 'swap':
+          linkFx(ev.a, ev.b, `link p${ev.player}`);
+          if (vw !== ev.player) toast(`${playerName(ev.player)} - ${ev.remote ? '원격 ' : ''}치환 ${ev.a}, ${ev.b}`, 'warn');
+          break;
+        case 'draw':
+          if (vw !== ev.player) toast(`${playerName(ev.player)} - 구슬 뽑기`);
+          break;
+        case 'order':
+          toast(`${playerName(ev.first)}가 먼저 배치합니다`);
+          break;
+        case 'placed':
+          toast(`배치 완료 - ${playerName(ev.player)}(블루) 선공`, 'good');
+          break;
+        case 'card':
+          cardFx(s, ev, vw);
+          break;
+      }
+    }
+    if (spun) markSpun();
+  }
+
+  function cardFx(s, ev, vw) {
+    if (ev.player !== vw && CARD_DEFS[ev.card]) toast(`${playerName(ev.player)} - ${CARD_DEFS[ev.card].name}`);
+  }
+
+  function linkFx(aId, bId, cls) {
+    const s = S_();
+    const a = getUnit(s, aId);
+    const b = getUnit(s, bId);
+    if (!a || !b) return;
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    const [ax, ay] = hexCenter(a.r, a.c);
+    const [bx, by] = hexCenter(b.r, b.c);
+    line.setAttribute('x1', ax);
+    line.setAttribute('y1', ay);
+    line.setAttribute('x2', bx);
+    line.setAttribute('y2', by);
+    line.setAttribute('class', cls);
+    el.fxSvg.appendChild(line);
+    setTimeout(() => line.remove(), 900);
+  }
+
+  function pulse(node, cls, ms) {
+    if (!node) return;
+    node.classList.remove(cls);
+    void node.offsetWidth;
+    node.classList.add(cls);
+    setTimeout(() => node.classList.remove(cls), ms);
+  }
+
+  function toast(text, kind = '') {
+    if (kind === 'warn' && /없습니다|할 수 없/.test(text)) sfx('error');
+    const t = document.createElement('div');
+    t.className = `toast ${kind}`;
+    t.textContent = text;
+    el.toasts.appendChild(t);
+    setTimeout(() => t.classList.add('out'), 2000);
+    setTimeout(() => t.remove(), 2400);
+  }
+
+  // -- 오버레이 -------------------------------
+  function curtain(title, sub, player = null) {
+    el.curtain.querySelector('h2').textContent = title;
+    el.curtain.querySelector('p').textContent = sub;
+    el.curtain.className = `overlay curtain ${player === null ? '' : 'p' + player}`;
+    return new Promise((resolve) => {
+      const done = () => {
+        el.curtain.classList.add('hidden');
+        el.curtain.removeEventListener('click', done);
+        resolve();
+      };
+      el.curtain.addEventListener('click', done);
+    });
+  }
+
+  /** 이 화면의 주인 플레이어: AI 대전은 P1, 온라인은 내 자리, 로컬 대전은 없음 */
+  const meOf = (s) => (s.mode === 'ai' ? 0 : s.mode === 'online' ? ctl.me() : null);
+
+  function modal(title, body, buttons) {
+    el.modal.querySelector('h3').textContent = title;
+    el.modal.querySelector('p').innerHTML = body;
+    const btns = el.modal.querySelector('.alert-btns');
+    btns.innerHTML = '';
+    for (const b of buttons) {
+      const btn = document.createElement('button');
+      btn.className = `btn ${b.cls || ''}`;
+      btn.innerHTML = b.label;
+      btn.onclick = () => {
+        el.modal.classList.add('hidden');
+        b.onClick?.();
+      };
+      btns.appendChild(btn);
+    }
+    el.modal.classList.remove('hidden');
+  }
+
+  function gameOver() {
+    const s = S_();
+    const reason =
+      s.winReason === 'chances'
+        ? `${playerName(1 - s.winner)}의 남은 처형 기회로는 본체를 모두 쓰러뜨릴 수 없습니다.`
+        : `${playerName(s.winner)}가 상대 본체 ${CONFIG.REALS}기를 모두 처형했습니다.`;
+    const me = meOf(s);
+    const title = me === null ? `${playerName(s.winner)} 승리` : s.winner === me ? '승리' : '패배';
+    const lost = me !== null && s.winner !== me;
+    el.modal.querySelector('.alert').className = `alert result ${lost ? 'lose' : 'win'}`;
+    sfx(lost ? 'lose' : 'win');
+    modal(title, `${reason}<br>본체 - P1 ${s.real[0].join(', ')} / P2 ${s.real[1].join(', ')}`, [
+      { label: '다시 하기', cls: 'primary', onClick: () => ctl.restart() },
+      { label: '보드 보기' },
+      { label: '홈으로', onClick: () => ctl.toMenu() },
+    ]);
+  }
+
+  const plainAlert = () => (el.modal.querySelector('.alert').className = 'alert');
+
+  function openSwap(a, b, onChoose, remote) {
+    const [x, y] = [a, b].sort();
+    plainAlert();
+    modal(`${remote ? '원격 치환' : '치환'} - ${x}, ${y}`, '상대에게는 진짜와 가짜가 똑같이 보입니다. 두 말의 노출은 어느 쪽이든 해제됩니다.', [
+      { label: '진짜로 바꾸기', cls: 'primary', onClick: () => onChoose(true) },
+      { label: '바꾸는 척만 하기', onClick: () => onChoose(false) },
+      { label: '취소', cls: 'ghost' },
+    ]);
+  }
+
+
+  function openExecute(attacker, target) {
+    const s = S_();
+    const left = s.execLeft[s.current];
+    const realsLeft = CONFIG.REALS - realsLost(s, 1 - s.current);
+    const spare = left - realsLeft; // 빗나가도 되는 횟수
+    plainAlert();
+    modal(
+      `${attacker}로 ${target} 처형`,
+      `처형 기회 ${left}번 중 1번을 씁니다(AP 없음). 대상이 본체라면 쓰러지고, 분신이라면 대상만 사라지고 턴이 끝납니다.<br><b>${
+        spare <= 0 ? '이번에 빗나가면 패배합니다!' : `앞으로 ${spare}번까지 빗나가도 됩니다`
+      }</b>`,
+      [
+        {
+          label: '처형',
+          cls: 'danger',
+          onClick: () => {
+            ui.tool = 'move';
+            ui.selected = null;
+            ctl.act({ type: 'execute', attacker, target });
+          },
+        },
+        { label: '취소', cls: 'ghost' },
+      ],
+    );
+  }
+
+  // -- 입력 -----------------------------------
+  function cycleMemo(id) {
+    const vw = V_().viewer;
+    if (!isPlayer(vw)) return;
+    const m = ui.memos[vw];
+    m[id] = ((m[id] || 0) + 1) % MEMO.length;
+    render();
+  }
+
+  /** 발동 대기 구슬의 대상 선택 완료 -> 바로 사용 */
+  function playSelected(params) {
+    ui.card = null;
+    ui.tool = 'move';
+    ui.selected = null;
+    ctl.act({ type: 'activate', params });
+  }
+
+  /** 12시에 온 구슬 사용 시작 (대상 선택 모드) */
+  function startUse() {
+    const s = S_();
+    if (!canInteract() || !s.armed) return;
+    if (!cardPlayable(s, s.current, s.armed.type)) return toast('지금은 이 구슬을 쓸 대상이 없습니다', 'warn');
+    if (ui.tool === 'card') return cancelSelection();
+    ui.memoMode = false;
+    ui.pending = null;
+    ui.selected = null;
+    ui.card = { uid: s.armed.uid, type: s.armed.type, data: {} };
+    ui.tool = 'card';
+    render();
+    mobileFocus(el.board);
+  }
+
+  /** 보유 구슬을 원판 빈 칸에 장착 (클릭 후 칸 선택, 또는 끌어다 놓기) */
+  function loadInto(slot, uid = ui.pending && ui.pending.uid) {
+    const s = S_();
+    if (!canInteract() || !uid || !canDropOn(s, slot)) return;
+    ui.pending = null;
+    ui.drag = null;
+    if (ui.tool === 'slot') ui.tool = 'move';
+    ctl.act({ type: s.phase === 'placement' ? 'place' : 'load', uid, slot });
+  }
+
+  /** 원판 칸 클릭: 장착 칸 선택 */
+  function slotClick(slot) {
+    const s = S_();
+    if (!canInteract()) return;
+    if (ui.pending && canDropOn(s, slot)) return loadInto(slot);
+    if (slot === 0 && s.armed && s.phase === 'play') startUse(); // 12시 칸 클릭 = 능력 사용
+  }
+
+  function cardClick(s, r, c, u) {
+    const { type, data } = ui.card;
+    const me = s.current;
+    const own = u && u.owner === me;
+    switch (type) {
+      case 'scan': {
+        if (!u || own) return;
+        const ids = (data.ids = data.ids || []);
+        const i = ids.indexOf(u.id);
+        if (i >= 0) ids.splice(i, 1);
+        else ids.push(u.id);
+        if (ids.length >= scanCount(s, me)) return playSelected({ ids: [...ids] });
+        return render();
+      }
+      case 'lineScan':
+        return playSelected({ axis: ui.lineAxis, index: lineIndex(ui.lineAxis, r, c) });
+      case 'zoneScan':
+        return playSelected({ r, c });
+      case 'barrier':
+        if (canPlaceBarrier(s, r, c)) playSelected({ r, c });
+        return;
+      case 'swap':
+        if (!own) return;
+        if (data.a && swapPartners(s, data.a).includes(u.id)) {
+          const a = data.a;
+          return openSwap(a, u.id, (real) => playSelected({ a, b: u.id, real }), false);
+        }
+        data.a = swapPartners(s, u.id).length && data.a !== u.id ? u.id : null;
+        return render();
+      case 'remoteSwap':
+        if (!own) return;
+        if (!data.a || data.a === u.id) {
+          data.a = data.a === u.id ? null : u.id;
+          return render();
+        }
+        {
+          const a = data.a;
+          return openSwap(a, u.id, (real) => playSelected({ a, b: u.id, real }), true);
+        }
+      case 'shockwave':
+        if (own && shockwavePushes(s, u.id).length) playSelected({ unit: u.id });
+        return;
+      case 'smoke':
+        if (own) playSelected({ unit: u.id });
+        return;
+      case 'tracker':
+        if (u && !own) playSelected({ target: u.id });
+        return;
+      case 'sonar':
+        if (own) playSelected({ unit: u.id });
+        return;
+      case 'compare':
+        if (!u || own) return;
+        if (!data.a || data.a === u.id) {
+          data.a = data.a === u.id ? null : u.id;
+          return render();
+        }
+        return playSelected({ a: data.a, b: u.id });
+      case 'chain':
+      case 'pinpoint':
+        if (u && !own) playSelected({ target: u.id });
+        return;
+    }
+  }
+
+  el.board.addEventListener('click', (e) => {
+    const s = S_();
+    const cell = cellFromEvent(e);
+    if (!s || !cell) return;
+    const [r, c] = cell;
+    const u = unitAt(s, r, c);
+
+    if (s.phase === 'setup' && ui.setupStep === 'place') {
+      if (V_().locked) return;
+      if (ui.selected && (!u || u.owner === s.setupPlayer) && (!u || u.id !== ui.selected)) {
+        const res = ctl.placeUnit(ui.selected, r, c);
+        if (!res.ok) {
+          if (u && u.owner === s.setupPlayer) ui.selected = u.id;
+          else if (res.error) toast(res.error, 'warn');
+          return render();
+        }
+        sfx('move');
+        ui.selected = null;
+        return render();
+      }
+      ui.selected = u && u.owner === s.setupPlayer && ui.selected !== u.id ? u.id : null;
+      return render();
+    }
+    if (s.phase === 'setup') {
+      if (!V_().locked && u && u.owner === s.setupPlayer) {
+        const picks = ui.setupPicks;
+        const i = picks.indexOf(u.id);
+        if (i >= 0) picks.splice(i, 1);
+        else {
+          picks.push(u.id);
+          if (picks.length > CONFIG.REALS) picks.shift(); // 가장 먼저 고른 말을 해제
+        }
+        render();
+      }
+      return;
+    }
+    const vw = V_().viewer;
+    if (ui.memoMode) {
+      if (u && isPlayer(vw) && u.owner !== vw) cycleMemo(u.id);
+      return;
+    }
+    if (!inPlay()) return;
+    const me = s.current;
+    if (ui.tool === 'slot') return; // 원판 칸 선택 대기 중
+    if (ui.tool === 'card') {
+      // 터치 화면: 범위 구슬(라인/구역)은 첫 탭 = 범위 미리보기, 같은 칸 두 번째 탭 = 사용
+      if (TOUCH() && ['lineScan', 'zoneScan'].includes(ui.card.type) && (!ui.hover || ui.hover[0] !== r || ui.hover[1] !== c)) {
+        ui.hover = [r, c];
+        renderScans(s);
+        el.hint.querySelector('.tap2')?.remove();
+        el.hint.insertAdjacentHTML('beforeend', '<span class="tap2">같은 칸을 한 번 더 누르면 사용</span>');
+        return;
+      }
+      return cardClick(s, r, c, u);
+    }
+    if (ui.tool === 'execute') {
+      if (u && u.owner === me && executeTargets(s, u.id).length) {
+        ui.selected = ui.selected === u.id ? null : u.id;
+        return render();
+      }
+      if (u && ui.selected && executeTargets(s, ui.selected).includes(u.id)) openExecute(ui.selected, u.id);
+      else if (u && u.owner !== me && executeAttackers(s, u.id).length === 1) openExecute(executeAttackers(s, u.id)[0], u.id);
+      return;
+    }
+    // 기본: 내 말 선택 (사정거리 안의 상대 말을 누르면 처형)
+    if (u && u.owner === me) {
+      ui.selected = ui.selected === u.id ? null : u.id;
+      return render();
+    }
+    if (u && ui.selected && executeTargets(s, ui.selected).includes(u.id)) return openExecute(ui.selected, u.id);
+    if (!u && ui.selected) {
+      if (legalMoves(s, ui.selected).some((m) => m.r === r && m.c === c)) ctl.act({ type: 'move', unitId: ui.selected, r, c });
+      else toast(s.ap > 0 ? '맞닿은 빈칸으로 1칸만 움직일 수 있습니다' : '행동력(AP)이 없습니다', 'warn');
+      return;
+    }
+    ui.selected = null;
+    render();
+  });
+
+  el.board.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const s = S_();
+    if (!s) return;
+    if (ui.card || ui.selected || ui.tool !== 'move') return cancelSelection();
+    const cell = cellFromEvent(e);
+    if (!cell || s.phase !== 'play') return;
+    const u = unitAt(s, ...cell);
+    const vw = V_().viewer;
+    if (u && isPlayer(vw) && u.owner !== vw) cycleMemo(u.id);
+  });
+
+  el.board.addEventListener('mousemove', (e) => {
+    const cell = cellFromEvent(e);
+    const k = cell ? cell.join(',') : '';
+    if (k === (ui.hover ? ui.hover.join(',') : '')) return;
+    ui.hover = cell;
+    const s = S_();
+    if (s && ui.tool === 'card') renderScans(s);
+  });
+  el.board.addEventListener('mouseleave', () => {
+    ui.hover = null;
+    const s = S_();
+    if (s) renderScans(s);
+  });
+  el.tray.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (ui.card || ui.pending) cancelSelection();
+  });
+
+  // -- 끌어다 놓기: 보유 구슬 -> 원판 칸 (배치 단계는 빈 칸, 본 게임은 12시 외 아무 칸 = 교체) --
+  const slotFromEvent = (e) => {
+    const t = e.target.closest('.slot[data-slot]');
+    const s = S_();
+    if (!t || !s) return null;
+    const i = Number(t.dataset.slot);
+    return canDropOn(s, i) ? i : null;
+  };
+  el.tray.addEventListener('dragstart', (e) => {
+    const t = e.target.closest('[data-card]');
+    if (!t || !canInteract()) return e.preventDefault();
+    ui.drag = t.dataset.card;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', t.dataset.card);
+    t.classList.add('dragging');
+    // 렌더는 드래그 시작 직후에 (바로 DOM을 바꾸면 드래그가 취소된다)
+    setTimeout(() => {
+      el.tray.classList.add('dragging-card');
+      const s = S_();
+      el.dock.querySelectorAll('.slot[data-slot]').forEach((x) => {
+        if (canDropOn(s, Number(x.dataset.slot))) x.classList.add('pickable');
+      });
+    }, 0);
+  });
+  // 놓는 순간 다시 그려져 끌던 요소가 사라지므로 dragend 는 document 에서 받는다
+  const endDrag = () => {
+    if (!ui.drag && !el.tray.classList.contains('dragging-card')) return;
+    ui.drag = null;
+    el.tray.classList.remove('dragging-card');
+    ui.trayKey = '';
+    ui.dockKey = '';
+    render();
+  };
+  document.addEventListener('dragend', endDrag);
+  document.addEventListener('drop', () => setTimeout(endDrag, 0));
+  el.dock.addEventListener('dragover', (e) => {
+    const slot = slotFromEvent(e);
+    el.dock.querySelectorAll('.slot.over').forEach((x) => x.classList.remove('over'));
+    if (slot === null || !ui.drag) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    e.target.closest('.slot').classList.add('over');
+  });
+  el.dock.addEventListener('drop', (e) => {
+    const slot = slotFromEvent(e);
+    if (slot === null || !ui.drag) return;
+    e.preventDefault();
+    loadInto(slot, ui.drag);
+  });
+
+  /** 보유 구슬 클릭: 장착할 칸 선택 모드 (끌어다 놓기의 대안) */
+  function selectCard(uid) {
+    const s = S_();
+    if (!canInteract()) return;
+    if (ui.pending && ui.pending.uid === uid) return cancelSelection();
+    const card = s.cards[s.current].hand.find((c) => c.uid === uid);
+    if (!card || !(s.phase === 'placement' || canLoad(s))) return;
+    ui.swapA = null;
+    ui.tool = 'slot';
+    ui.selected = null;
+    ui.card = null;
+    ui.memoMode = false;
+    ui.pending = { uid, type: card.type };
+    render();
+    mobileFocus(el.dock.querySelector('.wheel'));
+  }
+
+  /** 모바일: 다음에 눌러야 할 곳(보드 / 원판)이 화면 밖이면 그쪽으로 스크롤 */
+  function mobileFocus(node) {
+    if (!MOBILE() || !node) return;
+    const r = node.getBoundingClientRect();
+    const trayTop = el.tray.getBoundingClientRect().top;
+    if (r.top < 0 || r.bottom > trayTop) node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function executeAction() {
+    const s = S_();
+    if (!canInteract()) return;
+    const opts = executeOptions(s);
+    if (!opts.length) return;
+    if (opts.length === 1) return openExecute(opts[0].attacker, opts[0].target);
+    ui.tool = 'execute';
+    ui.card = null;
+    ui.selected = null;
+    render();
+  }
+
+  function homeView(v) {
+    el.homeNav.classList.toggle('hidden', v !== 'main');
+    el.modePick.classList.toggle('hidden', v !== 'play');
+  }
+
+  root.addEventListener('click', (e) => {
+    const t = e.target.closest('button');
+    if (!t) return;
+    if (t.id === 'soundBtn') {
+      setMuted(!isMuted());
+      t.innerHTML = isMuted() ? ICONS.soundOff() : ICONS.soundOn();
+      t.classList.toggle('off', isMuted());
+      if (!isMuted()) sfx('select');
+      return;
+    }
+    if (!t.disabled) sfx(t.dataset.card || t.dataset.slot !== undefined ? 'select' : 'click');
+    if (t.dataset.mode) return ctl.startMode(t.dataset.mode);
+    if (t.hasAttribute('data-lobby-close')) {
+      el.lobby.classList.add('hidden');
+      lobbyBusy = false;
+      ctl.leaveOnline();
+      return;
+    }
+    if (t.hasAttribute('data-lobby-host')) return lobbyHost(t);
+    if (t.hasAttribute('data-lobby-join')) return lobbyJoin(t);
+    if (t.hasAttribute('data-lobby-copy')) {
+      navigator.clipboard?.writeText(t.dataset.lobbyCopy).then(
+        () => toast('링크를 복사했습니다', 'good'),
+        () => toast('복사하지 못했습니다. 직접 선택해 복사하세요', 'warn'),
+      );
+      return;
+    }
+    if (t.dataset.nav) {
+      if (t.dataset.nav === 'codex') return showScreen('codex');
+      showScreen('menu');
+      return homeView(t.dataset.nav);
+    }
+    if (t.hasAttribute('data-open-rules')) return el.rules.classList.remove('hidden');
+    if (t.hasAttribute('data-close-rules')) return el.rules.classList.add('hidden');
+    if (t.dataset.card) return selectCard(t.dataset.card);
+    if (t.dataset.armed) return startUse();
+    if (t.dataset.slot !== undefined) return slotClick(Number(t.dataset.slot));
+    if (t.dataset.order !== undefined) return ctl.act({ type: 'order', first: Number(t.dataset.order) });
+    if (t.dataset.axis) {
+      ui.lineAxis = t.dataset.axis;
+      return render();
+    }
+    if (t.id === 'menuBtn') {
+      plainAlert();
+      return modal('홈으로 나갈까요?', '진행 중인 게임은 저장되지 않습니다.', [
+        { label: '나가기', cls: 'danger', onClick: () => ctl.toMenu() },
+        { label: '계속하기', cls: 'ghost' },
+      ]);
+    }
+    if (t.id === 'confirmSetup' && ui.setupPicks.length === CONFIG.REALS) {
+      const picks = [...ui.setupPicks];
+      ui.setupPicks = [];
+      ui.setupStep = 'place';
+      ui.selected = null;
+      return ctl.confirmSetup(picks);
+    }
+    if (t.dataset.tool === 'move') return cancelSelection();
+    switch (t.dataset.act) {
+      case 'setup-shuffle':
+        ctl.shuffleSetup();
+        ui.selected = null;
+        return render();
+      case 'setup-done':
+        ui.setupStep = 'real';
+        ui.selected = null;
+        return render();
+      case 'setup-back':
+        ui.setupStep = 'place';
+        return render();
+      case 'end':
+        return ctl.act({ type: 'end' });
+      case 'use':
+        return startUse();
+      case 'skip':
+        ui.card = null;
+        ui.tool = 'move';
+        return ctl.act({ type: 'skip' });
+      case 'execute':
+        return executeAction();
+      case 'draw':
+        ui.tool = 'move';
+        ui.selected = null;
+        return ctl.act({ type: 'draw' });
+      case 'memo':
+        ui.memoMode = !ui.memoMode;
+        ui.selected = null;
+        ui.card = null;
+        ui.tool = 'move';
+        return render();
+      case 'restart':
+        return ctl.restart();
+      case 'menu':
+        return ctl.toMenu();
+    }
+  });
+  el.rules.addEventListener('click', (e) => {
+    if (e.target === el.rules) el.rules.classList.add('hidden');
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      el.modal.classList.add('hidden');
+      if (coinPending) coinPending();
+      el.rules.classList.add('hidden');
+      ui.memoMode = false;
+      return cancelSelection();
+    }
+    const k = e.key.toLowerCase();
+    if (k === 'm' && isPlayer(V_().viewer)) {
+      ui.memoMode = !ui.memoMode;
+      return render();
+    }
+    if (!el.modal.classList.contains('hidden') || !canInteract()) return;
+    if (k === 'r') {
+      ui.lineAxis = AXES[(AXES.findIndex(([a]) => a === ui.lineAxis) + 1) % AXES.length][0];
+      return render();
+    }
+    if (k === 'e' && S_().phase === 'play') ctl.act({ type: 'end' });
+  });
+
+  /** 동전 던지기 결과 안내 (확인을 누르면 진행) */
+  function coinToss() {
+    const s = S_();
+    return new Promise((done) => {
+      const resolve = () => {
+        coinPending = null;
+        done();
+      };
+      coinPending = resolve; // Esc 로 닫아도 진행되도록
+      plainAlert();
+      const me = meOf(s);
+      const you =
+        s.mode === 'ai'
+          ? s.blue === 0
+            ? '당신이 블루(선공)입니다.'
+            : '컴퓨터가 블루(선공)입니다. 당신은 레드입니다.'
+          : me !== null
+            ? s.blue === me
+              ? '당신이 블루(선공)입니다.'
+              : '상대가 블루(선공)입니다. 당신은 레드입니다.'
+            : '';
+      modal(
+        '동전 던지기',
+        `${playerName(s.blue)}가 <b>블루(선공)</b>, ${playerName(1 - s.blue)}가 <b>레드</b>가 되었습니다. ${you}<br>레드가 공용 원판에 누가 먼저 구슬을 놓을지 정합니다.`,
+        [{ label: '확인', cls: 'primary', onClick: resolve }],
+      );
+    });
+  }
+  function yourTurn() {
+    const s = S_();
+    if (s.phase === 'placement') toast('구슬을 장착할 차례입니다');
+    else if (s.mode === 'online' && s.phase === 'play') toast('내 차례입니다', 'good');
+  }
+
+  // -- 온라인 로비 -----------------------------
+  let lobbyBusy = false; // 연결 시도 중 / 상대 대기 중
+  const lobbyStatus = (text, kind = '') => {
+    const p = el.lobby.querySelector('#lobbyStatus');
+    p.textContent = text;
+    p.className = `lobby-status ${kind}`;
+  };
+  function openLobby(prefill = '') {
+    lobbyBusy = false;
+    el.lobby.querySelector('#lobbyCode').classList.add('hidden');
+    el.lobby.querySelectorAll('[data-lobby-host], [data-lobby-join]').forEach((b) => (b.disabled = false));
+    const input = el.lobby.querySelector('#lobbyInput');
+    input.value = prefill;
+    lobbyStatus(prefill ? '받은 코드로 참가하려면 참가를 누르세요.' : '');
+    el.lobby.classList.remove('hidden');
+  }
+  async function lobbyHost(btn) {
+    if (lobbyBusy) return;
+    lobbyBusy = true;
+    btn.disabled = true;
+    lobbyStatus('방을 만드는 중...');
+    const res = await ctl.hostOnline();
+    if (!res.ok) {
+      lobbyBusy = false;
+      btn.disabled = false;
+      return lobbyStatus(res.error, 'bad');
+    }
+    const url = `${location.origin}${location.pathname}?room=${res.code}`;
+    const box = el.lobby.querySelector('#lobbyCode');
+    box.innerHTML = `<span class="code">${res.code}</span>
+      <div class="lobby-link"><input readonly value="${url}" /><button class="btn" data-lobby-copy="${url}">링크 복사</button></div>`;
+    box.classList.remove('hidden');
+    lobbyStatus('상대가 들어오기를 기다리는 중... 이 창을 닫지 마세요.');
+  }
+  async function lobbyJoin(btn) {
+    if (lobbyBusy) return;
+    const code = el.lobby.querySelector('#lobbyInput').value;
+    lobbyBusy = true;
+    btn.disabled = true;
+    lobbyStatus('방에 연결하는 중...');
+    const res = await ctl.joinOnline(code);
+    lobbyBusy = false;
+    btn.disabled = false;
+    if (!res.ok) return lobbyStatus(res.error, 'bad');
+    lobbyStatus('연결되었습니다. 방장이 게임을 시작하는 중...', 'good');
+  }
+  el.lobby.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.id === 'lobbyInput') lobbyJoin(el.lobby.querySelector('[data-lobby-join]'));
+  });
+
+  // -- 공개 API -------------------------------
+  function reset() {
+    ui = freshUI();
+    unitEls.forEach((d) => d.remove());
+    unitEls.clear();
+    el.scanLayer.innerHTML = '';
+    el.overlayLayer.innerHTML = '';
+    el.fxSvg.innerHTML = '';
+    el.log.innerHTML = '';
+    el.dock.innerHTML = '';
+    closeOverlays();
+  }
+  function closeOverlays() {
+    el.modal.classList.add('hidden');
+    el.curtain.classList.add('hidden');
+    el.rules.classList.add('hidden');
+    el.lobby.classList.add('hidden');
+  }
+  function showScreen(name) {
+    el.menu.classList.toggle('hidden', name !== 'menu');
+    el.codex.classList.toggle('hidden', name !== 'codex');
+    el.game.classList.toggle('hidden', name !== 'game');
+    if (name === 'menu') homeView('main');
+    if (name === 'game') requestAnimationFrame(fit);
+  }
+
+  return {
+    render,
+    playFx,
+    toast,
+    curtain,
+    gameOver,
+    reset,
+    showScreen,
+    closeOverlays,
+    coinToss,
+    yourTurn,
+    openLobby,
+    lobbyStatus,
+  };
+}

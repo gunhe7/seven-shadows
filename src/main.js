@@ -1,0 +1,426 @@
+// 게임 흐름 컨트롤러: 모드 선택 -> 본체 지정 -> 턴 루프(핫시트 가림막 / AI 턴 / 온라인) -> 종료
+import './style.css';
+import { AI_TUNING } from './config.js';
+import { createGame, randomStartUnits } from './state.js';
+import * as R from './rules.js';
+import { createAI, observe, decide, pickRealBody } from './ai.js';
+import { createUI } from './ui.js';
+import { hostRoom, joinRoom, cleanCode, netErrorText, redactState, redactEvents } from './net.js';
+
+const AI_PLAYER = 1;
+const delay = (ms) => new Promise((res) => setTimeout(res, ms));
+
+let state = null;
+let ai = null;
+let eventCursor = 0;
+let session = 0; // 메뉴 복귀 시 진행 중인 비동기 루프 무효화
+// viewer: 비밀 정보를 볼 수 있는 플레이어(0|1), null = 아무도(전환 중)
+let view = { viewer: null, locked: true };
+// 온라인 대전: { role: 'host'|'guest', me: 0|1, link: { send, close, code? } }
+let net = null;
+
+const ui = createUI(document.getElementById('app'), {
+  getState: () => state,
+  getView: () => view,
+  me: () => (net ? net.me : state && state.mode === 'ai' ? 0 : null),
+  startMode,
+  confirmSetup,
+  placeUnit,
+  shuffleSetup,
+  act,
+  toMenu,
+  restart,
+  hostOnline,
+  joinOnline,
+  leaveOnline,
+});
+
+/** 새 이벤트를 AI에게 전달 (이벤트 직후 상태 기준) 하고 반환 */
+function flush() {
+  const evs = state.events.slice(eventCursor);
+  eventCursor = state.events.length;
+  if (ai) for (const ev of evs) observe(ai, state, ev);
+  return evs;
+}
+
+function startMode(mode) {
+  if (mode === 'online') return ui.openLobby();
+  closeNet();
+  session++;
+  state = createGame(mode);
+  ai = mode === 'ai' ? createAI(AI_PLAYER) : null;
+  eventCursor = 0;
+  ui.reset();
+  ui.showScreen('game');
+  beginSetup(0);
+}
+
+function restart() {
+  if (!net) return startMode(state.mode);
+  if (net.role === 'host') return startOnlineGame();
+  net.link.send({ t: 'restart' });
+  ui.toast('방장에게 다시 하기를 요청했습니다');
+}
+
+function toMenu() {
+  closeNet();
+  session++;
+  view = { viewer: null, locked: true };
+  ui.closeOverlays();
+  ui.showScreen('menu');
+}
+
+async function beginSetup(p) {
+  const my = session;
+  state.setupPlayer = p;
+  view = { viewer: null, locked: true };
+  ui.render();
+  if (state.mode === 'hotseat') {
+    await ui.curtain(`Player ${p + 1}`, '말을 배치하고 본체를 비밀리에 지정할 차례입니다. 상대가 화면을 보지 않게 하세요.', p);
+    if (my !== session) return;
+  }
+  view = { viewer: p, locked: false };
+  ui.render();
+}
+
+// -- 세팅 (말 배치 / 본체 지정) ----------------------
+function placeUnit(id, r, c) {
+  if (state.phase !== 'setup' || view.locked) return { ok: false, error: '' };
+  if (net && net.role === 'guest') {
+    net.link.send({ t: 'place', id, r, c });
+    return { ok: true };
+  }
+  const res = R.placeUnit(state, state.setupPlayer, id, r, c);
+  if (res.ok && net) push([]);
+  return res;
+}
+
+function shuffleUnits(p) {
+  const fresh = randomStartUnits().filter((u) => u.owner === p);
+  const mine = state.units.filter((u) => u.owner === p);
+  fresh.forEach((f, i) => ([mine[i].r, mine[i].c] = [f.r, f.c]));
+}
+
+function shuffleSetup() {
+  if (net && net.role === 'guest') return net.link.send({ t: 'shuffle' });
+  shuffleUnits(state.setupPlayer);
+  if (net) push([]);
+}
+
+function confirmSetup(ids) {
+  if (net) {
+    if (net.role === 'guest') {
+      net.link.send({ t: 'assign', ids });
+      view.locked = true;
+      return ui.render();
+    }
+    const res = R.assignReal(state, 0, ids);
+    if (!res.ok) return ui.toast(res.error);
+    view.locked = true;
+    ui.render();
+    push([]);
+    return maybeLaunchOnline();
+  }
+  const p = state.setupPlayer;
+  const res = R.assignReal(state, p, ids);
+  if (!res.ok) return ui.toast(res.error);
+  if (state.mode === 'ai') {
+    R.assignReal(state, AI_PLAYER, pickRealBody(state, AI_PLAYER));
+    return launch();
+  }
+  if (p === 0) return beginSetup(1);
+  launch();
+}
+
+const ACTIVE = ['order', 'placement', 'play'];
+/** 차례가 넘어갔는지 판단하는 키 (배치 단계에서는 턴 번호가 그대로라 차례/단계까지 본다) */
+const seatKey = () => `${state.phase}|${state.current}|${state.turn}`;
+
+async function launch() {
+  const my = session;
+  R.startGame(state);
+  view = { viewer: state.mode === 'ai' ? 0 : null, locked: true };
+  ui.playFx(flush());
+  ui.render();
+  await ui.coinToss(); // 동전 던지기 결과 안내
+  if (my !== session) return;
+  await enterTurn();
+}
+
+async function enterTurn() {
+  const my = session;
+  if (state.phase === 'over') return finishGame();
+  const p = state.current;
+  if (state.mode === 'ai' && p === AI_PLAYER) return runAI();
+  if (state.mode === 'hotseat') {
+    view = { viewer: null, locked: true };
+    ui.render();
+    // viewer=null 상태로 렌더되어 보드 비밀 정보와 손패가 모두 숨겨진 뒤 가림막 표시
+    const title = state.phase === 'order' ? '배치 순서 선택' : state.phase === 'placement' ? '카드 배치' : '턴';
+    await ui.curtain(`Player ${p + 1}의 ${title}`, '준비되면 클릭하세요', p);
+    if (my !== session) return;
+    view.viewer = p;
+  }
+  view.locked = false;
+  ui.render();
+}
+
+async function act(action) {
+  if (net && net.role === 'guest') {
+    if (!view.locked && ACTIVE.includes(state.phase) && state.current === net.me) net.link.send({ t: 'act', action });
+    return;
+  }
+  if (view.locked || !ACTIVE.includes(state.phase)) return;
+  if (net && state.current !== net.me) return;
+  const my = session;
+  const before = seatKey();
+  const res = R.applyAction(state, action);
+  if (!res.ok) return ui.toast(res.error);
+  const evs = flush();
+  if (net) return afterOnlineChange(evs);
+  const turnChanged = seatKey() !== before && state.phase !== 'over';
+  if (turnChanged || state.phase === 'over') view.locked = true;
+  ui.render();
+  ui.playFx(evs);
+  if (state.phase === 'over') {
+    await delay(1000);
+    if (my === session) finishGame();
+    return;
+  }
+  if (turnChanged) {
+    await delay(state.mode === 'hotseat' ? 1300 : state.phase === 'play' ? 700 : 350);
+    if (my === session) await enterTurn();
+  }
+}
+
+async function runAI() {
+  const my = session;
+  view.locked = true;
+  ui.render();
+  await delay(800);
+  let guard = 0;
+  while (my === session && ACTIVE.includes(state.phase) && state.current === AI_PLAYER) {
+    const action = guard++ > 10 ? { type: 'end' } : decide(ai, state);
+    let res = R.applyAction(state, action);
+    if (!res.ok) {
+      console.warn('[AI] invalid action', action, res.error);
+      R.applyAction(state, { type: 'end' });
+    }
+    const evs = flush();
+    ui.render();
+    ui.playFx(evs);
+    const slow = ['activate', 'execute'].includes(action.type);
+    await delay(slow ? 1100 : AI_TUNING.THINK_DELAY_MS);
+  }
+  if (my !== session) return;
+  if (state.phase === 'over') return finishGame();
+  view.locked = false;
+  ui.render();
+  if (state.mode === 'ai' && state.current !== AI_PLAYER) ui.yourTurn();
+}
+
+function finishGame() {
+  view = { viewer: 'all', locked: true };
+  ui.render();
+  ui.gameOver();
+}
+
+// -- 온라인 대전 -----------------------------------
+// 방장 = P1(0), 참가자 = P2(1). 규칙은 방장 브라우저에서만 실행한다.
+
+function closeNet() {
+  if (net) net.link.close();
+  net = null;
+}
+
+/** 방장: 참가자에게 그 사람이 볼 수 있는 상태 + 새 이벤트를 보낸다 */
+function push(evs, extra = {}) {
+  if (!net || net.role !== 'host') return;
+  net.link.send({ t: 'state', state: redactState(state, 1), evs: state.phase === 'over' ? evs : redactEvents(evs, 1), ...extra });
+}
+
+async function hostOnline() {
+  closeNet();
+  try {
+    const link = await hostRoom({
+      onJoin: () => {
+        ui.lobbyStatus('상대가 들어왔습니다. 게임을 시작합니다.');
+        startOnlineGame();
+      },
+      onData: onHostData,
+      onClose: () => peerLeft(),
+    });
+    net = { role: 'host', me: 0, link };
+    return { ok: true, code: link.code };
+  } catch (e) {
+    return { ok: false, error: netErrorText(e) };
+  }
+}
+
+async function joinOnline(raw) {
+  const code = cleanCode(raw);
+  if (code.length !== 5) return { ok: false, error: '방 코드 5자리를 입력하세요.' };
+  closeNet();
+  try {
+    const link = await joinRoom(code, { onData: onGuestData, onClose: () => peerLeft() });
+    net = { role: 'guest', me: 1, link };
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: netErrorText(e) };
+  }
+}
+
+function leaveOnline() {
+  closeNet();
+}
+
+function peerLeft() {
+  if (!net) return;
+  closeNet();
+  session++;
+  view = { viewer: null, locked: true };
+  ui.closeOverlays();
+  ui.showScreen('menu');
+  ui.toast('상대와 연결이 끊어졌습니다', 'warn');
+}
+
+function startOnlineGame() {
+  session++;
+  state = createGame('online');
+  ai = null;
+  eventCursor = 0;
+  ui.closeOverlays();
+  ui.reset();
+  ui.showScreen('game');
+  // 세팅은 두 사람이 동시에 한다 (진영이 겹치지 않음)
+  state.setupPlayer = 0;
+  view = { viewer: 0, locked: false };
+  ui.render();
+  push([], { reset: true });
+}
+
+function maybeLaunchOnline() {
+  if (state.real.some((r) => r.length === 0)) return;
+  const my = session;
+  R.startGame(state);
+  const evs = flush();
+  view = { viewer: 0, locked: true };
+  ui.render();
+  ui.playFx(evs);
+  push(evs, { coin: true });
+  ui.coinToss().then(() => {
+    if (my !== session) return;
+    view = { viewer: 0, locked: state.current !== 0 };
+    ui.render();
+    if (state.current === 0) ui.yourTurn();
+  });
+}
+
+/** 방장: 내 행동 / 참가자 행동 뒤 공통 처리 */
+async function afterOnlineChange(evs) {
+  const my = session;
+  const wasMine = view.locked === false && state.current === 0;
+  view = { viewer: 0, locked: !ACTIVE.includes(state.phase) || state.current !== 0 };
+  ui.render();
+  ui.playFx(evs);
+  push(evs);
+  if (state.phase === 'over') {
+    await delay(1000);
+    if (my === session) finishGame();
+    return;
+  }
+  if (!wasMine && !view.locked && state.phase === 'play') ui.yourTurn();
+}
+
+/** 방장: 참가자가 보낸 메시지 */
+function onHostData(m) {
+  if (!m || !state || state.mode !== 'online') return;
+  const reply = (res) => !res.ok && res.error && net.link.send({ t: 'error', error: res.error });
+  switch (m.t) {
+    case 'place':
+      if (state.phase === 'setup' && !state.real[1].length) {
+        const res = R.placeUnit(state, 1, m.id, m.r, m.c);
+        reply(res);
+        ui.render();
+        push([]);
+      }
+      break;
+    case 'shuffle':
+      if (state.phase === 'setup' && !state.real[1].length) {
+        shuffleUnits(1);
+        ui.render();
+        push([]);
+      }
+      break;
+    case 'assign':
+      if (state.phase === 'setup') {
+        const res = R.assignReal(state, 1, m.ids);
+        reply(res);
+        push([]);
+        if (res.ok) maybeLaunchOnline();
+      }
+      break;
+    case 'act':
+      if (ACTIVE.includes(state.phase) && state.current === 1) {
+        const res = R.applyAction(state, m.action);
+        if (!res.ok) return reply(res);
+        afterOnlineChange(flush());
+      }
+      break;
+    case 'restart':
+      if (state.phase === 'over') startOnlineGame();
+      break;
+  }
+}
+
+/** 참가자: 방장이 보낸 메시지 */
+async function onGuestData(m) {
+  if (!m || !net) return;
+  if (m.t === 'full') {
+    ui.toast('이미 두 명이 있는 방입니다', 'warn');
+    return toMenu();
+  }
+  if (m.t === 'error') return ui.toast(m.error, 'warn');
+  if (m.t !== 'state') return;
+  const prev = state;
+  const wasLocked = view.locked;
+  if (m.reset) {
+    session++;
+    ui.closeOverlays();
+    ui.reset();
+    ui.showScreen('game');
+  }
+  state = m.state;
+  const me = net.me;
+  if (state.phase === 'over') {
+    ui.render();
+    ui.playFx(m.evs || []);
+    await delay(1000);
+    if (net && state.phase === 'over') finishGame();
+    return;
+  }
+  const locked = state.phase === 'setup' ? state.real[me].length > 0 : !ACTIVE.includes(state.phase) || state.current !== me;
+  view = { viewer: me, locked: m.coin ? true : locked };
+  ui.render();
+  ui.playFx(m.evs || []);
+  if (m.coin) {
+    const my = session;
+    await ui.coinToss();
+    if (my !== session || !net) return;
+    view = { viewer: me, locked };
+    ui.render();
+  }
+  const myTurnNow = !locked && state.phase === 'play';
+  const wasMyTurn = prev && prev.phase === 'play' && !wasLocked;
+  if (myTurnNow && (!wasMyTurn || m.coin)) ui.yourTurn();
+}
+
+ui.showScreen('menu');
+// 공유 링크(?room=CODE)로 들어오면 바로 참가 창을 연다
+{
+  const room = cleanCode(new URLSearchParams(location.search).get('room'));
+  if (room.length === 5) ui.openLobby(room);
+}
+
+// 개발 모드 전용 디버그 핸들 (빌드 결과물에는 포함되지 않음)
+if (import.meta.env.DEV) window.__fs = { state: () => state, render: () => ui.render(), net: () => net };
