@@ -73,6 +73,8 @@ export const CARD_TINT = {
 // 구슬 그림: public/assets/orbs.webp (2000 x 667, 6 + 4개) 의 각 구슬 중심 좌표 (px)
 // 한 칸을 292px 정사각형으로 잘라 background-position 백분율로 쓴다.
 // 시트에 없는 정보 구슬(구역 탐지, 음파 탐지, 대조, 연쇄 탐지, 정밀 판별)은 CSS 구슬 + SVG 아이콘.
+// 절대 주소로 만든다: CSS 변수 안의 상대 주소는 그 변수를 쓰는 스타일시트(assets/) 기준으로 풀려 경로가 틀어진다.
+const ORB_URL = new URL(`${import.meta.env.BASE_URL}assets/orbs.webp`, document.baseURI).href;
 const ORB_SHEET = { w: 2000, h: 667, box: 292 };
 const ORB_CENTER = {
   scan: [204, 179],
@@ -101,7 +103,7 @@ export function orbStyle(type) {
   const { w, h, box } = ORB_SHEET;
   const ox = ((cx - box / 2) / (w - box)) * 100;
   const oy = ((cy - box / 2) / (h - box)) * 100;
-  return `--tint:${tint};--orb-bg:url('${import.meta.env.BASE_URL}assets/orbs.webp') ${pct(ox)} ${pct(oy)} / ${ORB_BG_SIZE} no-repeat;--ic:none`;
+  return `--tint:${tint};--orb-bg:url('${ORB_URL}') ${pct(ox)} ${pct(oy)} / ${ORB_BG_SIZE} no-repeat;--ic:none`;
 }
 
 /** 로그 항목 아이콘 */
