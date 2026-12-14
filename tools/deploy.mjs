@@ -19,6 +19,12 @@ rmSync('dist/.git', { recursive: true, force: true });
 run('git init -q -b gh-pages', opts);
 run(`git config user.name "${name}"`, opts);
 run(`git config user.email "${email}"`, opts);
+// 원래 저장소에 설정된 인증 도우미(예: gh auth git-credential)를 그대로 쓴다
+let helper = '';
+try {
+  helper = out('git config --get credential.helper');
+} catch {}
+if (helper) run(`git config credential.helper "${helper.replace(/"/g, '\\"')}"`, opts);
 run('git add -A', opts);
 run(`git commit -q -m "deploy ${rev}"`, opts);
 run(`git push -f "${remote}" gh-pages`, opts);
