@@ -7,6 +7,8 @@ export const ICONS = {
   ring: () => icon(`<circle cx="12" cy="12" r="7.5" ${L}/>`),
   openBook: () =>
     icon(`<path d="M3 6.5c3-1.3 6-1.3 9 .7 3-2 6-2 9-.7v12c-3-1.3-6-1.3-9 .7-3-2-6-2-9-.7z" ${L}/><path d="M12 7.2v12.2M5.5 9.5c1.5-.4 3-.3 4.5.4M5.5 12.5c1.5-.4 3-.3 4.5.4M14 9.9c1.5-.7 3-.8 4.5-.4M14 12.9c1.5-.7 3-.8 4.5-.4" ${L}/>`),
+  scroll: () =>
+    icon(`<path d="M6.5 4h11a2 2 0 0 1 2 2v1.5h-3M6.5 4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V6a2 2 0 0 1 2-2" ${L}/><path d="M8 9h6.5M8 12.5h6.5M8 16h4" ${L}/>`),
   gear: () =>
     icon(`<path d="M12 2.8l1.6 2.3 2.7-.7.6 2.7 2.6 1-1 2.6 1.8 2.1-2.3 1.6.2 2.8-2.8.2-1.1 2.6-2.5-1.3-2.5 1.3-1.1-2.6-2.8-.2.2-2.8L4 13.8l1.8-2.1-1-2.6 2.6-1 .6-2.7 2.7.7z" fill="currentColor"/><circle cx="12" cy="12" r="3.2" fill="#0d0a18"/>`),
   move: () => icon(`<path d="M12 3v18M3 12h18" ${L}/><path d="M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" ${L}/>`),
@@ -82,6 +84,7 @@ export const CARD_TINT = {
 const ORB_URL = new URL(`${import.meta.env.BASE_URL}assets/orbs.webp`, document.baseURI).href;
 /** 홈 / 게임 배경 그림 (사용자 제공 그림에서 잘라 낸 달, 성, 두건 인물) */
 export const ART_URL = new URL(`${import.meta.env.BASE_URL}assets/home-art.webp`, document.baseURI).href;
+export const SHADOW_URLS = { blue: new URL(`${import.meta.env.BASE_URL}assets/shadow-blue.webp`, document.baseURI).href, red: new URL(`${import.meta.env.BASE_URL}assets/shadow-red.webp`, document.baseURI).href };
 export const GAME_BG_URL = new URL(`${import.meta.env.BASE_URL}assets/game-bg.webp`, document.baseURI).href;
 export const CELL_URLS = [0, 1, 2, 3].map((i) => new URL(`${import.meta.env.BASE_URL}assets/cell-${i}.webp`, document.baseURI).href);
 const ORB_SHEET = { w: 2000, h: 667, box: 292 };

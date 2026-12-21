@@ -153,11 +153,23 @@ const TURN_MS = CONFIG.TURN_SECONDS * 1000;
 const clock = { key: '', deadline: 0 };
 const BANNER_MS = 1700;
 
+/** 시간 초과 때 대신 하는 행동: 본 게임은 턴 종료, 배치 순서는 무작위, 구슬 배치는 놓을 수 있는 구슬을 무작위 빈 칸에 */
+function timeoutAction(s) {
+  if (s.phase === 'order') return { type: 'order', first: Math.random() < 0.5 ? 0 : 1 };
+  if (s.phase === 'placement') {
+    const free = s.wheel.map((x, i) => (x ? -1 : i)).filter((i) => i >= 0);
+    const opts = [];
+    for (const card of s.cards[s.current].hand) for (const slot of free) if (R.canPutType(s, s.current, card.type, slot)) opts.push({ type: 'place', uid: card.uid, slot });
+    if (opts.length) return opts[Math.floor(Math.random() * opts.length)];
+  }
+  return { type: 'end' };
+}
+
 function startClock() {
-  if (!state || state.phase !== 'play') return stopClock();
+  if (!state || !ACTIVE.includes(state.phase)) return stopClock();
   if (state.mode === 'ai' && state.current === AI_PLAYER) return stopClock();
   clock.key = seatKey();
-  const grace = net ? BANNER_MS : 0; // 온라인은 턴 표시가 나오는 동안 시간을 더 준다
+  const grace = net && state.phase === 'play' ? BANNER_MS : 0; // 온라인은 턴 표시가 나오는 동안 시간을 더 준다
   clock.deadline = Date.now() + TURN_MS + grace;
   ui.setClock(clock.deadline);
   if (net && net.role === 'host') net.link.send({ t: 'clock', ms: TURN_MS + grace, key: clock.key });
@@ -171,17 +183,18 @@ function stopClock() {
 
 setInterval(() => {
   if (!clock.key || !state) return;
-  if (state.phase !== 'play' || seatKey() !== clock.key) return stopClock();
+  if (!ACTIVE.includes(state.phase) || seatKey() !== clock.key) return stopClock();
   if (Date.now() < clock.deadline) return;
-  // 시간 초과: 지금 차례인 사람의 턴을 대신 끝낸다
+  // 시간 초과: 지금 차례인 사람 대신 행동한다 (본 게임은 턴 종료)
   stopClock();
   const p = state.current;
-  ui.timeUp(p);
+  ui.timeUp(p, state.phase);
+  const action = timeoutAction(state);
   if (net && net.role === 'host' && p !== net.me) {
-    if (R.applyAction(state, { type: 'end' }).ok) afterOnlineChange(flush());
+    if (R.applyAction(state, action).ok) afterOnlineChange(flush());
     return;
   }
-  act({ type: 'end' }, true);
+  act(action, true);
 }, 250);
 
 async function launch() {
@@ -214,7 +227,7 @@ async function enterTurn() {
   }
   view.locked = false;
   ui.render();
-  if (state.phase === 'play') startClock();
+  startClock();
 }
 
 async function act(action, force = false) {
@@ -376,6 +389,7 @@ function maybeLaunchOnline() {
     view = { viewer: 0, locked: state.current !== 0 };
     ui.render();
     if (state.current === 0) ui.yourTurn();
+    startClock(); // 방장이 두 사람의 배치 시간을 모두 잰다
   });
 }
 
@@ -387,7 +401,7 @@ async function afterOnlineChange(evs) {
   ui.render();
   ui.playFx(evs);
   push(evs);
-  if (state.phase === 'play' && seatKey() !== clock.key) startClock();
+  if (ACTIVE.includes(state.phase) && seatKey() !== clock.key) startClock();
   if (state.phase === 'over') {
     await delay(1000);
     if (my === session) finishGame();

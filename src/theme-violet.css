@@ -238,3 +238,67 @@
   position: absolute; inset: 0; pointer-events: none; mix-blend-mode: screen;
   background: radial-gradient(42% 40% at 50% 46%, rgba(170, 130, 255, 0.22), transparent 70%);
 }
+
+/* -- PC: 보유 구슬은 원판 왼쪽 세로 줄 (구슬만) -- */
+@media (min-width: 761px) {
+  .dock-row { display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; }
+  .hand-slot { flex: none; width: 62px; align-self: center; display: flex; }
+  .hand-slot .tray {
+    flex: 1; height: auto; min-height: calc(var(--wsize) * 0.9); padding: 10px 0; margin: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(120% 60% at 50% 50%, rgba(60, 38, 110, 0.55), rgba(10, 7, 20, 0.85));
+    border: 1px solid rgba(214, 178, 112, 0.45); border-radius: 31px;
+    box-shadow: inset 0 0 0 3px rgba(6, 4, 14, 0.8), 0 0 14px rgba(90, 60, 190, 0.25);
+  }
+  .hand-slot .tray-label, .hand-slot .pile, .hand-slot .tray-empty, .hand-slot .cname { display: none !important; }
+  .hand-slot .hand-wrap { display: block; width: 100%; }
+  .hand-slot .hand { display: flex !important; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
+  .hand-slot .card { width: 48px; height: 48px; flex: none; }
+  .hand-slot .card .face { padding: 0; justify-content: center; border-radius: 50%; background: none; box-shadow: none; clip-path: none; }
+  .hand-slot .card .face::after { display: none; }
+  .hand-slot .card .card-art { width: 48px; height: 48px; }
+  .hand-slot .card:hover:not(:disabled) { transform: translateX(3px) scale(1.06); }
+  .hand-slot .card.selected { transform: translateX(4px) scale(1.08); }
+  .hand-slot .card.selected .card-art { filter: drop-shadow(0 0 8px #ffd98a); }
+}
+
+/* -- 전투 기록: 위쪽 버튼으로 여는 창 -- */
+.log-sheet { width: min(560px, 94vw); max-height: min(80vh, 760px); display: flex; flex-direction: column; }
+.log-sheet .sheet-body { overflow-y: auto; min-height: 0; flex: 1; }
+.log-sheet .log { max-height: none; overflow: visible; }
+.log-btn { position: relative; }
+.log-dot { position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; border-radius: 50%; background: #ffcf6a; box-shadow: 0 0 0 2px #120b22, 0 0 8px #ffcf6a; }
+.log-dot.hidden { display: none; }
+
+/* -- 그림자 말: 그림 + 팀 색 선택 + 눈 깜빡임 / 빛 -- */
+.fig .fi-r { display: none; }
+.p1 .fig .fi-b, .swap-colors .p0 .fig .fi-b { display: none; }
+.p1 .fig .fi-r, .swap-colors .p0 .fig .fi-r { display: inline; }
+.swap-colors .p1 .fig .fi-b { display: inline; }
+.swap-colors .p1 .fig .fi-r { display: none; }
+.unit .fig {
+  -webkit-mask-image: none; mask-image: none;
+  filter: drop-shadow(0 0 calc(var(--cell) * 0.06) color-mix(in srgb, var(--pc) 70%, transparent)) drop-shadow(0 3px 2px rgba(0, 0, 0, 0.6));
+  animation: figGlow 3.2s ease-in-out infinite; animation-delay: calc(var(--i, 0) * -0.37s);
+}
+@keyframes figGlow {
+  50% { filter: drop-shadow(0 0 calc(var(--cell) * 0.12) color-mix(in srgb, var(--pc) 85%, transparent)) drop-shadow(0 3px 2px rgba(0, 0, 0, 0.6)); }
+}
+/* 두건 속 어둠에서 은은히 번지는 빛 */
+.fig .face-glow { fill: var(--pc); opacity: 0.16; filter: blur(3px); animation: faceGlow 3.2s ease-in-out infinite; animation-delay: calc(var(--i, 0) * -0.37s); }
+@keyframes faceGlow { 50% { opacity: 0.3; } }
+.fig .eyes { fill: color-mix(in srgb, var(--pc) 55%, white); filter: drop-shadow(0 0 1.5px var(--pc)) drop-shadow(0 0 4px var(--pc)); transform-origin: 50% 42px; transform-box: view-box; animation: blink 4.6s infinite; animation-delay: calc(var(--i, 0) * -0.83s); }
+@keyframes blink { 0%, 91%, 97%, 100% { transform: scaleY(1); } 93.5% { transform: scaleY(0.08); } 95% { transform: scaleY(1); } 96% { transform: scaleY(0.08); } }
+/* 가슴 보석이 가끔 반짝 */
+.fig .gem-glint { fill: #fff; opacity: 0; transform-origin: 50px 65px; transform-box: view-box; filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 4px var(--pc)); animation: glint 3.8s ease-in-out infinite; animation-delay: calc(var(--i, 0) * -1.1s); }
+@keyframes glint { 0%, 70%, 100% { opacity: 0; transform: scale(0.3) rotate(0deg); } 80% { opacity: 1; transform: scale(1.15) rotate(45deg); } 90% { opacity: 0; transform: scale(0.4) rotate(90deg); } }
+/* 본체: 금빛 눈 + 금빛 후광 */
+.unit.real .fig .eyes { fill: #fff1c4; filter: drop-shadow(0 0 2px #ffd36a) drop-shadow(0 0 5px #ffb73a); }
+.unit.real .fig .face-glow { fill: #ffc85a; }
+.unit.real .fig { filter: drop-shadow(0 0 calc(var(--cell) * 0.1) rgba(255, 205, 100, 0.75)) drop-shadow(0 3px 2px rgba(0, 0, 0, 0.6)); animation: none; }
+.unit.exposed .fig .fi { filter: brightness(1.25) saturate(1.1); }
+.plate-portrait .fig { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--pc) 60%, transparent)); }
+@media (prefers-reduced-motion: reduce) { .fig .eyes, .fig .gem-glint, .fig .face-glow, .unit .fig { animation: none; } }
+
+.log-empty { list-style: none; padding: 28px 8px; text-align: center; color: var(--text-3); font-size: 14px; }
+.log-sheet .sheet-body { min-height: 160px; }

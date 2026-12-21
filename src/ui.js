@@ -45,7 +45,7 @@ import {
   cardPlayable,
   scanCount,
 } from './cards.js';
-import { ICONS, CARD_ICON, CARD_TINT, logIcon, orbStyle, ART_URL, GAME_BG_URL, CELL_URLS } from './icons.js';
+import { ICONS, CARD_ICON, CARD_TINT, logIcon, orbStyle, ART_URL, GAME_BG_URL, CELL_URLS, SHADOW_URLS } from './icons.js';
 
 const MEMO = ['', 'X', '?', '!'];
 const MEMO_CLASS = ['', 'memo-x', 'memo-q', 'memo-e'];
@@ -153,13 +153,14 @@ const AXES = [
   ['s', '사선 /'],
 ];
 
-// 그림자 말: 두건 쓴 실루엣 + 빛나는 눈 + 찢어진 망토 자락
+// 그림자 말: 보내 준 두건 망토 그림(청/적) + 두건 속 빛나는 눈(깜빡임) + 가슴 보석 반짝임
 const SHADOW_FIG = /* html */ `
-<svg class="fig" viewBox="0 0 100 120" aria-hidden="true">
-  <path class="cloak" d="M50 5C31 5 21 21 21 40c0 10 3 17 7 22C17 72 11 90 7 113l12-7 10 10 11-9 10 10 10-10 11 9 10-10 12 7c-4-23-10-41-21-51 4-5 7-12 7-22C79 21 69 5 50 5z"/>
-  <path class="fold" d="M50 62c-6 14-8 30-8 50M58 64c4 13 6 28 6 44"/>
-  <ellipse class="face" cx="50" cy="42" rx="15" ry="17"/>
-  <path class="eyes" d="M38 40l10 3-1 3-9-3zM62 40l-10 3 1 3 9-3z"/>
+<svg class="fig" viewBox="0 0 100 121" aria-hidden="true">
+  <image class="fi fi-b" href="${SHADOW_URLS.blue}" width="100" height="121"/>
+  <image class="fi fi-r" href="${SHADOW_URLS.red}" width="100" height="121"/>
+  <ellipse class="face-glow" cx="50" cy="42" rx="13" ry="10"/>
+  <path class="eyes" d="M38.5 39.5l8.5 2.6-.9 2.8-7.8-2.6zM61.5 39.5l-8.5 2.6.9 2.8 7.8-2.6z"/>
+  <path class="gem-glint" d="M50 59.5l1.3 4.2 4.2 1.3-4.2 1.3-1.3 4.2-1.3-4.2-4.2-1.3 4.2-1.3z"/>
 </svg>`;
 
 // -- 다크 판타지 배경: 달빛 하늘 + 고딕 첨탑 + 아치 + 두건 쓴 두 그림자(청/적) + 안개 + 불티 --
@@ -319,9 +320,9 @@ const TEMPLATE = /* html */ `
   <div class="home-content">
     <div class="logo v-logo">
       ${STAR_CREST}
-      <h1><span class="logo-en">SEVEN<br>SHADOWS</span></h1>
+      <h1><span class="logo-en">SHADOWS</span></h1>
       <div class="v-orbs" aria-hidden="true">${['#9b6bff', '#3f7dff', '#33c8e8', '#3fd07a', '#f2c740', '#f08a2c', '#ff4141'].map((c) => `<i style="--oc:${c}"></i>`).join('')}</div>
-      <div class="v-sub"><i></i><span class="logo-ko">일곱 개의 그림자</span><i></i></div>
+      <div class="v-sub"><i></i><span class="logo-ko">섀도우즈</span><i></i></div>
       <p class="tagline">벌집 위의 그림자들, 그중 둘이 진짜.<br>먼저 모두 찾아내는 쪽이 승리한다.</p>
     </div>
     <nav class="home-nav v-nav" id="homeNav">
@@ -358,12 +359,13 @@ const TEMPLATE = /* html */ `
   <header class="hud">
     <div class="team-plate p0" id="plate0"></div>
     <div class="hud-center">
-      <span class="hud-title" aria-hidden="true"><i></i>SEVEN SHADOWS<i></i></span>
+      <span class="hud-title" aria-hidden="true"><i></i>SHADOWS<i></i></span>
       <div class="hud-banner"><span class="hud-mode" id="hudMode"></span><span class="hud-turn" id="turnLabel"></span><span class="hud-sub" id="turnSub"></span></div>
       <div class="hud-clock hidden" id="hudClock"><span class="hc-bar"><i></i></span><b></b></div>
     </div>
     <div class="team-plate p1" id="plate1"></div>
     <div class="hud-tools">
+      <button class="icon-btn log-btn" data-open-log title="전투 기록">${ICONS.scroll()}<i class="log-dot hidden" id="logDot"></i></button>
       <button class="icon-btn" data-open-codex title="구슬 도감">${ICONS.book()}</button>
       <button class="icon-btn" data-open-rules title="게임 방법">${ICONS.rules()}</button>
       <button class="icon-btn" id="soundBtn" title="소리 켜기/끄기">${isMuted() ? ICONS.soundOff() : ICONS.soundOn()}</button>
@@ -403,10 +405,7 @@ const TEMPLATE = /* html */ `
         <div class="panel-head"><span class="label" id="oppWheelLabel">원판 도착 순서</span><span class="next-fire" id="oppNext"></span></div>
         <ol class="arrivals" id="oppWheel"></ol>
       </section>
-      <section class="panel log-panel">
-        <div class="panel-head"><span class="label">전투 기록</span></div>
-        <ol class="log" id="log"></ol>
-      </section>
+
     </aside>
   </main>
 </section>
@@ -438,6 +437,10 @@ const TEMPLATE = /* html */ `
 <div id="codexSheet" class="overlay hidden"><div class="sheet codex-sheet">
   <div class="sheet-head"><h3>구슬 도감</h3><button class="btn ghost" data-close-codex>닫기</button></div>
   <div class="sheet-body"><div class="codex-grid">${CODEX_CARDS()}</div></div>
+</div></div>
+<div id="logSheet" class="overlay hidden"><div class="sheet log-sheet">
+  <div class="sheet-head"><h3>전투 기록</h3><button class="btn ghost" data-close-log>닫기</button></div>
+  <div class="sheet-body"><ol class="log" id="log"></ol></div>
 </div></div>
 <div id="orbInfo" class="orb-info hidden" role="tooltip"></div>
 <div id="settings" class="overlay hidden"><div class="sheet settings-sheet">
@@ -497,6 +500,8 @@ export function createUI(root, ctl) {
     cutin: $('#cutin'),
     turnBanner: $('#turnBanner'),
     codexSheet: $('#codexSheet'),
+    logSheet: $('#logSheet'),
+    logDot: $('#logDot'),
     orbInfo: $('#orbInfo'),
     settings: $('#settings'),
     plates: [$('#plate0'), $('#plate1')],
@@ -530,6 +535,7 @@ export function createUI(root, ctl) {
       lineAxis: 'row',
       memoMode: false,
       setupPicks: [],
+      logSeen: 0, // 전투 기록 창에서 마지막으로 본 기록 수
       setupStep: 'place', // 세팅: 'place' 말 배치 -> 'real' 본체 지정
       setupClock: {}, // 세팅 단계별 마감 시각 ('0|place' -> ms). 한 번 정하면 되돌아가도 다시 늘지 않는다
       memos: [{}, {}],
@@ -558,6 +564,7 @@ export function createUI(root, ctl) {
   // 보드 옆 원판 지름 = 보드 한 변 x WHEEL_RATIO
   const WHEEL_RATIO = 0.62;
   const fit = () => {
+    placeTray();
     if (MOBILE()) {
       // 모바일(세로): 보드가 화면 폭을 꽉 채우고, 원판은 그 아래
       const w = window.innerWidth - 18 - 5 - 34 - 12; // 행 라벨 + 간격 + 보드 테두리 + 여백
@@ -573,11 +580,19 @@ export function createUI(root, ctl) {
     const cell = Math.max(26, Math.floor(Math.min(h / (BOARD_H / 100), w / (N + 0.5))));
     el.game.style.setProperty('--cell', `${cell}px`);
     // 왼쪽 열: 보유 구슬 + 원판 패널 여백/머리말(70) + 12시 구슬 설명과 버튼(약 150) + 간격을 뺀 높이
-    const sw = el.sideL.clientWidth - 70;
-    const sh = (el.sideL.clientHeight - el.tray.offsetHeight - 12 - 70 - 150 - 24) / 1.08;
+    // 보유 구슬 세로 줄(약 70px)이 원판 왼쪽에 붙는다
+    const sw = el.sideL.clientWidth - 70 - 70;
+    const sh = (el.sideL.clientHeight - 12 - 70 - 150 - 24) / 1.08;
     const wsize = Math.max(150, Math.min(sw, sh, 330));
     el.game.style.setProperty('--wsize', `${Math.round(wsize)}px`);
   };
+  /** 보유 구슬 자리: PC는 원판 왼쪽 세로 줄, 휴대폰은 화면 아래 줄 */
+  function placeTray() {
+    const slot = el.dock.querySelector('.hand-slot');
+    if (!MOBILE() && slot) {
+      if (el.tray.parentNode !== slot) slot.appendChild(el.tray);
+    } else if (el.tray.parentNode !== el.sideL) el.sideL.appendChild(el.tray);
+  }
   new ResizeObserver(fit).observe(el.stage);
   new ResizeObserver(fit).observe(el.sideL);
   window.addEventListener('resize', fit);
@@ -1106,6 +1121,8 @@ export function createUI(root, ctl) {
     const rivets = Array.from({ length: 12 }, (_, i) => `<i style="--a:${i * 30 + 15}deg"></i>`).join('');
     el.dock.innerHTML = `
       <div class="dock-head"><b>공용 원판</b><small></small></div>
+      <div class="dock-row">
+      <div class="hand-slot"></div>
       <div class="wheel shared big">
         <div class="wheel-spin">
           <div class="wheel-frame"><div class="rivets">${rivets}</div></div>
@@ -1120,8 +1137,10 @@ export function createUI(root, ctl) {
           <path class="head" d="M64 4 L80 13 L64 22 Z" />
         </svg>
       </div>
+      </div>
       <div class="dock-info"></div>`;
     ui.tokens = new Map();
+    placeTray();
   }
 
   /** 가장 가까운 같은 방향 각도로 (회전이 원을 반대로 도는 일이 없도록) */
@@ -1292,7 +1311,18 @@ export function createUI(root, ctl) {
         </li>`;
       })
       .join('');
+    if (!s.log.length) el.log.innerHTML = '<li class="log-empty">아직 기록이 없습니다. 게임이 시작되면 여기에 쌓입니다.</li>';
     el.log.scrollTop = el.log.scrollHeight;
+    // 창이 닫혀 있는 동안 새 기록이 생기면 버튼에 점 표시
+    if (el.logSheet.classList.contains('hidden') && s.log.length > ui.logSeen) el.logDot.classList.remove('hidden');
+  }
+  function openLog() {
+    el.logSheet.classList.remove('hidden');
+    el.logDot.classList.add('hidden');
+    const s = S_();
+    ui.logSeen = s ? s.log.length : 0;
+    const box = el.log.closest('.sheet-body');
+    requestAnimationFrame(() => (box.scrollTop = box.scrollHeight));
   }
 
   /** 기록 속 '누가': 컴퓨터 대전 = 나 / 컴퓨터, 온라인 = 나 / 상대, 로컬 대전 = P1 / P2 */
@@ -2034,6 +2064,8 @@ export function createUI(root, ctl) {
     }
     if (t.hasAttribute('data-open-rules')) return el.rules.classList.remove('hidden');
     if (t.hasAttribute('data-open-codex')) return el.codexSheet.classList.remove('hidden');
+    if (t.hasAttribute('data-open-log')) return openLog();
+    if (t.hasAttribute('data-close-log') || t === el.logSheet) return el.logSheet.classList.add('hidden');
     if (t.hasAttribute('data-close-codex')) return el.codexSheet.classList.add('hidden');
     if (t.hasAttribute('data-close-rules')) return el.rules.classList.add('hidden');
     if (t.dataset.card) {
@@ -2358,7 +2390,7 @@ export function createUI(root, ctl) {
     const s = S_();
     const setupEnd = s ? setupDeadline(s) : 0;
     const deadline = setupEnd || clockDeadline;
-    const on = !!deadline && !!s && (s.phase === 'play' || !!setupEnd);
+    const on = !!deadline && !!s && (['order', 'placement', 'play'].includes(s.phase) || !!setupEnd);
     el.hudClock.classList.toggle('hidden', !on);
     el.turnClock.classList.toggle('hidden', !on);
     if (!on) return;
@@ -2380,12 +2412,13 @@ export function createUI(root, ctl) {
     lastTick = sec;
   }
   setInterval(updateClock, 200);
-  function timeUp(p) {
+  function timeUp(p, phase = 'play') {
     const s = S_();
     const mine = meOf(s);
     el.modal.classList.add('hidden'); // 고르던 창(치환 등)은 닫는다
     cancelSelection();
-    toast(mine === null || mine === p ? '시간 초과 - 턴이 자동으로 넘어갑니다' : `${playerName(p)} 시간 초과`, 'warn');
+    const what = phase === 'order' ? '배치 순서를 무작위로 정합니다' : phase === 'placement' ? '구슬을 무작위 빈 칸에 놓습니다' : '턴이 자동으로 넘어갑니다';
+    toast(mine === null || mine === p ? `시간 초과 - ${what}` : `${playerName(p)} 시간 초과`, 'warn');
   }
 
   // -- 능력 발동 컷인 (상대가 구슬을 쓰면 화면 가운데에 큰 카드로) --
@@ -2484,6 +2517,7 @@ export function createUI(root, ctl) {
   }
   function closeOverlays() {
     el.modal.classList.add('hidden');
+    el.logSheet.classList.add('hidden');
     el.curtain.classList.add('hidden');
     el.rules.classList.add('hidden');
     el.lobby.classList.add('hidden');

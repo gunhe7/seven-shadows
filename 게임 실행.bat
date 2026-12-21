@@ -1,5 +1,5 @@
 @echo off
-rem SEVEN SHADOWS launcher - double-click to start the game in your browser.
+rem SHADOWS launcher - double-click to start the game in your browser.
 cd /d "%~dp0"
 where npm >nul 2>nul
 if errorlevel 1 (
@@ -16,7 +16,7 @@ if not exist "node_modules\vite" (
     exit /b 1
   )
 )
-echo Starting SEVEN SHADOWS... the browser will open automatically.
+echo Starting SHADOWS... the browser will open automatically.
 echo Close this window to stop the game server.
 call npx vite --open
 pause
