@@ -564,3 +564,17 @@
   .gd-tab span { display: none; }
   .gd-tab { padding: 5px; }
 }
+
+/* -- 장애물 두 칸 고르기 미리보기 -- */
+.hexmark.barrier-ghost {
+  z-index: 4; pointer-events: none; display: grid; place-items: center;
+  background: repeating-linear-gradient(45deg, rgba(150, 150, 160, 0.55) 0 6px, rgba(60, 60, 70, 0.55) 6px 12px) !important;
+  box-shadow: inset 0 0 0 3px rgba(255, 211, 106, 0.9);
+}
+.hexmark.barrier-ghost.next { background: rgba(255, 211, 106, 0.12) !important; animation: ghostBlink 1s ease-in-out infinite; }
+@keyframes ghostBlink { 50% { background: rgba(255, 211, 106, 0.32) !important; } }
+.hexmark.barrier-ghost span {
+  width: calc(var(--cell, 60px) * 0.34); height: calc(var(--cell, 60px) * 0.34); border-radius: 50%; display: grid; place-items: center;
+  font-weight: 900; font-size: calc(var(--cell, 60px) * 0.2); color: #2a1606; background: #ffd36a; box-shadow: 0 0 10px #ffb73a;
+}
+.hexmark.barrier-ghost.next span { background: rgba(20, 12, 40, 0.85); color: #ffd36a; border: 1.5px solid #ffd36a; }

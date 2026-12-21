@@ -942,6 +942,12 @@ export function createUI(root, ctl) {
             if (u && u.alive) html += box(`scan-mark unit-mark p${sc.player}`, u.r, u.c, `<span>${playerName(sc.player)}</span>`);
           }
       }
+    // 장애물 1단계: 고른 첫 칸에 반투명 장애물 + 둘째 칸 후보 표시
+    if (ui.tool === 'card' && ui.card && ui.card.type === 'barrier' && ui.card.data.cell) {
+      const [br, bc] = ui.card.data.cell;
+      html += box('barrier-ghost', br, bc, '<span>1</span>');
+      for (const [r2, c2] of barrierSeconds(s, br, bc)) html += box('barrier-ghost next', r2, c2, '<span>2</span>');
+    }
     // 게임이 끝나면 아직 살아 있는(찾지 못한) 본체 자리를 크게 드러낸다
     if (s.phase === 'over')
       for (const u of s.units)
