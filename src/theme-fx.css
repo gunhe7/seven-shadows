@@ -174,9 +174,9 @@
   box-shadow: 0 0 0 1px #2a1d0a;
 }
 .coin-face.f1 { transform: rotateX(180deg) translateZ(8px); }
-/* 블루가 된 플레이어 면은 파랑, 반대 면은 빨강 */
+/* 내 면은 파랑, 상대 면은 빨강 (팀 색과 같다) */
 .coin-face { --c1: #ff7a6e; --c2: #c2202c; --c3: #4d0a10; --glow: #ff5a52; }
-.coin.land-0 .f0, .coin.land-1 .f1 { --c1: #8fc3ff; --c2: #2459c9; --c3: #0b1d4d; --glow: #5c97ff; }
+.coin.me-0 .f0, .coin.me-1 .f1 { --c1: #8fc3ff; --c2: #2459c9; --c3: #0b1d4d; --glow: #5c97ff; }
 .cf-ring {
   position: absolute; inset: 22%; border-radius: 50%;
   border: 2px dashed rgba(255, 236, 190, 0.55); box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.25);
@@ -193,7 +193,7 @@
 }
 @keyframes coinShine { 0% { transform: translateX(-40%); } 100% { transform: translateX(40%); } }.coin-result, .coin-toss .alert-btns { opacity: 0; transform: translateY(8px); transition: opacity 0.35s, transform 0.35s; pointer-events: none; }
 .coin-toss.landed .coin-result, .coin-toss.landed .alert-btns { opacity: 1; transform: none; pointer-events: auto; }
-.coin-toss.landed .coin.land-0 .f0, .coin-toss.landed .coin.land-1 .f1 { box-shadow: 0 0 0 1px #2a1d0a, 0 0 30px #5c97ff; }
+.coin-toss.landed .coin.land-0 .f0, .coin-toss.landed .coin.land-1 .f1 { box-shadow: 0 0 0 1px #2a1d0a, 0 0 30px var(--glow); }
 
 /* -- 구슬 설명 말풍선 -- */
 .card.locked .face { filter: grayscale(0.6) brightness(0.65); }

@@ -439,7 +439,7 @@ const TEMPLATE = /* html */ `
     <ul class="rules">
       <li><b>목표</b>상대 본체 ${CONFIG.REALS}기를 모두 처형하면 승리합니다.</li>
       <li><b>준비</b>중앙선 기준 자기 진영(4줄)에 매 게임 무작위로 놓이는 말 ${UNITS_PER_SIDE}개 중 ${CONFIG.REALS}개를 몰래 본체로 정합니다. 나머지는 분신입니다.</li>
-      <li><b>시작</b>각자 구슬 ${CONFIG.HAND_START}개를 받고 동전 던지기로 블루(선공)와 레드를 정합니다. 레드가 누가 먼저 배치할지 정하고, 번갈아 1개씩 공용 원판에 구슬을 놓습니다. 배치가 끝나면 블루부터 시작합니다.</li>
+      <li><b>시작</b>각자 구슬 ${CONFIG.HAND_START}개를 받고 동전 던지기로 선공과 후공을 정합니다. 후공부터 번갈아 1개씩 공용 원판에 구슬을 놓고, 배치가 끝나면 선공부터 시작합니다. 화면에서 내 팀은 언제나 파랑입니다.</li>
       <li><b>공용 원판</b>원판 ${CONFIG.WHEEL_SLOTS}칸 하나를 둘이 함께 씁니다. 매 턴 시작마다 시계 방향으로 1칸 돌고, 12시에 온 구슬의 능력을 <b>그 턴의 플레이어</b>가 사용합니다(누가 놓았는지 상관없음). <b>구슬은 원판에서 사라지지 않고</b> 계속 돌며 ${CONFIG.WHEEL_SLOTS}턴마다 다시 12시에 옵니다. 칸이 ${CONFIG.WHEEL_SLOTS}개(홀수)라 한 바퀴마다 <b>쓰는 사람이 번갈아 바뀝니다</b>. 게임 시작 때 한 칸에는 무작위 특수 구슬이 미리 놓여 있습니다. 칸의 숫자는 도착까지 남은 턴, 색은 그때 쓰게 될 플레이어입니다. <b>같은 구슬은 한 원판에 최대 ${CONFIG.WHEEL_SAME_MAX}개</b>까지만 놓을 수 있습니다.</li>
       <li><b>턴</b>매 턴 <b>행동력(AP) ${CONFIG.AP_PER_TURN}</b>. <b>말 1칸 이동</b>(맞닿은 빈칸)은 1 AP, <b>구슬 뽑기</b>는 ${CONFIG.DRAW_AP} AP, <b>원판에 구슬 놓기</b>는 ${CONFIG.LOAD_AP} AP입니다. 보유 구슬을 원판 칸에 끌어다 놓으면 그 칸의 구슬과 <b>교체</b>되고, 빠진 구슬은 <b>내 주머니</b>로 섞여 들어갑니다(12시 칸 제외).</li>
       <li><b>보드</b>벌집 모양의 육각 칸입니다. 한 칸에 맞닿은 칸은 6개입니다.</li>
@@ -772,8 +772,8 @@ export function createUI(root, ctl) {
       ui.swapA = null;
       ui.tool = 'move';
     }
-    // 동전 던지기로 블루가 P2가 되면 팀 색을 맞바꾼다
-    el.game.classList.toggle('swap-colors', s.phase !== 'setup' && s.blue === 1);
+    // 팀 색은 처음부터 고정: 화면을 보는 내가 언제나 파랑 (온라인에서 내가 P2면 색을 맞바꾼다)
+    el.game.classList.toggle('swap-colors', meOf(s) === 1);
     if (ui.selected) {
       const su = getUnit(s, ui.selected);
       if (!su || !su.alive || su.owner !== (placing ? s.setupPlayer : s.current)) ui.selected = null;
@@ -818,7 +818,7 @@ export function createUI(root, ctl) {
       const segs = Array.from({ length: CONFIG.REALS }, (_, k) => `<i class="${k < left ? 'on' : ''}"></i>`).join('');
       const active = ['order', 'placement', 'play'].includes(s.phase) && s.current === p;
       const who = s.mode === 'ai' ? (p === 1 ? '컴퓨터' : '플레이어') : s.mode === 'online' ? (p === ctl.me() ? '나' : '상대') : `플레이어 ${p + 1}`;
-      const tag = s.phase === 'setup' ? who : `${who} / ${colorName(s, p)}${p === s.blue ? ' 선공' : ''}`;
+      const tag = s.phase === 'setup' ? who : `${who} / ${colorName(s, p)}`;
       const alive = aliveUnits(s, p).length;
       el.plates[p].classList.toggle('active', active);
       el.plates[p].innerHTML = `
@@ -982,7 +982,7 @@ export function createUI(root, ctl) {
     if (s.phase === 'placement') {
       el.turnWho.innerHTML = `<span class="who p${me}">${playerName(me)}</span>${aiTurn ? (s.mode === 'online' ? '상대 장착 중' : '컴퓨터 장착 중') : '구슬 장착'}`;
       el.ap.innerHTML = `<span class="pip on p${me}">남은 ${s.cards[me].hand.length}개</span>`;
-      el.actions.innerHTML = `<p class="panel-note">보유 구슬 ${CONFIG.HAND_START}개를 번갈아 1개씩 공용 원판에 놓습니다. 칸의 숫자는 12시에 도착하는 턴, 색은 그 턴에 구슬을 쓰게 될 플레이어입니다. 배치가 끝나면 ${playerName(s.blue)}(블루)부터 시작합니다.</p>`;
+      el.actions.innerHTML = `<p class="panel-note">보유 구슬 ${CONFIG.HAND_START}개를 번갈아 1개씩 공용 원판에 놓습니다. 칸의 숫자는 12시에 도착하는 턴, 색은 그 턴에 구슬을 쓰게 될 플레이어입니다. 후공이 먼저 놓고, 배치가 끝나면 ${playerName(s.blue)}(선공)부터 시작합니다.</p>`;
       return;
     }
     el.turnWho.innerHTML = `<span class="who p${me}">${playerName(me)}</span>${aiTurn ? (s.mode === 'online' ? '상대 차례' : '컴퓨터 차례') : '차례'}`;
@@ -1045,7 +1045,7 @@ export function createUI(root, ctl) {
       const k = 'empty|setup';
       if (ui.trayKey === k) return;
       ui.trayKey = k;
-      el.tray.innerHTML = `<p class="tray-empty">본체를 정하면 구슬 ${CONFIG.HAND_START}개를 받고, 동전 던지기로 블루/레드를 정합니다.</p>`;
+      el.tray.innerHTML = `<p class="tray-empty">본체를 정하면 구슬 ${CONFIG.HAND_START}개를 받고, 동전 던지기로 선공/후공을 정합니다.</p>`;
       return;
     }
     const owner = isPlayer(vw) ? vw : vw === 'all' ? meOf(s) : null;
@@ -1389,7 +1389,7 @@ export function createUI(root, ctl) {
       case 'seed':
         return { tag: '시작', main: `공용 원판에 무작위 구슬 ${logOrb(e.card, '이/가')} 미리 놓였습니다.`, cls: 'sys' };
       case 'coin':
-        return { tag: '동전', main: `동전 던지기 결과 ${W} <b>선공(블루)</b>입니다.`, cls: 'sys' };
+        return { tag: '동전', main: `동전 던지기 결과 ${W} <b>선공</b>입니다.`, cls: 'sys' };
       case 'order':
         return { tag: '배치', main: `${W} 순서를 정했습니다. ${by(d.first)}부터 원판에 구슬을 놓습니다.`, cls: 'sys' };
       case 'placed':
@@ -1560,7 +1560,7 @@ export function createUI(root, ctl) {
           toast(`${playerName(ev.first)}가 먼저 배치합니다`);
           break;
         case 'placed':
-          toast(`배치 완료 - ${playerName(ev.player)}(블루) 선공`, 'good');
+          toast(`배치 완료 - ${playerName(ev.player)} 선공`, 'good');
           break;
         case 'card':
           if (!big) cardFx(s, ev, vw);
@@ -2289,25 +2289,23 @@ export function createUI(root, ctl) {
       coinPending = resolve; // Esc 로 닫아도 진행되도록
       plainAlert();
       const me = meOf(s);
+      const other = s.mode === 'ai' ? '컴퓨터' : '상대';
       const you =
-        s.mode === 'ai'
-          ? s.blue === 0
-            ? '당신이 블루(선공)입니다.'
-            : '컴퓨터가 블루(선공)입니다. 당신은 레드입니다.'
-          : me !== null
-            ? s.blue === me
-              ? '당신이 블루(선공)입니다.'
-              : '상대가 블루(선공)입니다. 당신은 레드입니다.'
-            : '';
-      // 동전이 공중에서 여러 번 돌다가 블루가 된 플레이어 면으로 떨어진다. 결과와 버튼은 착지 뒤에 보인다.
+        me === null
+          ? `${playerName(s.blue)}가 <b>선공</b>, ${playerName(1 - s.blue)}가 <b>후공</b>입니다.`
+          : s.blue === me
+            ? `당신이 <b>선공</b>입니다. ${other}가 먼저 구슬을 배치합니다.`
+            : `${other}가 <b>선공</b>입니다. 당신이 <b>후공</b>이라 먼저 구슬을 배치합니다.`;
+      // 동전 면: 화면을 보는 나(한 화면 대전은 P1)가 파랑, 상대가 빨강. 선공이 된 쪽 면으로 떨어진다.
+      const blueSide = me === null ? 0 : me;
       modal(
         '동전 던지기',
-        `<span class="coin-stage"><span class="coin-shadow"></span><span class="coin land-${s.blue}">
+        `<span class="coin-stage"><span class="coin-shadow"></span><span class="coin land-${s.blue} me-${blueSide}">
            ${Array.from({ length: 15 }, (_, i) => `<span class="coin-edge" style="--z:${i - 7}px"></span>`).join('')}
            <span class="coin-face f0"><i class="cf-ring"></i><em>P1</em><i class="cf-shine"></i></span>
            <span class="coin-face f1"><i class="cf-ring"></i><em>P2</em><i class="cf-shine"></i></span>
          </span></span>
-         <span class="coin-result">${playerName(s.blue)}가 <b>블루(선공)</b>, ${playerName(1 - s.blue)}가 <b>레드</b>가 되었습니다. ${you}<br>레드가 공용 원판에 누가 먼저 구슬을 놓을지 정합니다.</span>`,
+         <span class="coin-result">${you}<br>후공부터 번갈아 공용 원판에 구슬을 놓고, 배치가 끝나면 선공부터 시작합니다.</span>`,
         [{ label: '확인', cls: 'primary', onClick: resolve }],
       );
       const box = el.modal.querySelector('.alert');

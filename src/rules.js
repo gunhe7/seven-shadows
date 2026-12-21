@@ -1,6 +1,7 @@
 // 규칙 엔진: 액션 유효성 검증 / 상태 변경 / 승리 판정 (DOM 의존성 없음)
-// 진행: 본체 지정 -> 구슬 3개 지급 + 동전 던지기(블루 = 선공) -> 레드가 배치 순서 결정
-//       -> 공용 원판에 번갈아 1개씩 장착 -> 블루부터 본 게임
+// 진행: 본체 지정 -> 구슬 3개 지급 + 동전 던지기(선공 / 후공)
+//       -> 후공부터 공용 원판에 번갈아 1개씩 장착 -> 선공부터 본 게임
+// 팀 색은 처음부터 고정 (화면에서는 언제나 내가 파랑)
 // 매 턴: [시작] 공용 원판 1칸 회전 -> 12시에 온 구슬의 능력을 이번 차례인 플레이어가 사용
 //               (구슬은 원판에 그대로 남는다)
 //        [행동력 2] 말 1칸 이동 1 AP / 구슬 뽑기 DRAW_AP / 원판에 구슬 놓기 LOAD_AP (빠진 구슬은 내 주머니로).
@@ -83,7 +84,7 @@ export function assignReal(s, player, ids) {
   return OK;
 }
 
-/** 구슬 지급 + 동전 던지기. 이긴 쪽이 블루(선공), 레드가 배치 순서를 정한다. */
+/** 구슬 지급 + 동전 던지기. 이긴 쪽이 선공, 진 쪽(후공)이 원판에 먼저 구슬을 놓는다. */
 export function startGame(s, rand = Math.random) {
   if (s.real.some((r) => r.length !== CONFIG.REALS)) return fail('양측 본체가 지정되지 않았습니다.');
   // 시작 보유 구슬 = 주머니에서 HAND_START 개. 배치 단계에서 모두 원판에 놓는다.
@@ -120,14 +121,14 @@ export function startGame(s, rand = Math.random) {
   emit(
     s,
     { type: 'coin', player: s.blue },
-    `동전 던지기 - ${playerName(s.blue)} 블루(선공), ${playerName(opponent(s.blue))} 레드`,
+    `동전 던지기 - ${playerName(s.blue)} 선공, ${playerName(opponent(s.blue))} 후공`,
   );
-  s.phase = 'order';
-  s.current = opponent(s.blue); // 레드가 배치 순서를 정한다
+  s.phase = 'placement';
+  s.current = opponent(s.blue); // 후공이 먼저 배치한다
   return OK;
 }
 
-/** 레드가 누가 먼저 원판에 배치할지 정한다 */
+/** (예전 규칙) 누가 먼저 원판에 배치할지 정한다 - 지금은 쓰지 않는다 */
 export function chooseOrder(s, first) {
   if (s.phase !== 'order') return fail('배치 순서를 정하는 단계가 아닙니다.');
   if (first !== 0 && first !== 1) return fail('먼저 배치할 플레이어를 고르세요.');
@@ -147,11 +148,11 @@ export function place(s, uid, slot) {
   const full = !s.wheel.some((x) => !x);
   if (!full && s.cards[opp].hand.length) s.current = opp;
   else if (full || !s.cards[p].hand.length) {
-    // 배치 완료 -> 선공(블루)부터
+    // 배치 완료 -> 선공부터
     s.phase = 'play';
     s.turn = 1;
     s.current = s.blue;
-    emit(s, { type: 'placed', player: s.blue }, `배치 완료 - ${playerName(s.blue)}(블루) 선공`);
+    emit(s, { type: 'placed', player: s.blue }, `배치 완료 - ${playerName(s.blue)} 선공`);
     beginTurn(s);
   }
   return OK;
@@ -188,7 +189,7 @@ function putOnWheel(s, p, uid, slot, type) {
   return OK;
 }
 
-/** t 번째 턴이 누구 차례인지 (홀수 턴 = 블루) */
+/** t 번째 턴이 누구 차례인지 (홀수 턴 = 선공) */
 export const turnOwner = (s, t) => (t % 2 === 1 ? s.blue : opponent(s.blue));
 /** 이 칸의 구슬이 12시에 도착했을 때 사용하게 될 플레이어 */
 export const receiverOf = (s, slot) => turnOwner(s, (s.phase === 'play' ? s.turn : 0) + fireDelay(slot));

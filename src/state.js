@@ -35,7 +35,7 @@ export function createGame(mode, rand = Math.random) {
     ap: 0,// 이번 턴 남은 행동력 (이동 / 구슬 뽑기 / 원판 교체 = 각 1)
     armed: null, // 12시에 와서 이번 차례인 플레이어가 사용할 수 있는 구슬 (공개)
     wheel: Array(CONFIG.WHEEL_SLOTS).fill(null), // 공용 원판 (공개): { card, by }
-    blue: 0, // 동전 던지기로 정한 블루(선공) 플레이어
+    blue: 0, // 동전 던지기로 정한 선공 플레이어 (이름은 예전 규칙에서 남은 것)
     units: randomStartUnits(rand).map((u) => ({
       ...u,
       alive: true,
@@ -150,4 +150,4 @@ export const fireDelay = (pos) => CONFIG.WHEEL_SLOTS - pos;
 export const wheelCount = (s) => s.wheel.filter(Boolean).length;
 /** 구슬의 원래 주인 (덱/버림 더미 소속): uid = '<player>-<n>' */
 export const cardOwner = (card) => Number(card.uid.split('-')[0]);
-export const colorName = (s, p) => (p === s.blue ? '블루' : '레드');
+export const colorName = (s, p) => (p === s.blue ? '선공' : '후공');
