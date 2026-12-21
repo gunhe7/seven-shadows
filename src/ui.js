@@ -950,6 +950,10 @@ export function createUI(root, ctl) {
             if (u && u.alive) html += box(`scan-mark unit-mark p${sc.player}`, u.r, u.c, `<span>${playerName(sc.player)}</span>`);
           }
       }
+    // 게임이 끝나면 아직 살아 있는(찾지 못한) 본체 자리를 크게 드러낸다
+    if (s.phase === 'over')
+      for (const u of s.units)
+        if (u.alive && isReal(s, u.owner, u.id)) html += box(`reveal-mark p${u.owner}`, u.r, u.c, `<span>${ICONS.crown()}본체</span>`);
     if (canInteract() && ui.hover && !ui.memoMode && ui.tool === 'card') {
       const [hr, hc] = ui.hover;
       const t = ui.card.type;
@@ -1709,7 +1713,10 @@ export function createUI(root, ctl) {
     const lost = me !== null && s.winner !== me;
     el.modal.querySelector('.alert').className = `alert result ${lost ? 'lose' : 'win'}`;
     sfx(lost ? 'lose' : 'win');
-    modal(title, `${reason}<br>본체 - P1 ${s.real[0].join(', ')} / P2 ${s.real[1].join(', ')}`, [
+    const hidden = (p) => s.units.filter((u) => u.owner === p && u.alive && isReal(s, p, u.id)).map((u) => `${u.id}(${coordLabel(u.r, u.c)})`);
+    const foe = me === null ? null : 1 - me;
+    const left = lost && hidden(foe).length ? `<br><b>찾지 못한 상대 본체: ${hidden(foe).join(', ')}</b> - 보드 보기에서 위치를 확인하세요.` : '';
+    modal(title, `${reason}<br>본체 - P1 ${s.real[0].join(', ')} / P2 ${s.real[1].join(', ')}${left}`, [
       { label: '다시 하기', cls: 'primary', onClick: () => ctl.restart() },
       { label: '보드 보기' },
       { label: '홈으로', onClick: () => ctl.toMenu() },

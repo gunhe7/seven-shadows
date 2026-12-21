@@ -498,3 +498,25 @@
 .real-ok.alt:not(:disabled) svg { color: #f3cd72; }
 .real-ok.alt:not(:disabled):hover { filter: brightness(1.2); }
 .real-pick .real-ok { min-width: 150px; }
+
+/* -- 게임 종료: 찾지 못한 본체 자리 드러내기 (맥박치는 금 고리 + 본체 이름표) -- */
+.hexmark.reveal-mark {
+  z-index: 6; pointer-events: none; background: none !important; clip-path: none !important;
+  display: grid; place-items: center;
+}
+.hexmark.reveal-mark::before {
+  content: ''; position: absolute; inset: -6%; border-radius: 50%;
+  border: 3px solid #ffd36a; box-shadow: 0 0 14px #ffb73a, 0 0 28px rgba(255, 183, 58, 0.6), inset 0 0 14px rgba(255, 183, 58, 0.55);
+  animation: revealPulse 1.3s ease-in-out infinite;
+}
+.hexmark.reveal-mark.p1::before { border-color: #ffe08a; }
+@keyframes revealPulse { 0%, 100% { transform: scale(0.9); opacity: 0.75; } 50% { transform: scale(1.08); opacity: 1; } }
+.hexmark.reveal-mark > span {
+  position: absolute; top: -14%; left: 50%; transform: translateX(-50%); white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px 2px 6px; border-radius: 999px;
+  font-size: calc(var(--cell, 60px) * 0.2); font-weight: 900; color: #2a1606;
+  background: linear-gradient(180deg, #fff2c2, #e9bd5e 55%, #b07a2a); box-shadow: 0 0 0 1px #4a2c08, 0 0 12px rgba(255, 200, 90, 0.8);
+}
+.hexmark.reveal-mark > span svg { width: 1.1em; height: 1.1em; }
+.flip-board .hexmark.reveal-mark > span { rotate: 180deg; top: auto; bottom: -14%; }
+@media (prefers-reduced-motion: reduce) { .hexmark.reveal-mark::before { animation: none; } }
