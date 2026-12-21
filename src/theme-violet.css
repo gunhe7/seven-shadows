@@ -314,3 +314,15 @@
   .v-home .v-art { background-position: 50% 50%; filter: brightness(0.6); }
   .v-home .v-vignette { background: rgba(8, 6, 18, 0.35); }
 }
+
+/* -- 공용 원판 패널: 원판과 보유 구슬이 빈 공간을 고르게 채우게 -- */
+@media (min-width: 761px) {
+  #wheelDock { display: flex; flex-direction: column; }
+  #wheelDock .dock-row { flex: 1 1 auto; justify-content: space-evenly; gap: 12px; min-height: 0; }
+  #wheelDock .dock-info { margin-top: 10px; }
+  .hand-slot { width: 100%; }
+  .hand-slot .tray { min-width: 0; width: 100%; padding: 12px 10px; border-radius: 18px; }
+  .hand-slot .hand { display: grid !important; grid-template-columns: repeat(3, 58px); justify-content: center; gap: 12px 22px; min-height: 58px; }
+  .hand-slot .card, .hand-slot .card .card-art { width: 58px; height: 58px; }
+  .dock-text p { display: block; -webkit-line-clamp: unset; overflow: visible; font-size: 12.5px; }
+}

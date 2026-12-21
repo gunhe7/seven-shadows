@@ -365,7 +365,6 @@ const TEMPLATE = /* html */ `
     </div>
     <div class="team-plate p1" id="plate1"></div>
     <div class="hud-tools">
-      <button class="icon-btn log-btn" data-open-log title="전투 기록">${ICONS.scroll()}<i class="log-dot hidden" id="logDot"></i></button>
       <button class="icon-btn" data-open-codex title="구슬 도감">${ICONS.book()}</button>
       <button class="icon-btn" data-open-rules title="게임 방법">${ICONS.rules()}</button>
       <button class="icon-btn" id="soundBtn" title="소리 켜기/끄기">${isMuted() ? ICONS.soundOff() : ICONS.soundOn()}</button>
@@ -405,6 +404,10 @@ const TEMPLATE = /* html */ `
         <div class="panel-head"><span class="label" id="oppWheelLabel">원판 도착 순서</span><span class="next-fire" id="oppNext"></span></div>
         <ol class="arrivals" id="oppWheel"></ol>
       </section>
+      <section class="panel log-panel">
+        <div class="panel-head"><span class="label">전투 기록</span></div>
+        <ol class="log" id="log"></ol>
+      </section>
 
     </aside>
   </main>
@@ -438,10 +441,7 @@ const TEMPLATE = /* html */ `
   <div class="sheet-head"><h3>구슬 도감</h3><button class="btn ghost" data-close-codex>닫기</button></div>
   <div class="sheet-body"><div class="codex-grid">${CODEX_CARDS()}</div></div>
 </div></div>
-<div id="logSheet" class="overlay hidden"><div class="sheet log-sheet">
-  <div class="sheet-head"><h3>전투 기록</h3><button class="btn ghost" data-close-log>닫기</button></div>
-  <div class="sheet-body"><ol class="log" id="log"></ol></div>
-</div></div>
+
 <div id="orbInfo" class="orb-info hidden" role="tooltip"></div>
 <div id="settings" class="overlay hidden"><div class="sheet settings-sheet">
   <div class="sheet-head"><h3>설정</h3><button class="btn ghost" data-close-settings>닫기</button></div>
@@ -500,8 +500,7 @@ export function createUI(root, ctl) {
     cutin: $('#cutin'),
     turnBanner: $('#turnBanner'),
     codexSheet: $('#codexSheet'),
-    logSheet: $('#logSheet'),
-    logDot: $('#logDot'),
+
     orbInfo: $('#orbInfo'),
     settings: $('#settings'),
     plates: [$('#plate0'), $('#plate1')],
@@ -535,7 +534,7 @@ export function createUI(root, ctl) {
       lineAxis: 'row',
       memoMode: false,
       setupPicks: [],
-      logSeen: 0, // 전투 기록 창에서 마지막으로 본 기록 수
+
       setupStep: 'place', // 세팅: 'place' 말 배치 -> 'real' 본체 지정
       setupClock: {}, // 세팅 단계별 마감 시각 ('0|place' -> ms). 한 번 정하면 되돌아가도 다시 늘지 않는다
       memos: [{}, {}],
@@ -580,10 +579,10 @@ export function createUI(root, ctl) {
     const cell = Math.max(26, Math.floor(Math.min(h / (BOARD_H / 100), w / (N + 0.5))));
     el.game.style.setProperty('--cell', `${cell}px`);
     // 왼쪽 열: 보유 구슬 + 원판 패널 여백/머리말(70) + 12시 구슬 설명과 버튼(약 150) + 간격을 뺀 높이
-    // 원판 아래에 보유 구슬 줄(약 70px), 그 아래 발동 구슬 설명(약 110px)
-    const sw = el.sideL.clientWidth - 70;
-    const sh = (el.sideL.clientHeight - 12 - 70 - 70 - 110 - 24) / 1.08;
-    const wsize = Math.max(150, Math.min(sw, sh, 330));
+    // 원판 아래에 보유 구슬(최대 2줄, 약 150px), 그 아래 발동 구슬 설명(약 120px)
+    const sw = el.sideL.clientWidth - 64;
+    const sh = (el.sideL.clientHeight - 60 - 150 - 120 - 50) / 1.08;
+    const wsize = Math.max(150, Math.min(sw, sh, 380));
     el.game.style.setProperty('--wsize', `${Math.round(wsize)}px`);
   };
   /** 보유 구슬 자리: PC는 원판 왼쪽 세로 줄, 휴대폰은 화면 아래 줄 */
@@ -1309,16 +1308,6 @@ export function createUI(root, ctl) {
       .join('');
     if (!s.log.length) el.log.innerHTML = '<li class="log-empty">아직 기록이 없습니다. 게임이 시작되면 여기에 쌓입니다.</li>';
     el.log.scrollTop = el.log.scrollHeight;
-    // 창이 닫혀 있는 동안 새 기록이 생기면 버튼에 점 표시
-    if (el.logSheet.classList.contains('hidden') && s.log.length > ui.logSeen) el.logDot.classList.remove('hidden');
-  }
-  function openLog() {
-    el.logSheet.classList.remove('hidden');
-    el.logDot.classList.add('hidden');
-    const s = S_();
-    ui.logSeen = s ? s.log.length : 0;
-    const box = el.log.closest('.sheet-body');
-    requestAnimationFrame(() => (box.scrollTop = box.scrollHeight));
   }
 
   /** 기록 속 '누가': 컴퓨터 대전 = 나 / 컴퓨터, 온라인 = 나 / 상대, 로컬 대전 = P1 / P2 */
@@ -2060,8 +2049,7 @@ export function createUI(root, ctl) {
     }
     if (t.hasAttribute('data-open-rules')) return el.rules.classList.remove('hidden');
     if (t.hasAttribute('data-open-codex')) return el.codexSheet.classList.remove('hidden');
-    if (t.hasAttribute('data-open-log')) return openLog();
-    if (t.hasAttribute('data-close-log') || t === el.logSheet) return el.logSheet.classList.add('hidden');
+
     if (t.hasAttribute('data-close-codex')) return el.codexSheet.classList.add('hidden');
     if (t.hasAttribute('data-close-rules')) return el.rules.classList.add('hidden');
     if (t.dataset.card) {
@@ -2513,7 +2501,7 @@ export function createUI(root, ctl) {
   }
   function closeOverlays() {
     el.modal.classList.add('hidden');
-    el.logSheet.classList.add('hidden');
+
     el.curtain.classList.add('hidden');
     el.rules.classList.add('hidden');
     el.lobby.classList.add('hidden');
