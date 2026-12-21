@@ -88,7 +88,7 @@ const ORB_URL = new URL(`${import.meta.env.BASE_URL}assets/orbs.webp`, document.
 /** 홈 / 게임 배경 그림 (사용자 제공 그림에서 잘라 낸 달, 성, 두건 인물) */
 export const ART_URL = new URL(`${import.meta.env.BASE_URL}assets/home-art.webp`, document.baseURI).href;
 export const SHADOW_URLS = { blue: new URL(`${import.meta.env.BASE_URL}assets/shadow-blue.webp`, document.baseURI).href, red: new URL(`${import.meta.env.BASE_URL}assets/shadow-red.webp`, document.baseURI).href };
-export const GAME_BG_URL = new URL(`${import.meta.env.BASE_URL}assets/game-bg.webp`, document.baseURI).href;
+export const GAME_BG_URL = new URL(`${import.meta.env.BASE_URL}assets/hall-bg.webp`, document.baseURI).href;
 export const CELL_URLS = [0, 1, 2, 3].map((i) => new URL(`${import.meta.env.BASE_URL}assets/cell-${i}.webp`, document.baseURI).href);
 const ORB_SHEET = { w: 2000, h: 667, box: 292 };
 const ORB_CENTER = {
