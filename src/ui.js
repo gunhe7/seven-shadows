@@ -2563,11 +2563,13 @@ export function createUI(root, ctl) {
     ui.selected = null;
     return ctl.confirmSetup(picks);
   }
+  /** 단계별 제한 시간(초): 말 배치 / 본 게임 30초, 본체 고르기 / 구슬 배치 10초 */
+  const stepSeconds = (s) => ((s.phase === 'setup' && ui.setupStep === 'real') || s.phase === 'order' || s.phase === 'placement' ? CONFIG.QUICK_SECONDS : CONFIG.TURN_SECONDS);
   /** 세팅 단계(말 배치 / 본체 지정)의 마감 시각. 내가 조작할 수 있을 때만 잰다 */
   function setupDeadline(s) {
     if (s.phase !== 'setup' || V_().locked || s.real[s.setupPlayer].length) return 0;
     const key = `${s.setupPlayer}|${ui.setupStep}`;
-    if (!ui.setupClock[key]) ui.setupClock[key] = Date.now() + CONFIG.TURN_SECONDS * 1000;
+    if (!ui.setupClock[key]) ui.setupClock[key] = Date.now() + stepSeconds(s) * 1000;
     return ui.setupClock[key];
   }
   function setupTimeUp(s) {
@@ -2594,7 +2596,7 @@ export function createUI(root, ctl) {
     if (!on) return;
     if (setupEnd && Date.now() >= setupEnd) return setupTimeUp(s);
     const seat = setupEnd ? s.setupPlayer : s.current;
-    const total = CONFIG.TURN_SECONDS * 1000;
+    const total = stepSeconds(s) * 1000;
     const leftMs = Math.max(0, deadline - Date.now());
     const sec = Math.ceil(leftMs / 1000);
     const frac = Math.min(1, leftMs / total);

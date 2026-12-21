@@ -171,9 +171,10 @@ function startClock() {
   if (state.mode === 'ai' && state.current === AI_PLAYER) return stopClock();
   clock.key = seatKey();
   const grace = net && state.phase === 'play' ? BANNER_MS : 0; // 온라인은 턴 표시가 나오는 동안 시간을 더 준다
-  clock.deadline = Date.now() + TURN_MS + grace;
+  const ms = state.phase === 'play' ? TURN_MS : CONFIG.QUICK_SECONDS * 1000; // 구슬 배치는 짧게
+  clock.deadline = Date.now() + ms + grace;
   ui.setClock(clock.deadline);
-  if (net && net.role === 'host') net.link.send({ t: 'clock', ms: TURN_MS + grace, key: clock.key });
+  if (net && net.role === 'host') net.link.send({ t: 'clock', ms: ms + grace, key: clock.key });
 }
 
 function stopClock() {

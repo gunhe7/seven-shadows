@@ -26,7 +26,8 @@ export const CONFIG = Object.freeze({
   HAND_START: 3, // 시작 보유 구슬 =배치 단계에서 모두 원판에 놓는다 (무작위 1 + 3 + 3 = 7칸)
   HAND_MAX: 6,
   WHEEL_SAME_MAX: 2, // 원판 하나에 같은 구슬은 최대 2개까지
-  TURN_SECONDS: 30, // 본 게임 한 턴 제한 시간 (지나면 자동으로 턴 종료)
+  TURN_SECONDS: 30, // 본 게임 한 턴 / 말 배치 제한 시간 (지나면 자동으로 턴 종료)
+  QUICK_SECONDS: 10, // 본체 고르기 / 구슬 배치 한 번의 제한 시간
 
   // 구슬 정의는 cards.js CARD_DEFS
   DECK: {
