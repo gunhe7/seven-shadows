@@ -7,11 +7,26 @@ let ctx = null;
 let bus = null; // 마른 소리
 let wet = null; // 잔향으로 보내는 소리
 let muted = false;
-try {
-  muted = localStorage.getItem(KEY) === '1';
-} catch {
-  muted = false;
-}
+let out = null; // 효과음 최종 음량
+const load = (k, d) => {
+  try {
+    const v = localStorage.getItem(k);
+    return v === null ? d : v;
+  } catch {
+    return d;
+  }
+};
+const save = (k, v) => {
+  try {
+    localStorage.setItem(k, v);
+  } catch {
+    /* 저장 실패 무시 */
+  }
+};
+muted = load(KEY, '0') === '1';
+// 음량 0 ~ 1 (설정 창 막대)
+let sfxVol = Math.min(1, Math.max(0, Number(load('fs-sfx-vol', '0.8')) || 0));
+let bgmVol = Math.min(1, Math.max(0, Number(load('fs-bgm-vol', '0.5')) || 0));
 
 function ac() {
   if (!ctx) {
@@ -24,8 +39,8 @@ function ac() {
     comp.ratio.value = 4;
     comp.attack.value = 0.003;
     comp.release.value = 0.25;
-    const out = ctx.createGain();
-    out.gain.value = 0.42;
+    out = ctx.createGain();
+    out.gain.value = 0.52 * sfxVol;
     comp.connect(out).connect(ctx.destination);
     bus = ctx.createGain();
     bus.connect(comp);
@@ -330,9 +345,54 @@ export function sfx(name) {
 export const isMuted = () => muted;
 export function setMuted(v) {
   muted = !!v;
-  try {
-    localStorage.setItem(KEY, muted ? '1' : '0');
-  } catch {
-    /* 저장 실패 무시 */
+  save(KEY, muted ? '1' : '0');
+  syncMusic();
+}
+
+export const getSfxVolume = () => sfxVol;
+export function setSfxVolume(v) {
+  sfxVol = Math.min(1, Math.max(0, v));
+  save('fs-sfx-vol', String(sfxVol));
+  if (out) out.gain.value = 0.52 * sfxVol;
+}
+
+// -- 배경음: 한 곡을 계속 반복 (소리 끄기 / 음량 0 이면 멈춤) --
+const BGM_URL = new URL(`${import.meta.env.BASE_URL}assets/bgm.m4a`, document.baseURI).href;
+let bgm = null;
+let unlocked = false; // 브라우저 정책: 사용자가 한 번 누른 뒤에야 재생 가능
+
+export const getMusicVolume = () => bgmVol;
+export const musicPlaying = () => !!bgm && !bgm.paused;
+export function setMusicVolume(v) {
+  bgmVol = Math.min(1, Math.max(0, v));
+  save('fs-bgm-vol', String(bgmVol));
+  syncMusic();
+}
+
+function syncMusic() {
+  const on = unlocked && !muted && bgmVol > 0 && !document.hidden;
+  if (!on) {
+    if (bgm) bgm.pause();
+    return;
   }
+  if (!bgm) {
+    bgm = new Audio(BGM_URL);
+    bgm.loop = true;
+    bgm.preload = 'auto';
+  }
+  // 사람 귀는 음량을 로그로 느끼므로 막대 값을 제곱해서 쓴다
+  bgm.volume = Math.min(1, bgmVol * bgmVol * 0.9);
+  if (bgm.paused) bgm.play().catch(() => {});
+}
+
+/** 첫 터치 / 클릭 / 키 입력에서 배경음을 시작하고, 앱을 내리면 멈춘다 */
+export function initMusic() {
+  const go = () => {
+    if (unlocked) return;
+    unlocked = true;
+    syncMusic();
+    ['pointerdown', 'keydown'].forEach((t) => window.removeEventListener(t, go, true));
+  };
+  ['pointerdown', 'keydown'].forEach((t) => window.addEventListener(t, go, true));
+  document.addEventListener('visibilitychange', syncMusic);
 }

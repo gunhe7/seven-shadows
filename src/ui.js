@@ -1,7 +1,7 @@
 // UI: 홈 / 구슬 도감 / 게임(HUD, 보드, 사이드바, 구슬 트레이) / 오버레이
 // 게임 상태는 읽기만 하고, 변경은 항상 ctl.act(action) 으로 규칙 엔진에 보낸다.
 import { CONFIG, DECK_SIZE } from './config.js';
-import { sfx, isMuted, setMuted } from './sound.js';
+import { sfx, isMuted, setMuted, initMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
 import {
   N,
   COL_LABELS,
@@ -462,7 +462,9 @@ const TEMPLATE = /* html */ `
 <div id="settings" class="overlay hidden"><div class="sheet settings-sheet">
   <div class="sheet-head"><h3>설정</h3><button class="btn ghost" data-close-settings>닫기</button></div>
   <div class="sheet-body">
-    <label class="set-row"><span><b>효과음</b><small>구슬, 이동, 처형 등의 소리</small></span><input type="checkbox" id="setSound" /><i class="set-sw"></i></label>
+    <label class="set-row"><span><b>소리</b><small>끄면 배경음과 효과음이 모두 꺼집니다</small></span><input type="checkbox" id="setSound" /><i class="set-sw"></i></label>
+    <div class="set-vol"><span><b>배경음</b><small>Shadow Stalker</small></span><input type="range" id="setBgmVol" min="0" max="100" step="1" /><output id="setBgmVal"></output></div>
+    <div class="set-vol"><span><b>효과음</b><small>구슬, 이동, 처형 등의 소리</small></span><input type="range" id="setSfxVol" min="0" max="100" step="1" /><output id="setSfxVal"></output></div>
     <label class="set-row"><span><b>능력 발동 연출</b><small>상대가 구슬을 쓸 때 화면 가운데에 크게 보여 주기</small></span><input type="checkbox" id="setCutin" /><i class="set-sw"></i></label>
     <label class="set-row"><span><b>턴 시작 표시</b><small>내 턴 / 상대 턴 큰 글씨</small></span><input type="checkbox" id="setBanner" /><i class="set-sw"></i></label>
   </div>
@@ -2153,6 +2155,8 @@ export function createUI(root, ctl) {
     if (e.target === el.codexSheet) el.codexSheet.classList.add('hidden');
   });
 
+  initMusic(); // 배경음: 첫 입력 때 시작
+
   // -- 설정 (이 기기에 저장) ----------------------
   const PREF = { cutin: 'fs-cutin', banner: 'fs-banner' };
   const prefOn = (k) => localStorage.getItem(PREF[k]) !== '0';
@@ -2170,9 +2174,30 @@ export function createUI(root, ctl) {
     el.settings.querySelector('#setSound').checked = !isMuted();
     el.settings.querySelector('#setCutin').checked = prefOn('cutin');
     el.settings.querySelector('#setBanner').checked = prefOn('banner');
+    syncVol();
     el.settings.classList.remove('hidden');
   }
+  /** 음량 막대 위치 / 숫자 / 채워진 색을 맞춘다 */
+  function syncVol() {
+    for (const [id, v] of [
+      ['Bgm', getMusicVolume()],
+      ['Sfx', getSfxVolume()],
+    ]) {
+      const r = el.settings.querySelector(`#set${id}Vol`);
+      const pct = Math.round(v * 100);
+      r.value = pct;
+      r.style.setProperty('--fill', `${pct}%`);
+      el.settings.querySelector(`#set${id}Val`).textContent = pct;
+    }
+  }
+  el.settings.addEventListener('input', (e) => {
+    const t = e.target;
+    if (t.id === 'setBgmVol') setMusicVolume(t.value / 100);
+    if (t.id === 'setSfxVol') setSfxVolume(t.value / 100);
+    if (t.id === 'setBgmVol' || t.id === 'setSfxVol') syncVol();
+  });
   el.settings.addEventListener('change', (e) => {
+    if (e.target.id === 'setSfxVol') sfx('select'); // 놓았을 때 크기를 들려준다
     const t = e.target;
     if (t.id === 'setSound') {
       setMuted(!t.checked);
