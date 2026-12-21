@@ -1088,8 +1088,8 @@ export function createUI(root, ctl) {
             <span class="pop"><b>${CARD_DEFS[c.type].name}</b>${CARD_DEFS[c.type].desc}</span>
           </button>`,
                 )
-                .join('')
-            : '<p class="tray-empty">보유 구슬이 없습니다 - 행동으로 구슬을 뽑을 수 있습니다</p>'
+                .join('') + '<i class="hand-sock" aria-hidden="true"></i>'.repeat(Math.max(0, CONFIG.HAND_MAX - items.length))
+            : '<i class="hand-sock" aria-hidden="true"></i>'.repeat(CONFIG.HAND_MAX)
         }</div>
       </div>
       <div class="pile"><span class="pile-stack"></span><b>${pc.deck.length}</b><small>주머니</small><b class="sub">${pc.hand.length}<small>/${CONFIG.HAND_MAX}</small></b><small>보유 구슬</small></div>`
@@ -1162,6 +1162,7 @@ export function createUI(root, ctl) {
         <div class="badges">${badges}</div>
         <div class="wheel-hub"><b></b><small></small></div>
         <div class="trigger-plaque">발동</div>
+        <div class="wheel-spikes" aria-hidden="true"><i class="e"></i><i class="s"></i><i class="w"></i></div>
         <svg class="spin-arrow" viewBox="0 0 100 100" aria-hidden="true">
           <path d="M18 30 A44 44 0 0 1 72 12" />
           <path class="head" d="M64 4 L80 13 L64 22 Z" />
