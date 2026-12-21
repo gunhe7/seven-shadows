@@ -939,7 +939,8 @@ export function createUI(root, ctl) {
   function renderScans(s) {
     let html = '';
     if (s.phase !== 'setup')
-      for (const sc of s.scans.filter((x) => x.turn >= s.turn - 1)) {
+      // 스캔 흔적은 그 턴 동안만 보인다 (턴이 넘어가면 사라진다; 결과는 전투 기록에 남는다)
+      for (const sc of s.scans.filter((x) => x.turn === s.turn)) {
         const label = `<span>${playerName(sc.player)} 스캔</span>`;
         if (sc.kind === 'line') html += lineBox(`scan-mark p${sc.player}`, sc.axis, sc.index, label);
         else if (sc.kind === 'cells') html += sc.cells.map(([r, c], i) => box(`scan-mark p${sc.player}`, r, c, i ? '' : label)).join('');
