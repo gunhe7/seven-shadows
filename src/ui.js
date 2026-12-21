@@ -2,6 +2,7 @@
 // 게임 상태는 읽기만 하고, 변경은 항상 ctl.act(action) 으로 규칙 엔진에 보낸다.
 import { CONFIG, DECK_SIZE } from './config.js';
 import { planCoin, animateCoin } from './coin.js';
+import { guideHTML, bindGuide } from './guide.js';
 import { sfx, coinSound, isMuted, setMuted, initMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
 import {
   N,
@@ -435,24 +436,10 @@ const TEMPLATE = /* html */ `
 <div id="cutin" class="cutin hidden" aria-live="polite"></div>
 <div id="turnBanner" class="turn-banner hidden" aria-live="polite"></div>
 <div id="modal" class="overlay hidden"><div class="alert"><h3></h3><p></p><div class="alert-btns"></div></div></div>
-<div id="rules" class="overlay hidden"><div class="sheet">
+<div id="rules" class="overlay hidden"><div class="sheet guide-sheet">
   <div class="sheet-head"><h3>게임 방법</h3><button class="btn ghost" data-close-rules>닫기</button></div>
   <div class="sheet-body">
-    <ul class="rules">
-      <li><b>목표</b>상대 본체 ${CONFIG.REALS}기를 모두 처형하면 승리합니다.</li>
-      <li><b>준비</b>중앙선 기준 자기 진영(4줄)에 매 게임 무작위로 놓이는 말 ${UNITS_PER_SIDE}개 중 ${CONFIG.REALS}개를 몰래 본체로 정합니다. 나머지는 분신입니다.</li>
-      <li><b>시작</b>각자 구슬 ${CONFIG.HAND_START}개를 받고 동전 던지기로 선공과 후공을 정합니다. 후공부터 번갈아 1개씩 공용 원판에 구슬을 놓고, 배치가 끝나면 선공부터 시작합니다. 화면에서 내 팀은 언제나 파랑입니다.</li>
-      <li><b>공용 원판</b>원판 ${CONFIG.WHEEL_SLOTS}칸 하나를 둘이 함께 씁니다. 매 턴 시작마다 시계 방향으로 1칸 돌고, 12시에 온 구슬의 능력을 <b>그 턴의 플레이어</b>가 사용합니다(누가 놓았는지 상관없음). <b>구슬은 원판에서 사라지지 않고</b> 계속 돌며 ${CONFIG.WHEEL_SLOTS}턴마다 다시 12시에 옵니다. 칸이 ${CONFIG.WHEEL_SLOTS}개(홀수)라 한 바퀴마다 <b>쓰는 사람이 번갈아 바뀝니다</b>. 게임 시작 때 한 칸에는 무작위 특수 구슬이 미리 놓여 있습니다. 칸의 숫자는 도착까지 남은 턴, 색은 그때 쓰게 될 플레이어입니다. <b>같은 구슬은 한 원판에 최대 ${CONFIG.WHEEL_SAME_MAX}개</b>까지만 놓을 수 있습니다.</li>
-      <li><b>턴</b>매 턴 <b>행동력(AP) ${CONFIG.AP_PER_TURN}</b>. <b>말 1칸 이동</b>(맞닿은 빈칸)은 1 AP, <b>구슬 뽑기</b>는 ${CONFIG.DRAW_AP} AP, <b>원판에 구슬 놓기</b>는 ${CONFIG.LOAD_AP} AP입니다. 보유 구슬을 원판 칸에 끌어다 놓으면 그 칸의 구슬과 <b>교체</b>되고, 빠진 구슬은 <b>내 주머니</b>로 섞여 들어갑니다(12시 칸 제외).</li>
-      <li><b>보드</b>벌집 모양의 육각 칸입니다. 한 칸에 맞닿은 칸은 6개입니다.</li>
-      <li><b>처형</b>내 차례에 <b>한 번</b>, <b>AP 없이</b> 처형할 수 있습니다. <b>내 말과 맞닿은</b> 상대 말 하나를 고릅니다. 처형 기회는 <b>게임 전체에서 ${CONFIG.EXECUTE_CHANCES}번</b>이고, 맞히든 빗나가든 1번씩 씁니다. 대상이 본체면 그 본체가 쓰러집니다. 분신이면 <b>대상만 사라지고</b> 턴이 끝납니다. 남은 기회가 상대의 남은 본체 수보다 적어지면(더 이길 수 없으면) <b>패배</b>합니다.</li>
-      <li><b>구슬</b>정보 구슬(상대 본체 추리, 결과는 쓴 사람만 봄)과 전술 구슬(치환, 연막 등)이 있습니다. ${Object.values(CARD_DEFS)
-        .map((d) => `<b>${d.name}</b> ${d.desc}`)
-        .join(' ')}</li>
-      <li><b>구슬</b>구슬은 행동으로만 뽑습니다(보유 최대 ${CONFIG.HAND_MAX}개). 원판은 모두에게 공개되고 보유 구슬만 비밀입니다.</li>
-      <li><b>메모</b>상대 말을 우클릭(휴대폰은 길게 누르기)하면 X(분신), ?(의심), !(본체) 순으로 표시됩니다. 메모 버튼을 켜면 누를 때마다 바뀝니다.</li>
-      <li><b>단축키</b>E 턴 종료, M 메모, R 라인 방향(가로 / 사선 두 방향), Esc 취소</li>
-    </ul>
+    ${guideHTML()}
   </div>
 </div></div>
 <div id="codexSheet" class="overlay hidden"><div class="sheet codex-sheet">
@@ -2257,7 +2244,10 @@ export function createUI(root, ctl) {
       return homeView(t.dataset.nav);
     }
     if (t.hasAttribute('data-install')) return installApp();
-    if (t.hasAttribute('data-open-rules')) return el.rules.classList.remove('hidden');
+    if (t.hasAttribute('data-open-rules')) {
+      guide.reset();
+      return el.rules.classList.remove('hidden');
+    }
     if (t.hasAttribute('data-open-codex')) return el.codexSheet.classList.remove('hidden');
 
     if (t.hasAttribute('data-close-codex')) return el.codexSheet.classList.add('hidden');
@@ -2430,6 +2420,10 @@ export function createUI(root, ctl) {
     if (li) showOrbInfo(li.dataset.orb, li);
   });
 
+  const guide = bindGuide(el.rules, () => {
+    el.rules.classList.add('hidden');
+    el.codexSheet.classList.remove('hidden');
+  });
   el.rules.addEventListener('click', (e) => {
     if (e.target === el.rules) el.rules.classList.add('hidden');
   });
