@@ -975,10 +975,11 @@ export function createUI(root, ctl) {
       if (ui.setupStep === 'place') {
         el.turnWho.innerHTML = `<span class="who p${s.setupPlayer}">${playerName(s.setupPlayer)}</span>말 배치`;
         const off = V_().locked ? 'disabled' : '';
-        el.actions.innerHTML =
-          `<p class="gb-tip">내 말을 누르고 진영 안의 빈칸을 누르면 옮겨집니다.<br>다른 내 말을 누르면 둘의 자리가 바뀝니다.</p>` +
-          `<button class="btn block" data-act="setup-shuffle" ${off}>무작위 배치</button>` +
-          `<button class="btn primary block" data-act="setup-done" ${off}>배치 완료 - 본체 고르기</button>`;
+        el.actions.innerHTML = `<div class="real-pick">
+            <p class="real-msg place-tip"><i>${ICONS.move()}</i><span>내 말을 누르고 진영 안 빈칸을 누르면 옮겨집니다.<br>다른 내 말을 누르면 자리가 바뀝니다.</span></p>
+            <button class="real-ok alt" data-act="setup-shuffle" ${off}>${ICONS.swapArrows()}<span>무작위 배치</span></button>
+            <button class="real-ok" data-act="setup-done" ${off}>${ICONS.crown()}<span>배치 완료</span></button>
+          </div>`;
         return;
       }
       // 본체 자리 2칸(왕관) + 작은 금 확정 버튼

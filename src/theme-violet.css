@@ -485,3 +485,16 @@
   .real-pick { flex-wrap: wrap; gap: 10px; }
   .real-msg { order: 3; flex-basis: 100%; max-width: none; }
 }
+
+/* -- 말 배치: 안내 + 무작위(어두운 금테) + 배치 완료(금) -- */
+.real-pick .place-tip { display: flex; align-items: center; gap: 10px; text-align: left; max-width: 340px; font-size: 12.5px; color: #bfb3da; }
+.real-pick .place-tip i { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; color: #f3cd72; border: 1px solid rgba(206, 164, 92, 0.6); background: radial-gradient(circle at 50% 35%, #2c1f52, #0b0816 75%); }
+.real-pick .place-tip i svg { width: 18px; height: 18px; }
+.real-ok.alt:not(:disabled) {
+  animation: none; color: #f6e3b0; text-shadow: 0 1px 2px #000; border-color: rgba(230, 190, 110, 0.85);
+  background: radial-gradient(120% 90% at 50% 0%, rgba(120, 80, 220, 0.45), transparent 60%), linear-gradient(180deg, #2a1d4f, #100b22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 0 0 1px rgba(0, 0, 0, 0.6), 0 0 16px rgba(130, 90, 240, 0.35);
+}
+.real-ok.alt:not(:disabled) svg { color: #f3cd72; }
+.real-ok.alt:not(:disabled):hover { filter: brightness(1.2); }
+.real-pick .real-ok { min-width: 150px; }
