@@ -396,6 +396,7 @@ const TEMPLATE = /* html */ `
     <section class="stage" id="stage">
       <p class="hint" id="hint"></p>
       <div class="stage-row">
+      <div class="board-tools" id="boardTools"></div>
       <div class="arena" id="arena">
         <div class="col-labels">${[...COL_LABELS].map((ch) => `<span>${ch}</span>`).join('')}</div>
         <div class="row-labels">${Array.from({ length: N }, (_, i) => `<span>${i + 1}</span>`).join('')}</div>
@@ -527,6 +528,8 @@ export function createUI(root, ctl) {
     actions: $('#actions'),
     tray: $('#tray'),
     dock: $('#wheelDock'),
+    arena: $('#arena'),
+    boardTools: $('#boardTools'),
     oppWheel: $('#oppWheel'),
     oppWheelLabel: $('#oppWheelLabel'),
     oppNext: $('#oppNext'),
@@ -784,6 +787,9 @@ export function createUI(root, ctl) {
       el.game.querySelectorAll('.col-labels span').forEach((x, i) => (x.textContent = flip ? cols[N - 1 - i] : cols[i]));
       el.game.querySelectorAll('.row-labels span').forEach((x, i) => (x.textContent = flip ? N - i : i + 1));
     }
+    // 고르던 스캔이 끝나면 미리 보기 위치도 지운다 (손가락 화면은 마우스처럼 저절로 지워지지 않는다)
+    if (TOUCH() && !(ui.tool === 'card' && ui.card && ['lineScan', 'zoneScan'].includes(ui.card.type))) ui.hover = null;
+    renderBoardTools(s);
     if (ui.selected) {
       const su = getUnit(s, ui.selected);
       if (!su || !su.alive || su.owner !== (placing ? s.setupPlayer : s.current)) ui.selected = null;
@@ -1784,6 +1790,67 @@ export function createUI(root, ctl) {
     if (slot === 0 && s.armed && s.phase === 'play') startUse(); // 12시 칸 클릭 = 능력 사용
   }
 
+  /** 손가락 화면에서 스캔 범위를 먼저 보여 준다 (마우스는 올리기만 해도 보인다) */
+  function previewAt(s, r, c) {
+    ui.hover = [r, c];
+    renderScans(s);
+    renderBoardTools(s);
+  }
+  /** 미리 보기 중인 스캔을 그대로 사용 */
+  function confirmPreview() {
+    const s = S_();
+    if (!s || !ui.card || !ui.hover || !canInteract()) return;
+    const [r, c] = ui.hover;
+    if (ui.card.type === 'lineScan') return playSelected({ axis: ui.lineAxis, index: lineIndex(ui.lineAxis, r, c) });
+    if (ui.card.type === 'zoneScan') return playSelected({ r, c });
+  }
+
+  // -- 휴대폰: 판 확대 / 이동 + 판 위 도구(확대 버튼, 라인 방향, 확인) --
+  const TOUCH = () => document.documentElement.classList.contains('phone-land');
+  const zoom = { z: 1, x: 0, y: 0 };
+  function applyZoom() {
+    const a = el.arena;
+    if (!a) return;
+    const row = a.parentElement;
+    // 확대한 만큼만 옆으로 움직일 수 있게 묶는다
+    const mx = ((zoom.z - 1) * a.offsetWidth) / 2;
+    const my = ((zoom.z - 1) * a.offsetHeight) / 2;
+    zoom.x = Math.max(-mx, Math.min(mx, zoom.x));
+    zoom.y = Math.max(-my, Math.min(my, zoom.y));
+    a.style.transform = zoom.z === 1 ? '' : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.z})`;
+    row.classList.toggle('zoomed', zoom.z > 1);
+    const lab = el.game.querySelector('[data-zoom-label]');
+    if (lab) lab.textContent = `${Math.round(zoom.z * 100)}%`;
+  }
+  function setZoom(z) {
+    zoom.z = Math.max(1, Math.min(3, Math.round(z * 100) / 100));
+    if (zoom.z === 1) zoom.x = zoom.y = 0;
+    applyZoom();
+  }
+  function renderBoardTools(s) {
+    const box = el.boardTools;
+    if (!box) return;
+    const line = s && ui.tool === 'card' && ui.card && canInteract() && ['lineScan', 'zoneScan'].includes(ui.card.type);
+    const axis = line && ui.card.type === 'lineScan' ? AXES.find(([a]) => a === ui.lineAxis) : null;
+    const sig = `${line}|${axis ? axis[0] : ''}|${!!ui.hover}`;
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
+    box.innerHTML = `
+      <div class="bt-zoom">
+        <button class="bt-btn" data-zoom="out" title="축소">${ICONS.zoomOut()}</button>
+        <button class="bt-btn bt-pct" data-zoom="reset" data-zoom-label title="원래 크기">${Math.round(zoom.z * 100)}%</button>
+        <button class="bt-btn" data-zoom="in" title="확대">${ICONS.zoomIn()}</button>
+      </div>
+      ${
+        line
+          ? `<div class="bt-scan">
+        ${axis ? `<button class="bt-btn bt-axis" data-axis-next>방향 바꾸기<b>${axis[1]}</b></button>` : ''}
+        <button class="bt-btn bt-ok" data-scan-ok ${ui.hover ? '' : 'disabled'}>${ui.hover ? '여기에 사용' : '판을 눌러 위치 고르기'}</button>
+      </div>`
+          : ''
+      }`;
+  }
+
   function cardClick(s, r, c, u) {
     const { type, data } = ui.card;
     const me = s.current;
@@ -1798,9 +1865,14 @@ export function createUI(root, ctl) {
         if (ids.length >= scanCount(s, me)) return playSelected({ ids: [...ids] });
         return render();
       }
-      case 'lineScan':
-        return playSelected({ axis: ui.lineAxis, index: lineIndex(ui.lineAxis, r, c) });
+      case 'lineScan': {
+        // 손가락 화면: 첫 터치는 미리 보기, 같은 줄을 한 번 더 누르면(또는 확인 버튼) 사용
+        const idx = lineIndex(ui.lineAxis, r, c);
+        if (TOUCH() && !(ui.hover && lineIndex(ui.lineAxis, ...ui.hover) === idx)) return previewAt(s, r, c);
+        return playSelected({ axis: ui.lineAxis, index: idx });
+      }
       case 'zoneScan':
+        if (TOUCH() && !(ui.hover && ui.hover[0] === r && ui.hover[1] === c)) return previewAt(s, r, c);
         return playSelected({ r, c });
       case 'barrier':
         if (canPlaceBarrier(s, r, c)) playSelected({ r, c });
@@ -1853,6 +1925,66 @@ export function createUI(root, ctl) {
         if (u && !own) playSelected({ target: u.id });
         return;
     }
+  }
+
+  // 휴대폰 판 확대: 두 손가락으로 벌리고 오므리기, 확대된 상태에서 한 손가락으로 끌어 옮기기
+  {
+    const row = el.arena.parentElement;
+    let g = null; // 진행 중인 손짓
+    let panned = 0; // 끌기 직후의 '누르기'는 무시한다
+    const dist = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    row.addEventListener(
+      'touchstart',
+      (e) => {
+        if (!TOUCH()) return;
+        const t = e.touches;
+        if (t.length === 2) g = { kind: 'pinch', d0: dist(t[0], t[1]), z0: zoom.z, x0: zoom.x, y0: zoom.y };
+        else if (t.length === 1 && zoom.z > 1) g = { kind: 'pan', sx: t[0].clientX, sy: t[0].clientY, x0: zoom.x, y0: zoom.y, moved: false };
+      },
+      { passive: true },
+    );
+    row.addEventListener(
+      'touchmove',
+      (e) => {
+        if (!g || !TOUCH()) return;
+        const t = e.touches;
+        if (g.kind === 'pinch' && t.length === 2) {
+          e.preventDefault();
+          const z = Math.max(1, Math.min(3, (g.z0 * dist(t[0], t[1])) / g.d0));
+          zoom.z = z;
+          zoom.x = (g.x0 * z) / g.z0;
+          zoom.y = (g.y0 * z) / g.z0;
+          if (z === 1) zoom.x = zoom.y = 0;
+          applyZoom();
+        } else if (g.kind === 'pan' && t.length === 1) {
+          const dx = t[0].clientX - g.sx;
+          const dy = t[0].clientY - g.sy;
+          if (!g.moved && Math.hypot(dx, dy) < 10) return;
+          e.preventDefault();
+          g.moved = true;
+          zoom.x = g.x0 + dx;
+          zoom.y = g.y0 + dy;
+          applyZoom();
+        }
+      },
+      { passive: false },
+    );
+    const end = (e) => {
+      if (!g) return;
+      if (g.kind === 'pinch' || g.moved) panned = performance.now();
+      if (g.kind === 'pinch') zoom.z = Math.round(zoom.z * 100) / 100;
+      if (!e.touches.length) g = null;
+      applyZoom();
+    };
+    row.addEventListener('touchend', end);
+    row.addEventListener('touchcancel', end);
+    el.board.addEventListener(
+      'click',
+      (e) => {
+        if (performance.now() - panned < 350) e.stopImmediatePropagation();
+      },
+      true,
+    );
   }
 
   el.board.addEventListener('click', (e) => {
@@ -2112,6 +2244,15 @@ export function createUI(root, ctl) {
     if (t.dataset.axis) {
       ui.lineAxis = t.dataset.axis;
       return render();
+    }
+    if (t.hasAttribute('data-axis-next')) {
+      ui.lineAxis = AXES[(AXES.findIndex(([a]) => a === ui.lineAxis) + 1) % AXES.length][0];
+      return render();
+    }
+    if (t.hasAttribute('data-scan-ok')) return confirmPreview();
+    if (t.dataset.zoom) {
+      const z = t.dataset.zoom;
+      return setZoom(z === 'in' ? zoom.z + 0.5 : z === 'out' ? zoom.z - 0.5 : 1);
     }
     if (t.id === 'menuBtn') {
       plainAlert();
