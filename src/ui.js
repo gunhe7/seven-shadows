@@ -981,8 +981,16 @@ export function createUI(root, ctl) {
           `<button class="btn primary block" data-act="setup-done" ${off}>배치 완료 - 본체 고르기</button>`;
         return;
       }
-      el.actions.innerHTML =
-        `<button class="btn primary block" id="confirmSetup" ${can ? '' : 'disabled'}>${can ? `${ui.setupPicks.join(', ')} 본체로 확정` : `본체로 쓸 말 ${CONFIG.REALS}개를 고르세요 (${n}/${CONFIG.REALS})`}</button>`;
+      // 본체 자리 2칸(왕관) + 작은 금 확정 버튼
+      const slots = Array.from({ length: CONFIG.REALS }, (_, i) => {
+        const id = ui.setupPicks[i];
+        return `<span class="real-slot ${id ? 'on' : ''}"><i>${ICONS.crown()}</i><b>${id || '?'}</b></span>`;
+      }).join('');
+      el.actions.innerHTML = `<div class="real-pick">
+          <div class="real-slots">${slots}</div>
+          <p class="real-msg">${can ? '준비 완료! 상대에게는 보이지 않습니다.' : `본체로 쓸 내 말 ${CONFIG.REALS}개를 판에서 누르세요`}</p>
+          <button class="real-ok" id="confirmSetup" ${can ? '' : 'disabled'}>${ICONS.crown()}<span>본체 확정</span></button>
+        </div>`;
       return;
     }
     if (s.phase === 'over') {
