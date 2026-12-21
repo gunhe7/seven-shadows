@@ -305,3 +305,12 @@
 
 /* 발동 구슬 칸: 설명만 (사용/넘기기는 아래 행동 패널에서) */
 .dock-btns { display: none !important; }
+
+/* -- 홈: 보내 준 달밤 성 그림을 화면 가득 (자체 기둥/깃발이 있어 왼쪽 기둥 SVG는 숨김) -- */
+.v-home .v-art { left: 0; background-position: 62% 50%; -webkit-mask-image: none; mask-image: none; }
+.v-home .v-left { display: none; }
+.v-home .v-vignette { background: linear-gradient(90deg, rgba(8, 6, 18, 0.82) 0%, rgba(8, 6, 18, 0.55) 30%, transparent 52%), radial-gradient(120% 100% at 60% 40%, transparent 55%, rgba(4, 3, 10, 0.7)); }
+@media (max-width: 760px) {
+  .v-home .v-art { background-position: 50% 50%; filter: brightness(0.6); }
+  .v-home .v-vignette { background: rgba(8, 6, 18, 0.35); }
+}
