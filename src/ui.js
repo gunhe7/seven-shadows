@@ -45,7 +45,7 @@ import {
   cardPlayable,
   scanCount,
 } from './cards.js';
-import { ICONS, CARD_ICON, CARD_TINT, logIcon, orbStyle, ART_URL } from './icons.js';
+import { ICONS, CARD_ICON, CARD_TINT, logIcon, orbStyle, ART_URL, GAME_BG_URL, CELL_URLS } from './icons.js';
 
 const MEMO = ['', 'X', '?', '!'];
 const MEMO_CLASS = ['', 'memo-x', 'memo-q', 'memo-e'];
@@ -86,6 +86,65 @@ const ROW_P = 86.6; // 행 간격
 const BOARD_W = (N + 0.5) * 100;
 const BOARD_H = Math.round((N - 1) * ROW_P + HEX_H);
 const hexCenter = (r, c) => [(c + 0.5 * (r & 1)) * 100 + 50, r * ROW_P + HEX_H / 2];
+/** 보드 테두리: 바깥쪽 칸 모서리를 따라 금테를 여러 겹 긋고(칸이 안쪽 절반을 덮는다), 네 방향에 별 보석 */
+const BOARD_FRAME = (() => {
+  const R = HEX_H / 2;
+  const seen = new Map();
+  for (let r = 0; r < N; r++)
+    for (let c = 0; c < N; c++) {
+      const [cx, cy] = hexCenter(r, c);
+      const v = [0, 1, 2, 3, 4, 5].map((k) => {
+        const a = ((-90 + k * 60) * Math.PI) / 180;
+        return [cx + Math.cos(a) * R, cy + Math.sin(a) * R];
+      });
+      for (let k = 0; k < 6; k++) {
+        const [a, b] = [v[k], v[(k + 1) % 6]];
+        const id = `${Math.round((a[0] + b[0]) * 5)},${Math.round((a[1] + b[1]) * 5)}`;
+        seen.set(id, seen.has(id) ? null : [a, b]);
+      }
+    }
+  const fill = [];
+  for (let r = 0; r < N; r++)
+    for (let c = 0; c < N; c++) {
+      const [cx, cy] = hexCenter(r, c);
+      fill.push(`M${cx} ${(cy - R).toFixed(1)}l50 28.87v57.73l-50 28.87l-50 -28.87v-57.73Z`);
+    }
+  const d = [...seen.values()]
+    .filter(Boolean)
+    .map(([a, b]) => `M${a[0].toFixed(1)} ${a[1].toFixed(1)}L${b[0].toFixed(1)} ${b[1].toFixed(1)}`)
+    .join('');
+  const layers = [
+    [46, '#07040d'],
+    [42, 'url(#bfG)'],
+    [36, '#3a2410'],
+    [32, 'url(#bfG2)'],
+    [26, '#1a0f26'],
+    [19, '#0d0818'],
+    [9, '#e0b566'],
+  ];
+  const gem = (x, y, rot) => /* html */ `
+    <g transform="translate(${x} ${y}) rotate(${rot}) scale(.78)">
+      <path d="M-120 -6Q-70 -6 -38 14Q-60 -2 -120 4Z" fill="url(#bfG)" stroke="#3a2410" stroke-width="1.5"/>
+      <path d="M120 -6Q70 -6 38 14Q60 -2 120 4Z" fill="url(#bfG)" stroke="#3a2410" stroke-width="1.5"/>
+      <circle r="34" fill="url(#bfGlow)"/>
+      <path d="M0 -62Q9 -9 40 0Q9 9 0 46Q-9 9 -40 0Q-9 -9 0 -62Z" fill="url(#bfG)" stroke="#2a1606" stroke-width="2"/>
+      <path d="M0 -44Q6 -6 28 0Q6 6 0 32Q-6 6 -28 0Q-6 -6 0 -44Z" fill="#2a1250" stroke="#f6dc9a" stroke-width="1.2" stroke-opacity=".7"/>
+      <path d="M0 -30Q4 -4 18 0Q4 4 0 20Q-4 4 -18 0Q-4 -4 0 -30Z" fill="url(#bfGem)"/>
+      <circle r="5" fill="#fff" opacity=".95"/>
+    </g>`;
+  return /* html */ `
+<svg class="board-frame" viewBox="0 0 ${BOARD_W} ${BOARD_H}" preserveAspectRatio="none" aria-hidden="true">
+  <defs>
+    <linearGradient id="bfG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0c4"/><stop offset=".35" stop-color="#e2b764"/><stop offset=".7" stop-color="#8f5e22"/><stop offset="1" stop-color="#e9c77f"/></linearGradient>
+    <linearGradient id="bfG2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c58e4a"/><stop offset=".5" stop-color="#f3d79a"/><stop offset="1" stop-color="#a06a30"/></linearGradient>
+    <radialGradient id="bfGem"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="#d9a8ff"/><stop offset="1" stop-color="#7b2fe0"/></radialGradient>
+    <radialGradient id="bfGlow"><stop offset="0" stop-color="#c58bff" stop-opacity=".9"/><stop offset="1" stop-color="#7b2fe0" stop-opacity="0"/></radialGradient>
+  </defs>
+  <path d="${fill.join('')}" fill="url(#bfG2)"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">${layers.map(([w, col]) => `<path d="${d}" stroke="${col}" stroke-width="${w}"/>`).join('')}</g>
+  ${gem(BOARD_W / 2, -22, 0)}${gem(BOARD_W / 2, BOARD_H + 22, 180)}${gem(-28, BOARD_H / 2, -90)}${gem(BOARD_W + 28, BOARD_H / 2, 90)}
+</svg>`;
+})();
 /** 칸 위치 CSS 변수 */
 const hp = (r, c) => `--r:${r};--c:${c};--o:${r & 1}`;
 const AXES = [
@@ -192,7 +251,7 @@ const STAR_CREST = /* html */ `
   <defs>
     <linearGradient id="vcG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff1c8"/><stop offset=".5" stop-color="#e2b764"/><stop offset="1" stop-color="#8f5e22"/></linearGradient>
     <linearGradient id="vcL" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#d9b26a" stop-opacity="0"/><stop offset="1" stop-color="#e8c47a"/></linearGradient>
-    <linearGradient id="vcL2" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#d9b26a" stop-opacity="0"/><stop offset="1" stop-color="#e8c47a"/></linearGradient><stop offset="0" stop-color="#ffd98a" stop-opacity=".55"/><stop offset="1" stop-color="#ffd98a" stop-opacity="0"/></radialGradient>
+    <linearGradient id="vcL2" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#d9b26a" stop-opacity="0"/><stop offset="1" stop-color="#e8c47a"/></linearGradient><radialGradient id="vcR"><stop offset="0" stop-color="#ffd98a" stop-opacity=".55"/><stop offset="1" stop-color="#ffd98a" stop-opacity="0"/></radialGradient>
   </defs>
   <circle r="60" fill="url(#vcR)"/>
   <path d="M-150 18 Q-80 18 -42 6" fill="none" stroke="url(#vcL)" stroke-width="2"/>
@@ -204,7 +263,7 @@ const STAR_CREST = /* html */ `
 const VIOLET_SCENE = (kind) => /* html */ `
 <div class="v-scene v-${kind}" aria-hidden="true">
   <div class="v-sky"></div>
-  <div class="v-art" style="background-image:url('${ART_URL}')"></div>
+  <div class="v-art" style="background-image:url('${kind === 'game' ? GAME_BG_URL : ART_URL}')"></div>
   <svg class="v-left" viewBox="0 0 420 940" preserveAspectRatio="xMinYMid slice">
     <defs>
       <linearGradient id="vStone-${kind}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0a0814"/><stop offset=".6" stop-color="#1b1630"/><stop offset="1" stop-color="#0d0b18"/></linearGradient>
@@ -323,8 +382,10 @@ const TEMPLATE = /* html */ `
       <div class="arena" id="arena">
         <div class="col-labels">${[...COL_LABELS].map((ch) => `<span>${ch}</span>`).join('')}</div>
         <div class="row-labels">${Array.from({ length: N }, (_, i) => `<span>${i + 1}</span>`).join('')}</div>
-        <div class="board" id="board">
+        <div class="board" id="board" style="${CELL_URLS.map((u, i) => `--tx${i}:url('${u}')`).join(';')}">
+          ${BOARD_FRAME}
           <div class="cells" id="cells"></div>
+          <div class="board-glow"></div>
           <div class="layer" id="overlayLayer"></div>
           <div class="layer" id="scanLayer"></div>
           <svg class="layer fx" id="fxSvg" viewBox="0 0 ${BOARD_W} ${BOARD_H}" preserveAspectRatio="none"></svg>
@@ -470,6 +531,7 @@ export function createUI(root, ctl) {
       memoMode: false,
       setupPicks: [],
       setupStep: 'place', // 세팅: 'place' 말 배치 -> 'real' 본체 지정
+      setupClock: {}, // 세팅 단계별 마감 시각 ('0|place' -> ms). 한 번 정하면 되돌아가도 다시 늘지 않는다
       memos: [{}, {}],
       logKey: '',
       trayKey: '',
@@ -486,6 +548,7 @@ export function createUI(root, ctl) {
       d.className = 'cell';
       d.setAttribute('style', hp(r, c));
       if ((c + (r % 3)) % 3 === 0) d.classList.add('alt');
+      d.classList.add(`tx${(r * 7 + c * 3 + ((r * c) % 5)) % 4}`); // 돌 무늬 4종을 섞어 깐다
       el.cells.appendChild(d);
       cellEls.push(d);
     }
@@ -1992,13 +2055,7 @@ export function createUI(root, ctl) {
         { label: '계속하기', cls: 'ghost' },
       ]);
     }
-    if (t.id === 'confirmSetup' && ui.setupPicks.length === CONFIG.REALS) {
-      const picks = [...ui.setupPicks];
-      ui.setupPicks = [];
-      ui.setupStep = 'place';
-      ui.selected = null;
-      return ctl.confirmSetup(picks);
-    }
+    if (t.id === 'confirmSetup' && ui.setupPicks.length === CONFIG.REALS) return finishSetup();
     if (t.dataset.tool === 'move') return cancelSelection();
     switch (t.dataset.act) {
       case 'setup-shuffle':
@@ -2268,25 +2325,58 @@ export function createUI(root, ctl) {
     lastTick = -1;
     updateClock();
   }
+  /** 본체 확정 (버튼 / 시간 초과 공통) */
+  function finishSetup() {
+    const picks = [...ui.setupPicks];
+    ui.setupPicks = [];
+    ui.setupStep = 'place';
+    ui.selected = null;
+    return ctl.confirmSetup(picks);
+  }
+  /** 세팅 단계(말 배치 / 본체 지정)의 마감 시각. 내가 조작할 수 있을 때만 잰다 */
+  function setupDeadline(s) {
+    if (s.phase !== 'setup' || V_().locked || s.real[s.setupPlayer].length) return 0;
+    const key = `${s.setupPlayer}|${ui.setupStep}`;
+    if (!ui.setupClock[key]) ui.setupClock[key] = Date.now() + CONFIG.TURN_SECONDS * 1000;
+    return ui.setupClock[key];
+  }
+  function setupTimeUp(s) {
+    el.modal.classList.add('hidden');
+    ui.selected = null;
+    if (ui.setupStep === 'place') {
+      ui.setupStep = 'real';
+      toast('시간 초과 - 지금 배치로 확정하고 본체 고르기로 넘어갑니다', 'warn');
+      return render();
+    }
+    // 본체 지정 시간 초과: 고른 말은 그대로, 모자란 만큼 무작위로 채워 확정
+    const pool = s.units.filter((u) => u.owner === s.setupPlayer && !ui.setupPicks.includes(u.id)).map((u) => u.id);
+    while (ui.setupPicks.length < CONFIG.REALS && pool.length) ui.setupPicks.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+    toast('시간 초과 - 남은 본체를 무작위로 골라 확정합니다', 'warn');
+    finishSetup();
+  }
   function updateClock() {
     const s = S_();
-    const on = !!clockDeadline && !!s && s.phase === 'play';
+    const setupEnd = s ? setupDeadline(s) : 0;
+    const deadline = setupEnd || clockDeadline;
+    const on = !!deadline && !!s && (s.phase === 'play' || !!setupEnd);
     el.hudClock.classList.toggle('hidden', !on);
     el.turnClock.classList.toggle('hidden', !on);
     if (!on) return;
+    if (setupEnd && Date.now() >= setupEnd) return setupTimeUp(s);
+    const seat = setupEnd ? s.setupPlayer : s.current;
     const total = CONFIG.TURN_SECONDS * 1000;
-    const leftMs = Math.max(0, clockDeadline - Date.now());
+    const leftMs = Math.max(0, deadline - Date.now());
     const sec = Math.ceil(leftMs / 1000);
     const frac = Math.min(1, leftMs / total);
     const cls = sec <= 5 ? 'crit' : sec <= 10 ? 'low' : '';
     for (const node of [el.hudClock, el.turnClock]) {
-      node.className = `${node === el.hudClock ? 'hud-clock' : 'turn-clock'} p${s.current} ${cls}`;
+      node.className = `${node === el.hudClock ? 'hud-clock' : 'turn-clock'} p${seat} ${cls}`;
       node.querySelector('b').textContent = sec;
       node.style.setProperty('--left', frac.toFixed(4));
     }
     // 마지막 5초는 째깍 소리 (내 차례이거나 한 화면에서 번갈아 할 때만)
     const mine = meOf(s);
-    if (sec <= 5 && sec > 0 && sec !== lastTick && (mine === null || mine === s.current)) sfx('tick');
+    if (sec <= 5 && sec > 0 && sec !== lastTick && (setupEnd || mine === null || mine === s.current)) sfx('tick');
     lastTick = sec;
   }
   setInterval(updateClock, 200);
