@@ -16,7 +16,7 @@ import { createGame, randomStartUnits } from './state.js';
 import * as R from './rules.js';
 import { createAI, observe, decide, pickRealBody } from './ai.js';
 import { createUI } from './ui.js';
-import { hostRoom, joinRoom, cleanCode, netErrorText, redactState, redactEvents } from './net.js';
+import { hostRoom, joinRoom, quickMatch, cleanCode, netErrorText, redactState, redactEvents } from './net.js';
 
 const AI_PLAYER = 1;
 const delay = (ms) => new Promise((res) => setTimeout(res, ms));
@@ -44,6 +44,8 @@ const ui = createUI(document.getElementById('app'), {
   hostOnline,
   joinOnline,
   leaveOnline,
+  findMatch,
+  cancelMatch,
 });
 
 /** 새 이벤트를 AI에게 전달 (이벤트 직후 상태 기준) 하고 반환 */
@@ -56,6 +58,7 @@ function flush() {
 
 function startMode(mode) {
   if (mode === 'online') return ui.openLobby();
+  if (mode === 'match') return ui.openMatching();
   closeNet();
   session++;
   state = createGame(mode);
@@ -351,6 +354,37 @@ async function joinOnline(raw) {
 
 function leaveOnline() {
   closeNet();
+}
+
+// -- 실시간 매칭: 지금 찾는 사람끼리 자동으로 짝을 지어 바로 시작한다 --
+let matching = null;
+async function findMatch() {
+  cancelMatch();
+  closeNet();
+  const m = quickMatch({ onData: (x) => (net && net.role === 'host' ? onHostData(x) : onGuestData(x)), onClose: () => peerLeft(), onStatus: (t) => ui.matchStatus(t) });
+  matching = m;
+  try {
+    const res = await m.promise;
+    if (matching !== m) return res.link.close();
+    matching = null;
+    if (res.role === 'host') {
+      net = { role: 'host', me: 0, link: res.link };
+      ui.matchStatus('상대를 찾았습니다! 게임을 시작합니다.', 'good');
+      startOnlineGame();
+    } else {
+      net = { role: 'guest', me: 1, link: res.link };
+      ui.matchStatus('상대를 찾았습니다! 상대가 게임을 여는 중...', 'good');
+    }
+  } catch (e) {
+    if (matching !== m) return;
+    matching = null;
+    ui.matchStatus(netErrorText(e), 'bad');
+  }
+}
+function cancelMatch() {
+  if (!matching) return;
+  matching.cancel();
+  matching = null;
 }
 
 function peerLeft() {

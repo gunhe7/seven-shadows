@@ -352,8 +352,8 @@ const TEMPLATE = /* html */ `
       <h2 class="section-title">모드 선택</h2>
       <div class="modes">
         <button class="mode-card" data-mode="ai">${MODE_ART('#3fb4ff', '#ff4655')}<span class="mode-tag">솔로</span><b>컴퓨터와 대전</b><small>추리 AI를 상대로 실력을 시험합니다.</small></button>
-        <button class="mode-card" data-mode="hotseat">${MODE_ART('#3fb4ff', '#ff4655')}<span class="mode-tag">2인</span><b>로컬 대전</b><small>한 화면에서 번갈아 플레이합니다. 차례가 바뀌면 화면이 가려집니다.</small></button>
-        <button class="mode-card" data-mode="online">${MODE_ART('#ffc53a', '#3fb4ff')}<span class="mode-tag">온라인</span><b>온라인 대전</b><small>방 코드나 링크를 친구에게 보내 각자의 기기에서 대전합니다.</small></button>
+        <button class="mode-card" data-mode="match">${MODE_ART('#9b6bff', '#ff4655')}<span class="mode-tag">실시간</span><b>실시간 매칭</b><small>지금 매칭을 찾는 다른 플레이어와 자동으로 짝지어 바로 대전합니다.</small></button>
+        <button class="mode-card" data-mode="online">${MODE_ART('#ffc53a', '#3fb4ff')}<span class="mode-tag">친구</span><b>친구와 대전</b><small>방 코드나 링크를 친구에게 보내 각자의 기기에서 대전합니다.</small></button>
       </div>
     </div>
   </div>
@@ -470,6 +470,14 @@ const TEMPLATE = /* html */ `
     <label class="set-row"><span><b>턴 시작 표시</b><small>내 턴 / 상대 턴 큰 글씨</small></span><input type="checkbox" id="setBanner" /><i class="set-sw"></i></label>
   </div>
 </div></div>
+<div id="matching" class="overlay hidden"><div class="match-box">
+  <div class="match-radar"><i></i><i></i><i></i><span class="match-core">${SHADOW_FIG}</span></div>
+  <h3>실시간 매칭</h3>
+  <p class="match-status" id="matchStatus">상대를 찾는 중...</p>
+  <b class="match-time" id="matchTime">0:00</b>
+  <button class="btn ghost match-cancel" data-match-cancel>취소</button>
+  <button class="btn primary match-retry hidden" data-match-retry>다시 찾기</button>
+</div></div>
 <div id="lobby" class="overlay hidden"><div class="sheet lobby">
   <div class="sheet-head"><h3>온라인 대전</h3><button class="btn ghost" data-lobby-close>닫기</button></div>
   <div class="sheet-body">
@@ -537,6 +545,7 @@ export function createUI(root, ctl) {
     modal: $('#modal'),
     rules: $('#rules'),
     lobby: $('#lobby'),
+    matching: $('#matching'),
     toasts: $('#toasts'),
   };
 
@@ -973,8 +982,7 @@ export function createUI(root, ctl) {
         return;
       }
       el.actions.innerHTML =
-        `<button class="btn primary block" id="confirmSetup" ${can ? '' : 'disabled'}>${can ? `${ui.setupPicks.join(', ')} 본체로 확정` : `본체로 쓸 말 ${CONFIG.REALS}개를 고르세요 (${n}/${CONFIG.REALS})`}</button>` +
-        `<button class="btn ghost block" data-act="setup-back" ${V_().locked ? 'disabled' : ''}>배치로 돌아가기</button>`;
+        `<button class="btn primary block" id="confirmSetup" ${can ? '' : 'disabled'}>${can ? `${ui.setupPicks.join(', ')} 본체로 확정` : `본체로 쓸 말 ${CONFIG.REALS}개를 고르세요 (${n}/${CONFIG.REALS})`}</button>`;
       return;
     }
     if (s.phase === 'over') {
@@ -2214,6 +2222,8 @@ export function createUI(root, ctl) {
       ctl.leaveOnline();
       return;
     }
+    if (t.hasAttribute('data-match-cancel')) return closeMatching();
+    if (t.hasAttribute('data-match-retry')) return openMatching();
     if (t.hasAttribute('data-lobby-host')) return lobbyHost(t);
     if (t.hasAttribute('data-lobby-join')) return lobbyJoin(t);
     if (t.hasAttribute('data-lobby-copy')) {
@@ -2498,6 +2508,39 @@ export function createUI(root, ctl) {
     else if (s.mode === 'online' && s.phase === 'play') toast('내 차례입니다', 'good');
   }
 
+  // -- 실시간 매칭 화면 ------------------------
+  let matchTimer = 0;
+  function openMatching() {
+    const started = Date.now();
+    el.matching.classList.remove('hidden', 'found', 'failed');
+    el.matching.querySelector('.match-retry').classList.add('hidden');
+    matchStatus('상대를 찾는 중...');
+    clearInterval(matchTimer);
+    const tick = () => {
+      const s = Math.floor((Date.now() - started) / 1000);
+      el.matching.querySelector('#matchTime').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    };
+    tick();
+    matchTimer = setInterval(tick, 500);
+    ctl.findMatch();
+  }
+  function closeMatching() {
+    clearInterval(matchTimer);
+    ctl.cancelMatch();
+    el.matching.classList.add('hidden');
+  }
+  function matchStatus(text, kind = '') {
+    const p = el.matching.querySelector('#matchStatus');
+    p.textContent = text;
+    p.className = `match-status ${kind}`;
+    el.matching.classList.toggle('found', kind === 'good');
+    if (kind) clearInterval(matchTimer);
+    if (kind === 'bad') {
+      el.matching.classList.add('failed');
+      el.matching.querySelector('.match-retry').classList.remove('hidden');
+    }
+  }
+
   // -- 온라인 로비 -----------------------------
   let lobbyBusy = false; // 연결 시도 중 / 상대 대기 중
   const lobbyStatus = (text, kind = '') => {
@@ -2722,6 +2765,8 @@ export function createUI(root, ctl) {
     el.curtain.classList.add('hidden');
     el.rules.classList.add('hidden');
     el.lobby.classList.add('hidden');
+    clearInterval(matchTimer);
+    el.matching.classList.add('hidden');
   }
   function showScreen(name) {
     el.menu.classList.toggle('hidden', name !== 'menu');
@@ -2748,5 +2793,7 @@ export function createUI(root, ctl) {
     turnBanner,
     openLobby,
     lobbyStatus,
+    openMatching,
+    matchStatus,
   };
 }

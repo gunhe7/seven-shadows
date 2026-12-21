@@ -127,6 +127,142 @@ export function joinRoom(code, { onData, onClose }) {
   });
 }
 
+// -- 실시간 매칭 -----------------------------------
+// 서버 없이 PeerJS 이름 하나(대기실)를 '먼저 차지한 사람'이 기다리는 쪽이 된다.
+//  1) 내 게임용 연결(무작위 이름)을 연다.
+//  2) 대기실 이름을 차지해 본다. 성공 = 기다리는 사람(방장 P1). 이미 누가 있으면 = 그 사람에게 연결(참가자 P2).
+//  3) 기다리던 사람은 처음 온 한 명에게만 자기 게임용 이름을 알려 주고 대기실 이름을 바로 내놓는다
+//     (다음 사람들이 새로 기다릴 수 있게). 늦게 온 사람은 '자리 없음'을 받고 처음부터 다시 시도한다.
+const QUEUE_ID = `${PREFIX}quickmatch-1`;
+
+/**
+ * 실시간 매칭. onStatus(text) 로 진행 상황을 알린다. cancel() 로 멈출 수 있다.
+ * @returns {{ promise: Promise<{ role: 'host'|'guest', link }>, cancel() }}
+ */
+export function quickMatch({ onData, onClose, onStatus = () => {} }) {
+  let cancelled = false;
+  const peers = new Set();
+  const track = (p) => (peers.add(p), p);
+  const killAll = () => {
+    for (const p of peers) if (!p.destroyed) p.destroy();
+    peers.clear();
+  };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const openPeer = (id) =>
+    new Promise((resolve, reject) => {
+      const p = track(id ? new Peer(id, OPTS) : new Peer(OPTS));
+      p.once('open', () => resolve(p));
+      p.once('error', (e) => reject(Object.assign(e || {}, { peer: p })));
+    });
+
+  /** 한 번 시도: 매칭되면 결과, 아니면 null (다시 시도) */
+  async function attempt() {
+    const game = await openPeer(); // 내 게임용 연결
+    if (cancelled) return null;
+    let lobby = null;
+    try {
+      lobby = await openPeer(QUEUE_ID);
+    } catch (e) {
+      if (e.peer && !e.peer.destroyed) e.peer.destroy();
+      if (e.type !== 'unavailable-id') throw e;
+    }
+    if (cancelled) return null;
+    return lobby ? waitAsHost(game, lobby) : joinWaiting(game);
+  }
+
+  /** 대기실을 차지했다: 처음 온 사람에게 게임용 이름을 알려 주고 그 사람의 연결을 기다린다 */
+  function waitAsHost(game, lobby) {
+    onStatus('상대를 찾는 중...');
+    return new Promise((resolve) => {
+      let promised = false;
+      let joined = false;
+      lobby.on('connection', (c) => {
+        c.on('open', () => {
+          if (promised) {
+            c.send({ t: 'mm-busy' });
+            return setTimeout(() => c.close(), 300);
+          }
+          promised = true;
+          c.send({ t: 'mm-go', id: game.id });
+          // 대기실 이름을 곧바로 내놓는다 (다음 사람들이 기다릴 수 있게)
+          setTimeout(() => lobby.destroy(), 800);
+          // 약속한 사람이 10초 안에 오지 않으면 다시 기다린다
+          setTimeout(() => {
+            if (!joined) resolve(null);
+          }, 10000);
+        });
+      });
+      game.on('connection', (c) => {
+        if (joined) {
+          c.on('open', () => (c.send({ t: 'full' }), setTimeout(() => c.close(), 300)));
+          return;
+        }
+        joined = true;
+        c.on('open', () => {
+          const unwatch = watch(c, onData, onClose);
+          resolve({
+            role: 'host',
+            link: { send: (m) => c.open && c.send(m), close: () => (unwatch(), game.destroy()) },
+          });
+        });
+      });
+      lobby.on('disconnected', () => !lobby.destroyed && lobby.reconnect());
+    });
+  }
+
+  /** 누군가 기다리고 있다: 그 사람에게 붙어 게임용 이름을 받고 거기로 연결한다 */
+  function joinWaiting(game) {
+    onStatus('상대를 찾았습니다. 연결하는 중...');
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const finish = (v) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(v);
+      };
+      const timer = setTimeout(() => finish(null), 8000);
+      game.on('error', (e) => (e.type === 'peer-unavailable' ? finish(null) : !done && (done = true, reject(e))));
+      const ask = game.connect(QUEUE_ID, { reliable: true, serialization: 'json' });
+      ask.on('data', (m) => {
+        if (!m || m.t === 'ping') return;
+        if (m.t === 'mm-busy') return finish(null);
+        if (m.t !== 'mm-go') return;
+        ask.close();
+        const conn = game.connect(m.id, { reliable: true, serialization: 'json' });
+        conn.on('open', () => {
+          const unwatch = watch(conn, onData, onClose);
+          finish({ role: 'guest', link: { send: (x) => conn.open && conn.send(x), close: () => (unwatch(), game.destroy()) } });
+        });
+        conn.on('data', (x) => x && x.t === 'full' && finish(null));
+      });
+    });
+  }
+
+  const promise = (async () => {
+    while (!cancelled) {
+      const res = await attempt().catch((e) => {
+        if (['network', 'server-error', 'socket-error', 'socket-closed', 'browser-incompatible'].includes(e && e.type)) throw e;
+        return null;
+      });
+      if (cancelled) break;
+      if (res) return res; // 대기실 이름은 이미 내놓았고, 게임 연결만 남아 있다
+      killAll();
+      await wait(400 + Math.random() * 900); // 동시에 다시 시도해 부딪히지 않게
+    }
+    killAll();
+    throw { type: 'cancelled' };
+  })();
+
+  return {
+    promise,
+    cancel: () => {
+      cancelled = true;
+      killAll();
+    },
+  };
+}
+
 /** 연결 오류를 사람이 읽을 문장으로 */
 export function netErrorText(e) {
   switch (e && e.type) {
@@ -139,6 +275,8 @@ export function netErrorText(e) {
     case 'socket-error':
     case 'socket-closed':
       return '연결 서버에 접속하지 못했습니다. 잠시 뒤 다시 시도하세요.';
+    case 'cancelled':
+      return '매칭을 취소했습니다.';
     case 'browser-incompatible':
       return '이 브라우저는 온라인 대전을 지원하지 않습니다.';
     default:
