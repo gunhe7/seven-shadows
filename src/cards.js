@@ -1,4 +1,4 @@
-// 특수 구슬 시스템: 구슬 정의 / 주머니 구성 / 대상 판정 / 효과 처리 (DOM 의존성 없음)
+// 특수 구슬 시스템: 구슬 정의 / 덱 구성 / 대상 판정 / 효과 처리 (DOM 의존성 없음)
 // 정보 구슬(INFO_TYPES): 상대 본체를 추리. 결과는 사용한 플레이어만 본다.
 // 전술 구슬: 치환 / 원격 치환 / 충격파 / 연막 / 추적 표식 / 장애물 설치.
 // 효과 처리는 검증을 모두 끝낸 뒤에만 상태를 변경한다.
@@ -30,17 +30,17 @@ const R = CONFIG.ZONE_RADIUS;
 export const CARD_DEFS = Object.freeze({
   scan: {
     name: '스캔',
-    desc: `상대 유닛 ${CONFIG.SCAN_UNITS}기를 골라 그중에 본체가 몇 기 있는지 판독합니다.`,
+    desc: `상대 유닛 ${CONFIG.SCAN_UNITS}기를 골라 그중에 본체가 있는지 없는지 판독합니다.`,
     steps: [`스캔할 상대 유닛 ${CONFIG.SCAN_UNITS}기 선택`],
   },
   lineScan: {
     name: '라인 스캔',
-    desc: '가로 한 줄 또는 사선(/, \\) 한 줄 전체에 본체가 몇 기 있는지 판독합니다.',
+    desc: '가로 한 줄 또는 사선(/, \\) 한 줄 전체에 본체가 있는지 없는지 판독합니다.',
     steps: ['스캔할 줄 선택 (R 키로 방향 전환)'],
   },
   zoneScan: {
     name: '구역 탐지',
-    desc: `칸 하나를 골라 그 칸과 둘레 ${R}칸(최대 ${1 + 3 * R * (R + 1)}칸) 안에 본체가 몇 기 있는지 판독합니다.`,
+    desc: `칸 하나를 골라 그 칸과 둘레 ${R}칸(최대 ${1 + 3 * R * (R + 1)}칸) 안에 본체가 있는지 없는지 판독합니다.`,
     steps: ['탐지할 구역의 가운데 칸 선택'],
   },
   sonar: {
@@ -55,12 +55,12 @@ export const CARD_DEFS = Object.freeze({
   },
   chain: {
     name: '연쇄 탐지',
-    desc: '상대 유닛 하나를 골라, 그 유닛과 맞닿은 상대 유닛들 중 본체가 몇 기인지 판독합니다(고른 유닛 자신은 제외).',
+    desc: '상대 유닛 하나를 골라, 그 유닛과 맞닿은 상대 유닛들 중에 본체가 있는지 없는지 판독합니다(고른 유닛 자신은 제외).',
     steps: ['기준이 될 상대 유닛 선택'],
   },
   pinpoint: {
     name: '정밀 판별',
-    desc: '상대 유닛 하나가 본체인지 분신인지 정확히 알아냅니다. 주머니에 적게 들어 있는 귀한 구슬입니다.',
+    desc: '상대 유닛 하나가 본체인지 분신인지 정확히 알아냅니다. 덱에 적게 들어 있는 귀한 구슬입니다.',
     steps: ['판별할 상대 유닛 선택'],
   },
   swap: {
@@ -179,12 +179,13 @@ export function infoResult(s, p, type, params, reals, smoke = false) {
   const alive = reals.map((id) => getUnit(s, id)).filter((u) => u && u.alive && !(smoke && isSmoked(s, u)));
   const has = (id) => alive.some((u) => u.id === id);
   switch (type) {
+    // 범위형 정보 구슬은 본체가 '있는지 없는지'만 알려 준다 (1 = 있음, 0 = 없음)
     case 'scan':
-      return params.ids.filter(has).length;
+      return params.ids.some(has) ? 1 : 0;
     case 'lineScan':
-      return alive.filter((u) => inLine(u, params.axis, params.index)).length;
+      return alive.some((u) => inLine(u, params.axis, params.index)) ? 1 : 0;
     case 'zoneScan':
-      return alive.filter((u) => hexDist(u, params) <= R).length;
+      return alive.some((u) => hexDist(u, params) <= R) ? 1 : 0;
     case 'sonar': {
       const me = getUnit(s, params.unit);
       return alive.length ? Math.min(...alive.map((u) => hexDist(u, me))) : 0;
@@ -192,7 +193,7 @@ export function infoResult(s, p, type, params, reals, smoke = false) {
     case 'compare':
       return has(params.a) === has(params.b) ? 1 : 0;
     case 'chain':
-      return chainMembers(s, getUnit(s, params.target)).filter((u) => has(u.id)).length;
+      return chainMembers(s, getUnit(s, params.target)).some((u) => has(u.id)) ? 1 : 0;
     case 'pinpoint':
       return has(params.target) ? 1 : 0;
     default:
@@ -210,7 +211,7 @@ export function infoText(type, result) {
     case 'pinpoint':
       return result ? '본체!' : '분신';
     default:
-      return result ? `본체 ${result}기` : '본체 없음';
+      return result ? '본체 있음' : '본체 없음';
   }
 }
 

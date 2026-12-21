@@ -4,7 +4,7 @@
 // 팀 색은 처음부터 고정 (화면에서는 언제나 내가 파랑)
 // 매 턴: [시작] 공용 원판 1칸 회전 -> 12시에 온 구슬의 능력을 이번 차례인 플레이어가 사용
 //               (구슬은 원판에 그대로 남는다)
-//        [행동력 2] 말 1칸 이동 1 AP / 구슬 뽑기 DRAW_AP / 원판에 구슬 놓기 LOAD_AP (빠진 구슬은 내 주머니로).
+//        [행동력 2] 말 1칸 이동 1 AP / 구슬 뽑기 DRAW_AP / 원판에 구슬 놓기 LOAD_AP (빠진 구슬은 내 덱으로).
 //        [자유] 처형 - 한 턴에 한 번, EXECUTE_RANGE 칸 이내. 게임 전체 기회 EXECUTE_CHANCES(4)번 (빗나가면 대상 분신만 사라지고 턴 종료)
 // 승리: 상대 본체(2기)를 모두 처형 / 패배: 남은 처형 기회가 상대의 남은 본체 수보다 적어짐
 // 모든 액션은 { ok: true } 또는 { ok: false, error } 를 반환한다.
@@ -87,7 +87,7 @@ export function assignReal(s, player, ids) {
 /** 구슬 지급 + 동전 던지기. 이긴 쪽이 선공, 진 쪽(후공)이 원판에 먼저 구슬을 놓는다. */
 export function startGame(s, rand = Math.random) {
   if (s.real.some((r) => r.length !== CONFIG.REALS)) return fail('양측 본체가 지정되지 않았습니다.');
-  // 시작 보유 구슬 = 주머니에서 HAND_START 개. 배치 단계에서 모두 원판에 놓는다.
+  // 시작 보유 구슬 = 덱에서 HAND_START 개. 배치 단계에서 모두 원판에 놓는다.
   // 원판에 미리 놓일 무작위 구슬 + 양측 시작 구슬을 합쳐 같은 구슬이 WHEEL_SAME_MAX 개를 넘지 않게 나눠 준다.
   // (시작 구슬은 모두 원판에 놓이므로, 이렇게 해야 배치 단계에서 놓을 수 없는 구슬이 생기지 않는다)
   const types = Object.keys(CONFIG.DECK);
@@ -175,12 +175,12 @@ function putOnWheel(s, p, uid, slot, type) {
   if (!canPutType(s, p, pc.hand[idx].type, slot)) return fail(`같은 구슬은 원판에 최대 ${CONFIG.WHEEL_SAME_MAX}개까지만 놓을 수 있습니다.`);
   const [card] = pc.hand.splice(idx, 1);
   const old = s.wheel[slot];
-  // 교체된 구슬은 교체한 플레이어의 주머니 아무 곳으로 섞여 들어간다
+  // 교체된 구슬은 교체한 플레이어의 덱 아무 곳으로 섞여 들어간다
   if (old) pc.deck.splice(Math.floor(Math.random() * (pc.deck.length + 1)), 0, old.card);
   s.wheel[slot] = { card, by: p };
   const who = receiverOf(s, slot);
   const verb = old ? '교체' : '장착';
-  const out = old ? ` (빠진 구슬 ${cardName(old.card)} - 주머니로)` : '';
+  const out = old ? ` (빠진 구슬 ${cardName(old.card)} - 덱으로)` : '';
   emit(
     s,
     { type, player: p, slot, card: card.type, replaced: old ? old.card.type : null, delay: fireDelay(slot), to: who },
@@ -206,7 +206,7 @@ function drawOne(s, p) {
   }
   const card = pc.deck.pop();
   pc.hand.push(card);
-  emit(s, { type: 'draw', player: p, reshuffled }, `${playerName(p)} 구슬 1개 뽑기${reshuffled ? ' (주머니 다시 섞음)' : ''}`, [
+  emit(s, { type: 'draw', player: p, reshuffled }, `${playerName(p)} 구슬 1개 뽑기${reshuffled ? ' (덱 다시 섞음)' : ''}`, [
     { player: p, text: cardName(card), kind: 'card' },
   ]);
   return true;
@@ -306,7 +306,7 @@ export function move(s, unitId, r, c) {
 /** 행동: 구슬 1개 뽑기 */
 export function draw(s) {
   if (!canDraw(s))
-    return fail(s.ap < CONFIG.DRAW_AP ? `구슬 뽑기에는 행동력(AP)이 ${CONFIG.DRAW_AP} 필요합니다.` : '더 뽑을 수 없습니다 (보유 한도 또는 주머니 비었음).');
+    return fail(s.ap < CONFIG.DRAW_AP ? `구슬 뽑기에는 행동력(AP)이 ${CONFIG.DRAW_AP} 필요합니다.` : '더 뽑을 수 없습니다 (보유 한도 또는 덱 비었음).');
   drawOne(s, s.current);
   s.ap -= CONFIG.DRAW_AP;
   autoEnd(s);
@@ -416,7 +416,7 @@ export function execute(s, attackerId, targetId) {
   return OK;
 }
 // -- 장착 / 발동 ----------------------------------
-/** 보유 구슬을 공용 원판 칸에 놓는다 (LOAD_AP). 칸에 구슬이 있으면 교체하고 빠진 구슬은 내 주머니로. */
+/** 보유 구슬을 공용 원판 칸에 놓는다 (LOAD_AP). 칸에 구슬이 있으면 교체하고 빠진 구슬은 내 덱으로. */
 export function load(s, uid, slot) {
   if (s.phase !== 'play') return fail('게임이 진행 중이 아닙니다.');
   if (s.ap < CONFIG.LOAD_AP) return fail(`원판에 구슬을 놓으려면 행동력(AP)이 ${CONFIG.LOAD_AP} 필요합니다.`);

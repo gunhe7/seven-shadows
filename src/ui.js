@@ -844,7 +844,7 @@ export function createUI(root, ctl) {
         ).join('')}<small>처형 <em>${s.execLeft[p]}/${CONFIG.EXECUTE_CHANCES}</em></small></div>
         <div class="plate-stats">
           <span title="남은 말"><em class="mini-hex"></em>${alive}</span>
-          ${s.phase === 'setup' ? '' : `<span title="보유 구슬">${ICONS.hand()}${pc.hand.length}</span><span title="주머니">${ICONS.deck()}${pc.deck.length}</span>`}
+          ${s.phase === 'setup' ? '' : `<span title="보유 구슬">${ICONS.hand()}${pc.hand.length}</span><span title="덱">${ICONS.deck()}${pc.deck.length}</span>`}
         </div>`;
     }
   }
@@ -1044,7 +1044,7 @@ export function createUI(root, ctl) {
       : s.executedThisTurn
         ? '이번 턴 사용함'
         : `${opts.length ? `${executeTargets(s).length}명 가능` : '맞닿은 상대 없음'} / 기회 ${left}`;
-    const drawSub = s.cards[me].hand.length >= CONFIG.HAND_MAX ? '보유 최대' : '주머니에서 1개';
+    const drawSub = s.cards[me].hand.length >= CONFIG.HAND_MAX ? '보유 최대' : '덱에서 1개';
     el.actions.innerHTML =
       hero +
       `<div class="gb-grid">` +
@@ -1102,7 +1102,7 @@ export function createUI(root, ctl) {
             : '<i class="hand-sock" aria-hidden="true"></i>'.repeat(CONFIG.HAND_MAX)
         }</div>
       </div>
-      <div class="pile"><span class="pile-stack"></span><b>${pc.deck.length}</b><small>주머니</small><b class="sub">${pc.hand.length}<small>/${CONFIG.HAND_MAX}</small></b><small>보유 구슬</small></div>`
+      <div class="pile"><span class="pile-stack"></span><b>${pc.deck.length}</b><small>덱</small><b class="sub">${pc.hand.length}<small>/${CONFIG.HAND_MAX}</small></b><small>보유 구슬</small></div>`
       : '<p class="tray-empty">보유 구슬은 차례인 플레이어에게만 보입니다.</p>';
     el.tray.innerHTML = `<span class="tray-label">보유 구슬</span>${handHTML}`;
   }
@@ -1308,7 +1308,7 @@ export function createUI(root, ctl) {
     } else if (ui.memoMode) {
       h = '메모 모드 - 상대 말을 누를 때마다 X, ?, ! 순으로 바뀝니다.';
     } else if (ui.tool === 'slot') {
-      h = `<b>${CARD_DEFS[ui.pending.type].name}</b>놓을 원판 칸을 고르세요. 구슬이 있는 칸이면 교체되고 빠진 구슬은 내 주머니로 들어갑니다 (12시 칸 제외).<span class="esc">Esc 취소</span>`;
+      h = `<b>${CARD_DEFS[ui.pending.type].name}</b>놓을 원판 칸을 고르세요. 구슬이 있는 칸이면 교체되고 빠진 구슬은 내 덱으로 들어갑니다 (12시 칸 제외).<span class="esc">Esc 취소</span>`;
     } else if (ui.tool === 'card') {
       const def = CARD_DEFS[ui.card.type];
       const d = ui.card.data;
@@ -1428,7 +1428,7 @@ export function createUI(root, ctl) {
           main: d.replaced
             ? `${W} 원판의 ${logOrb(d.replaced, '을/를')} 빼고 ${logOrb(e.card, '을/를')} 넣었습니다.`
             : `${W} 원판에 ${logOrb(e.card, '을/를')} 놓았습니다.`,
-          sub: `${d.delay}턴 뒤에 발동하고, 그때 ${by(d.to, '이/가')} 사용합니다.${d.replaced ? ' 뺀 구슬은 주머니로 돌아갑니다.' : ''}`,
+          sub: `${d.delay}턴 뒤에 발동하고, 그때 ${by(d.to, '이/가')} 사용합니다.${d.replaced ? ' 뺀 구슬은 덱으로 돌아갑니다.' : ''}`,
         };
       case 'arm':
         return { tag: '발동', main: `원판이 돌아 ${logOrb(e.card, '이/가')} 발동 자리(12시)에 왔습니다.`, sub: `이번 턴에 ${W} 이 능력을 쓸 수 있습니다.`, cls: 'arm' };
@@ -1437,7 +1437,7 @@ export function createUI(root, ctl) {
       case 'move':
         return { tag: '이동', main: `${W} 말 ${logUnit(d.unit, '을/를')} 한 칸 옮겼습니다.`, sub: d.from ? `${logCell(d.from)}에서 ${logCell(d.dest, '으로/로')}` : '', cls: 'minor' };
       case 'draw':
-        return { tag: '뽑기', main: `${W} 주머니에서 구슬을 1개 뽑았습니다.`, sub: d.reshuffled ? '주머니가 비어서 버린 구슬을 다시 섞었습니다.' : '', cls: 'minor' };
+        return { tag: '뽑기', main: `${W} 덱에서 구슬을 1개 뽑았습니다.`, sub: d.reshuffled ? '덱이 비어서 버린 구슬을 다시 섞었습니다.' : '', cls: 'minor' };
       case 'scan':
         return {
           tag: '탐지',
@@ -1574,7 +1574,7 @@ export function createUI(root, ctl) {
                 : `${playerName(ev.player)} - ${CARD_DEFS[ev.card].name} 장착`,
               ev.replaced ? 'warn' : '',
             );
-          else if (ev.replaced) toast(`주머니로 회수 - ${CARD_DEFS[ev.replaced].name}`, 'good');
+          else if (ev.replaced) toast(`덱으로 회수 - ${CARD_DEFS[ev.replaced].name}`, 'good');
           break;
         case 'swap':
           linkFx(ev.a, ev.b, `link p${ev.player}`);
