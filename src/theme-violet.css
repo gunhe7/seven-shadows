@@ -326,3 +326,7 @@
   .hand-slot .card, .hand-slot .card .card-art { width: 58px; height: 58px; }
   .dock-text p { display: block; -webkit-line-clamp: unset; overflow: visible; font-size: 12.5px; }
 }
+
+/* 이미 앱으로 열었으면 설치 버튼 숨김 */
+.is-app .v-install { display: none; }
+

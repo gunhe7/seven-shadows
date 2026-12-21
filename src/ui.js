@@ -75,6 +75,21 @@ function holeVars(h, fill = 1) {
 const setVars = (node, vars) => Object.entries(vars).forEach(([k, v]) => node.style.setProperty(k, v));
 const UNITS_PER_SIDE = CONFIG.START_UNITS.length / 2;
 /** 모바일(세로 좁은 화면) 레이아웃인지 - style.css 의 @media (max-width: 760px) 와 같은 기준 */
+// 앱 설치: 브라우저가 주는 설치 창 이벤트를 받아 두었다가 '앱 설치' 버튼에서 띄운다
+let installPrompt = null;
+const STANDALONE = () => window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  document.documentElement.classList.add('is-app');
+});
+if (STANDALONE()) document.documentElement.classList.add('is-app');
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+}
 const MOBILE = () => window.matchMedia('(max-width: 760px)').matches;
 /** 마우스 오버가 없는 터치 화면 */
 const TOUCH = () => window.matchMedia('(hover: none)').matches;
@@ -330,6 +345,7 @@ const TEMPLATE = /* html */ `
       <button class="v-btn" data-nav="codex">${ICONS.ring()}<span>구슬 도감</span></button>
       <button class="v-btn" data-open-rules>${ICONS.openBook()}<span>게임 방법</span></button>
       <button class="v-btn" data-open-settings>${ICONS.gear()}<span>설정</span></button>
+      <button class="v-btn v-install" data-install>${ICONS.download()}<span>앱 설치</span></button>
     </nav>
     <div class="mode-pick hidden" id="modePick">
       <button class="back-link" data-nav="main">${ICONS.back()}<span>뒤로</span></button>
@@ -1605,6 +1621,22 @@ export function createUI(root, ctl) {
   /** 이 화면의 주인 플레이어: AI 대전은 P1, 온라인은 내 자리, 로컬 대전은 없음 */
   const meOf = (s) => (s.mode === 'ai' ? 0 : s.mode === 'online' ? ctl.me() : null);
 
+  /** 앱 설치: 브라우저가 설치 창을 지원하면 바로 띄우고, 아니면 기기별 방법을 안내 */
+  async function installApp() {
+    const p = installPrompt;
+    if (p) {
+      installPrompt = null;
+      p.prompt();
+      const { outcome } = await p.userChoice;
+      if (outcome === 'accepted') toast('설치했습니다 - 홈 화면이나 바탕화면에서 SHADOWS를 여세요', 'good');
+      return;
+    }
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const body = ios
+      ? 'Safari 아래쪽의 <b>공유</b> 버튼을 누르고 <b>홈 화면에 추가</b>를 고르세요. 홈 화면에 SHADOWS 아이콘이 생깁니다.'
+      : '이 브라우저에서는 바로 설치 창을 띄울 수 없습니다.<br><b>PC (Chrome / Edge)</b>: 주소창 오른쪽의 <b>설치</b> 아이콘을 누르세요.<br><b>안드로이드 (Chrome)</b>: 오른쪽 위 메뉴에서 <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 누르세요.<br>이미 설치했다면 홈 화면이나 바탕화면의 SHADOWS 아이콘으로 여세요.';
+    modal('앱 설치', body, [{ label: '확인', cls: 'primary' }]);
+  }
   function modal(title, body, buttons) {
     el.modal.querySelector('.alert').classList.remove('coin-toss', 'landed');
     el.modal.querySelector('h3').textContent = title;
@@ -2047,6 +2079,7 @@ export function createUI(root, ctl) {
       showScreen('menu');
       return homeView(t.dataset.nav);
     }
+    if (t.hasAttribute('data-install')) return installApp();
     if (t.hasAttribute('data-open-rules')) return el.rules.classList.remove('hidden');
     if (t.hasAttribute('data-open-codex')) return el.codexSheet.classList.remove('hidden');
 
