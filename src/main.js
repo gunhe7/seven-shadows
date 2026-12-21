@@ -7,7 +7,8 @@ import '@fontsource/nanum-myeongjo/700.css';
 import '@fontsource/nanum-myeongjo/800.css';
 import './style.css';
 import './theme-dark.css';
-import { AI_TUNING } from './config.js';
+import './theme-fx.css';
+import { AI_TUNING, CONFIG } from './config.js';
 import { createGame, randomStartUnits } from './state.js';
 import * as R from './rules.js';
 import { createAI, observe, decide, pickRealBody } from './ai.js';
@@ -70,6 +71,7 @@ function restart() {
 }
 
 function toMenu() {
+  stopClock();
   closeNet();
   session++;
   view = { viewer: null, locked: true };
@@ -143,6 +145,42 @@ const ACTIVE = ['order', 'placement', 'play'];
 /** 차례가 넘어갔는지 판단하는 키 (배치 단계에서는 턴 번호가 그대로라 차례/단계까지 본다) */
 const seatKey = () => `${state.phase}|${state.current}|${state.turn}`;
 
+// -- 턴 제한 시간 ---------------------------------
+// 본 게임(play) 차례마다 TURN_SECONDS 초. 사람 차례에만 걸고, 다 되면 자동으로 턴을 끝낸다.
+// 온라인은 방장이 두 사람의 시간을 모두 재고, 참가자는 받은 남은 시간을 표시만 한다.
+const TURN_MS = CONFIG.TURN_SECONDS * 1000;
+const clock = { key: '', deadline: 0 };
+
+function startClock() {
+  if (!state || state.phase !== 'play') return stopClock();
+  if (state.mode === 'ai' && state.current === AI_PLAYER) return stopClock();
+  clock.key = seatKey();
+  clock.deadline = Date.now() + TURN_MS;
+  ui.setClock(clock.deadline);
+  if (net && net.role === 'host') net.link.send({ t: 'clock', ms: TURN_MS, key: clock.key });
+}
+
+function stopClock() {
+  clock.key = '';
+  clock.deadline = 0;
+  ui.setClock(0);
+}
+
+setInterval(() => {
+  if (!clock.key || !state) return;
+  if (state.phase !== 'play' || seatKey() !== clock.key) return stopClock();
+  if (Date.now() < clock.deadline) return;
+  // 시간 초과: 지금 차례인 사람의 턴을 대신 끝낸다
+  stopClock();
+  const p = state.current;
+  ui.timeUp(p);
+  if (net && net.role === 'host' && p !== net.me) {
+    if (R.applyAction(state, { type: 'end' }).ok) afterOnlineChange(flush());
+    return;
+  }
+  act({ type: 'end' }, true);
+}, 250);
+
 async function launch() {
   const my = session;
   R.startGame(state);
@@ -170,14 +208,15 @@ async function enterTurn() {
   }
   view.locked = false;
   ui.render();
+  if (state.phase === 'play') startClock();
 }
 
-async function act(action) {
+async function act(action, force = false) {
   if (net && net.role === 'guest') {
     if (!view.locked && ACTIVE.includes(state.phase) && state.current === net.me) net.link.send({ t: 'act', action });
     return;
   }
-  if (view.locked || !ACTIVE.includes(state.phase)) return;
+  if ((view.locked && !force) || !ACTIVE.includes(state.phase)) return;
   if (net && state.current !== net.me) return;
   const my = session;
   const before = seatKey();
@@ -218,12 +257,14 @@ async function runAI() {
     ui.playFx(evs);
     const slow = ['activate', 'execute'].includes(action.type);
     await delay(slow ? 1100 : AI_TUNING.THINK_DELAY_MS);
+    await ui.cutinIdle(); // 능력 발동 컷인을 다 보여 준 뒤에 다음 행동
   }
   if (my !== session) return;
   if (state.phase === 'over') return finishGame();
   view.locked = false;
   ui.render();
   if (state.mode === 'ai' && state.current !== AI_PLAYER) ui.yourTurn();
+  startClock();
 }
 
 function finishGame() {
@@ -331,6 +372,7 @@ async function afterOnlineChange(evs) {
   ui.render();
   ui.playFx(evs);
   push(evs);
+  if (state.phase === 'play' && seatKey() !== clock.key) startClock();
   if (state.phase === 'over') {
     await delay(1000);
     if (my === session) finishGame();
@@ -388,6 +430,7 @@ async function onGuestData(m) {
     return toMenu();
   }
   if (m.t === 'error') return ui.toast(m.error, 'warn');
+  if (m.t === 'clock') return ui.setClock(Date.now() + m.ms);
   if (m.t !== 'state') return;
   const prev = state;
   const wasLocked = view.locked;
@@ -398,6 +441,8 @@ async function onGuestData(m) {
     ui.showScreen('game');
   }
   state = m.state;
+  const key = (x) => x && `${x.phase}|${x.current}|${x.turn}`;
+  if (key(prev) !== key(state)) ui.setClock(0);
   const me = net.me;
   if (state.phase === 'over') {
     ui.render();

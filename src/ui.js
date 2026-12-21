@@ -33,6 +33,7 @@ import {
 } from './rules.js';
 import {
   CARD_DEFS,
+  INFO_TYPES,
   zoneCells,
   infoText,
   shockwavePushes,
@@ -158,6 +159,18 @@ const GOTHIC_BG = (cls, p) => /* html */ `
 
 // -- 홈 배경: 네 개의 그림자 실루엣 ------------
 const FIG ='M60 0C86 0 102 22 102 50c0 18-8 31-17 39l37 22 14 300H-14L0 111l37-22c-9-8-17-21-17-39C20 22 34 0 60 0z';
+/** 구슬 도감 카드 목록 (홈 도감 화면 / 게임 안 도감 창 공용) */
+const CODEX_CARDS = () =>
+  Object.entries(CARD_DEFS)
+    .map(
+      ([t, d]) => `
+    <article class="codex-card" style="${orbStyle(t)}">
+      <div class="codex-art"><span class="orb">${CARD_ICON[t]}</span><span class="codex-count">x${CONFIG.DECK[t]}</span></div>
+      <div class="codex-body"><b>${d.name}</b><p>${d.desc}</p></div>
+    </article>`,
+    )
+    .join('');
+
 const HOME_ART = /* html */ `
 <svg class="home-art" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
   <defs>
@@ -216,15 +229,7 @@ const TEMPLATE = /* html */ `
     <h2 class="section-title">구슬 도감</h2>
     <span class="page-sub">구슬 ${DECK_SIZE}개 &nbsp;/&nbsp; 시작 보유 구슬 ${CONFIG.HAND_START}개 &nbsp;/&nbsp; 최대 ${CONFIG.HAND_MAX}개</span>
   </header>
-  <div class="codex-grid">${Object.entries(CARD_DEFS)
-    .map(
-      ([t, d]) => `
-    <article class="codex-card" style="${orbStyle(t)}">
-      <div class="codex-art"><span class="orb">${CARD_ICON[t]}</span><span class="codex-count">x${CONFIG.DECK[t]}</span></div>
-      <div class="codex-body"><b>${d.name}</b><p>${d.desc}</p></div>
-    </article>`,
-    )
-    .join('')}</div>
+  <div class="codex-grid">${CODEX_CARDS()}</div>
 </section>
 
 <section id="game" class="screen game hidden">
@@ -234,9 +239,11 @@ const TEMPLATE = /* html */ `
     <div class="hud-center">
       <span class="hud-title" aria-hidden="true"><i></i>SEVEN SHADOWS<i></i></span>
       <div class="hud-banner"><span class="hud-mode" id="hudMode"></span><span class="hud-turn" id="turnLabel"></span><span class="hud-sub" id="turnSub"></span></div>
+      <div class="hud-clock hidden" id="hudClock"><span class="hc-bar"><i></i></span><b></b></div>
     </div>
     <div class="team-plate p1" id="plate1"></div>
     <div class="hud-tools">
+      <button class="icon-btn" data-open-codex title="구슬 도감">${ICONS.book()}</button>
       <button class="icon-btn" data-open-rules title="게임 방법">${ICONS.rules()}</button>
       <button class="icon-btn" id="soundBtn" title="소리 켜기/끄기">${isMuted() ? ICONS.soundOff() : ICONS.soundOn()}</button>
       <button class="icon-btn" id="menuBtn" title="메뉴">${ICONS.more()}</button>
@@ -263,7 +270,7 @@ const TEMPLATE = /* html */ `
       </div>
       </div>
       <section class="panel turn-panel" id="turnPanel">
-        <div class="panel-head"><span id="turnWho"></span><span class="ap" id="ap"></span></div>
+        <div class="panel-head"><span id="turnWho"></span><span class="turn-clock hidden" id="turnClock"><svg viewBox="0 0 36 36" aria-hidden="true"><circle class="tc-bg" cx="18" cy="18" r="15.5"/><circle class="tc-fg" cx="18" cy="18" r="15.5" pathLength="100"/></svg><b></b></span><span class="ap" id="ap"></span></div>
         <div class="actions" id="actions"></div>
       </section>
     </section>
@@ -281,6 +288,7 @@ const TEMPLATE = /* html */ `
 </section>
 
 <div id="curtain" class="overlay curtain hidden"><div class="curtain-inner"><span class="curtain-bar"></span><h2></h2><p></p><span class="btn primary">준비 완료</span></div></div>
+<div id="cutin" class="cutin hidden" aria-live="polite"></div>
 <div id="modal" class="overlay hidden"><div class="alert"><h3></h3><p></p><div class="alert-btns"></div></div></div>
 <div id="rules" class="overlay hidden"><div class="sheet">
   <div class="sheet-head"><h3>게임 방법</h3><button class="btn ghost" data-close-rules>닫기</button></div>
@@ -302,6 +310,11 @@ const TEMPLATE = /* html */ `
     </ul>
   </div>
 </div></div>
+<div id="codexSheet" class="overlay hidden"><div class="sheet codex-sheet">
+  <div class="sheet-head"><h3>구슬 도감</h3><button class="btn ghost" data-close-codex>닫기</button></div>
+  <div class="sheet-body"><div class="codex-grid">${CODEX_CARDS()}</div></div>
+</div></div>
+<div id="orbInfo" class="orb-info hidden" role="tooltip"></div>
 <div id="lobby" class="overlay hidden"><div class="sheet lobby">
   <div class="sheet-head"><h3>온라인 대전</h3><button class="btn ghost" data-lobby-close>닫기</button></div>
   <div class="sheet-body">
@@ -346,6 +359,11 @@ export function createUI(root, ctl) {
     hudMode: $('#hudMode'),
     sideL: $('#sideL'),
     turnPanel: $('#turnPanel'),
+    hudClock: $('#hudClock'),
+    turnClock: $('#turnClock'),
+    cutin: $('#cutin'),
+    codexSheet: $('#codexSheet'),
+    orbInfo: $('#orbInfo'),
     plates: [$('#plate0'), $('#plate1')],
     turnWho: $('#turnWho'),
     ap: $('#ap'),
@@ -867,7 +885,7 @@ export function createUI(root, ctl) {
             ? items
                 .map(
                   ({ c, playable, sel }) => `
-          <button class="card ${sel ? 'selected' : ''}" style="${orbStyle(c.type)}" data-card="${c.uid}" ${playable ? 'draggable="true"' : 'disabled'}>
+          <button class="card ${sel ? 'selected' : ''} ${playable ? '' : 'locked'}" style="${orbStyle(c.type)}" data-card="${c.uid}" data-type="${c.type}" ${playable ? 'draggable="true"' : 'aria-disabled="true"'}>
             <span class="face"><span class="card-art">${CARD_ICON[c.type]}</span>
             <span class="cname">${CARD_DEFS[c.type].name}</span></span>
             <span class="pop"><b>${CARD_DEFS[c.type].name}</b>${CARD_DEFS[c.type].desc}</span>
@@ -1045,7 +1063,7 @@ export function createUI(root, ctl) {
       const slot = s.wheel[i];
       const to = receiverOf(s, i);
       rows.push(
-        `<li class="to-p${to}"><b>${fireDelay(i)}</b><span>${slot ? CARD_DEFS[slot.card.type].name : '<i>빈 칸</i>'}</span><em class="p${to}">${playerName(to)}</em></li>`,
+        `<li class="to-p${to} ${slot ? 'has-orb' : ''}" ${slot ? `data-orb="${slot.card.type}"` : ''}><b>${fireDelay(i)}</b><span>${slot ? CARD_DEFS[slot.card.type].name : '<i>빈 칸</i>'}</span><em class="p${to}">${playerName(to)}</em></li>`,
       );
     }
     el.oppWheel.innerHTML = rows.join('');
@@ -1148,6 +1166,9 @@ export function createUI(root, ctl) {
   function playFxEvents(evs, vw, s, markSpun) {
     let spun = false;
     for (const ev of evs) {
+      // 상대(로컬 대전은 누구든)가 구슬 능력을 쓰면 큰 컷인으로 보여 준다
+      const big = ['scan', 'card', 'swap'].includes(ev.type) && ev.card && (s.mode === 'hotseat' || ev.player !== vw);
+      if (big) cutin(ev);
       if (ev.type === 'execute') sfx(ev.hit ? 'hit' : 'miss');
       else if (ev.type === 'load') sfx(ev.replaced ? 'replace' : 'place');
       else if (EVENT_SFX[ev.type]) sfx(EVENT_SFX[ev.type]);
@@ -1171,7 +1192,7 @@ export function createUI(root, ctl) {
           if (ev.card === 'compare') linkFx(ev.params.a, ev.params.b, `link p${ev.player}`);
           const name = CARD_DEFS[ev.card].name;
           if (vw === ev.player) toast(`${name} - ${infoText(ev.card, ev.result)}`, 'good');
-          else toast(`${playerName(ev.player)} - ${name}`);
+          else if (!big) toast(`${playerName(ev.player)} - ${name}`);
           break;
         }
         case 'execute':
@@ -1207,7 +1228,7 @@ export function createUI(root, ctl) {
           break;
         case 'swap':
           linkFx(ev.a, ev.b, `link p${ev.player}`);
-          if (vw !== ev.player) toast(`${playerName(ev.player)} - ${ev.remote ? '원격 ' : ''}치환 ${ev.a}, ${ev.b}`, 'warn');
+          if (vw !== ev.player && !big) toast(`${playerName(ev.player)} - ${ev.remote ? '원격 ' : ''}치환 ${ev.a}, ${ev.b}`, 'warn');
           break;
         case 'draw':
           if (vw !== ev.player) toast(`${playerName(ev.player)} - 구슬 뽑기`);
@@ -1219,7 +1240,7 @@ export function createUI(root, ctl) {
           toast(`배치 완료 - ${playerName(ev.player)}(블루) 선공`, 'good');
           break;
         case 'card':
-          cardFx(s, ev, vw);
+          if (!big) cardFx(s, ev, vw);
           break;
       }
     }
@@ -1284,6 +1305,7 @@ export function createUI(root, ctl) {
   const meOf = (s) => (s.mode === 'ai' ? 0 : s.mode === 'online' ? ctl.me() : null);
 
   function modal(title, body, buttons) {
+    el.modal.querySelector('.alert').classList.remove('coin-toss', 'landed');
     el.modal.querySelector('h3').textContent = title;
     el.modal.querySelector('p').innerHTML = body;
     const btns = el.modal.querySelector('.alert-btns');
@@ -1403,6 +1425,11 @@ export function createUI(root, ctl) {
   /** 원판 칸 클릭: 장착 칸 선택 */
   function slotClick(slot) {
     const s = S_();
+    // 고르는 중이 아니면 칸의 구슬 설명을 보여 준다
+    if (!ui.pending && s.wheel[slot] && !(slot === 0 && s.armed && canInteract())) {
+      const sk = el.dock.querySelectorAll('.socket')[slot];
+      return showOrbInfo(s.wheel[slot].card.type, sk, sk.title);
+    }
     if (!canInteract()) return;
     if (ui.pending && canDropOn(s, slot)) return loadInto(slot);
     if (slot === 0 && s.armed && s.phase === 'play') startUse(); // 12시 칸 클릭 = 능력 사용
@@ -1592,7 +1619,7 @@ export function createUI(root, ctl) {
   };
   el.tray.addEventListener('dragstart', (e) => {
     const t = e.target.closest('[data-card]');
-    if (!t || !canInteract()) return e.preventDefault();
+    if (!t || !canInteract() || t.classList.contains('locked')) return e.preventDefault();
     ui.drag = t.dataset.card;
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', t.dataset.card);
@@ -1707,8 +1734,14 @@ export function createUI(root, ctl) {
       return homeView(t.dataset.nav);
     }
     if (t.hasAttribute('data-open-rules')) return el.rules.classList.remove('hidden');
+    if (t.hasAttribute('data-open-codex')) return el.codexSheet.classList.remove('hidden');
+    if (t.hasAttribute('data-close-codex')) return el.codexSheet.classList.add('hidden');
     if (t.hasAttribute('data-close-rules')) return el.rules.classList.add('hidden');
-    if (t.dataset.card) return selectCard(t.dataset.card);
+    if (t.dataset.card) {
+      showOrbInfo(t.dataset.type, t);
+      if (t.classList.contains('locked')) return;
+      return selectCard(t.dataset.card);
+    }
     if (t.dataset.armed) return startUse();
     if (t.dataset.slot !== undefined) return slotClick(Number(t.dataset.slot));
     if (t.dataset.order !== undefined) return ctl.act({ type: 'order', first: Number(t.dataset.order) });
@@ -1769,6 +1802,50 @@ export function createUI(root, ctl) {
         return ctl.toMenu();
     }
   });
+  el.codexSheet.addEventListener('click', (e) => {
+    if (e.target === el.codexSheet) el.codexSheet.classList.add('hidden');
+  });
+
+  // -- 구슬 설명 말풍선: 보유 구슬 / 원판 칸 / 도착 순서 목록의 구슬을 누르면 --
+  let infoTimer = 0;
+  function showOrbInfo(type, anchor, extra = '') {
+    const def = CARD_DEFS[type];
+    if (!def || !anchor) return;
+    const kind = INFO_TYPES.has(type) ? '정보 구슬' : '전술 구슬';
+    el.orbInfo.style.cssText = orbStyle(type);
+    el.orbInfo.innerHTML = `<div class="oi-head"><span class="oi-orb">${CARD_ICON[type]}</span><div><b>${def.name}</b><small>${kind}</small></div></div>
+      <p>${def.desc}</p>${extra ? `<em>${extra}</em>` : ''}`;
+    el.orbInfo.classList.remove('hidden');
+    // 누른 곳 옆에 띄우되 화면 밖으로 나가지 않게
+    const r = anchor.getBoundingClientRect();
+    const w = el.orbInfo.offsetWidth;
+    const h = el.orbInfo.offsetHeight;
+    let x = r.left + r.width / 2 - w / 2;
+    let y = r.top - h - 10;
+    if (y < 8) y = r.bottom + 10;
+    x = Math.max(8, Math.min(innerWidth - w - 8, x));
+    y = Math.max(8, Math.min(innerHeight - h - 8, y));
+    el.orbInfo.style.left = `${x}px`;
+    el.orbInfo.style.top = `${y}px`;
+    clearTimeout(infoTimer);
+    infoTimer = setTimeout(hideOrbInfo, 6000);
+  }
+  function hideOrbInfo() {
+    clearTimeout(infoTimer);
+    el.orbInfo.classList.add('hidden');
+  }
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (!e.target.closest('#orbInfo, [data-card], .socket, [data-orb]')) hideOrbInfo();
+    },
+    true,
+  );
+  el.oppWheel.addEventListener('click', (e) => {
+    const li = e.target.closest('[data-orb]');
+    if (li) showOrbInfo(li.dataset.orb, li);
+  });
+
   el.rules.addEventListener('click', (e) => {
     if (e.target === el.rules) el.rules.classList.add('hidden');
   });
@@ -1778,6 +1855,8 @@ export function createUI(root, ctl) {
       el.modal.classList.add('hidden');
       if (coinPending) coinPending();
       el.rules.classList.add('hidden');
+      el.codexSheet.classList.add('hidden');
+      hideOrbInfo();
       ui.memoMode = false;
       return cancelSelection();
     }
@@ -1815,11 +1894,24 @@ export function createUI(root, ctl) {
               ? '당신이 블루(선공)입니다.'
               : '상대가 블루(선공)입니다. 당신은 레드입니다.'
             : '';
+      // 동전이 공중에서 여러 번 돌다가 블루가 된 플레이어 면으로 떨어진다. 결과와 버튼은 착지 뒤에 보인다.
       modal(
         '동전 던지기',
-        `${playerName(s.blue)}가 <b>블루(선공)</b>, ${playerName(1 - s.blue)}가 <b>레드</b>가 되었습니다. ${you}<br>레드가 공용 원판에 누가 먼저 구슬을 놓을지 정합니다.`,
+        `<span class="coin-stage"><span class="coin-shadow"></span><span class="coin land-${s.blue}">
+           <span class="coin-face f0"><em>P1</em></span><span class="coin-face f1"><em>P2</em></span>
+         </span></span>
+         <span class="coin-result">${playerName(s.blue)}가 <b>블루(선공)</b>, ${playerName(1 - s.blue)}가 <b>레드</b>가 되었습니다. ${you}<br>레드가 공용 원판에 누가 먼저 구슬을 놓을지 정합니다.</span>`,
         [{ label: '확인', cls: 'primary', onClick: resolve }],
       );
+      const box = el.modal.querySelector('.alert');
+      box.classList.add('coin-toss');
+      box.classList.remove('landed');
+      sfx('whoosh');
+      setTimeout(() => {
+        if (coinPending !== resolve) return;
+        box.classList.add('landed');
+        sfx('coin');
+      }, 2100);
     });
   }
   function yourTurn() {
@@ -1878,6 +1970,88 @@ export function createUI(root, ctl) {
     if (e.key === 'Enter' && e.target.id === 'lobbyInput') lobbyJoin(el.lobby.querySelector('[data-lobby-join]'));
   });
 
+  // -- 턴 제한 시간 표시 ------------------------
+  let clockDeadline = 0;
+  let lastTick = -1;
+  function setClock(deadline) {
+    clockDeadline = deadline || 0;
+    lastTick = -1;
+    updateClock();
+  }
+  function updateClock() {
+    const s = S_();
+    const on = !!clockDeadline && !!s && s.phase === 'play';
+    el.hudClock.classList.toggle('hidden', !on);
+    el.turnClock.classList.toggle('hidden', !on);
+    if (!on) return;
+    const total = CONFIG.TURN_SECONDS * 1000;
+    const leftMs = Math.max(0, clockDeadline - Date.now());
+    const sec = Math.ceil(leftMs / 1000);
+    const frac = Math.min(1, leftMs / total);
+    const cls = sec <= 5 ? 'crit' : sec <= 10 ? 'low' : '';
+    for (const node of [el.hudClock, el.turnClock]) {
+      node.className = `${node === el.hudClock ? 'hud-clock' : 'turn-clock'} p${s.current} ${cls}`;
+      node.querySelector('b').textContent = sec;
+      node.style.setProperty('--left', frac.toFixed(4));
+    }
+    // 마지막 5초는 째깍 소리 (내 차례이거나 한 화면에서 번갈아 할 때만)
+    const mine = meOf(s);
+    if (sec <= 5 && sec > 0 && sec !== lastTick && (mine === null || mine === s.current)) sfx('tick');
+    lastTick = sec;
+  }
+  setInterval(updateClock, 200);
+  function timeUp(p) {
+    const s = S_();
+    const mine = meOf(s);
+    el.modal.classList.add('hidden'); // 고르던 창(치환 등)은 닫는다
+    cancelSelection();
+    toast(mine === null || mine === p ? '시간 초과 - 턴이 자동으로 넘어갑니다' : `${playerName(p)} 시간 초과`, 'warn');
+  }
+
+  // -- 능력 발동 컷인 (상대가 구슬을 쓰면 화면 가운데에 큰 카드로) --
+  const cutinQueue = [];
+  let cutinRunning = null; // 진행 중이면 끝날 때 풀리는 Promise
+  let cutinSkip = null;
+  function cutin(ev) {
+    cutinQueue.push(ev);
+    if (!cutinRunning) cutinRunning = runCutins();
+  }
+  /** 컷인이 모두 끝날 때까지 기다린다 (AI 가 다음 행동을 너무 빨리 하지 않도록) */
+  const cutinIdle = () => cutinRunning || Promise.resolve();
+  async function runCutins() {
+    while (cutinQueue.length) {
+      const ev = cutinQueue.shift();
+      const def = CARD_DEFS[ev.card];
+      if (!def) continue;
+      const kind = INFO_TYPES.has(ev.card) ? '정보 구슬' : '전술 구슬';
+      el.cutin.className = `cutin p${ev.player}`;
+      el.cutin.innerHTML = `
+        <div class="cutin-band"></div>
+        <div class="cutin-who"><small>${playerName(ev.player)}</small><b>발동</b></div>
+        <div class="cutin-card" style="${orbStyle(ev.card)}">
+          <div class="cc-name">${def.name}</div>
+          <div class="cc-art"><span class="cc-orb">${CARD_ICON[ev.card]}</span></div>
+          <div class="cc-type">${kind}</div>
+          <div class="cc-desc">${def.desc}</div>
+        </div>
+        <div class="cutin-skip">누르면 넘어갑니다</div>`;
+      await new Promise((done) => {
+        const t = setTimeout(done, 2600);
+        cutinSkip = () => {
+          clearTimeout(t);
+          done();
+        };
+      });
+      cutinSkip = null;
+      el.cutin.classList.add('out');
+      await new Promise((r) => setTimeout(r, 260));
+    }
+    el.cutin.className = 'cutin hidden';
+    el.cutin.innerHTML = '';
+    cutinRunning = null;
+  }
+  el.cutin.addEventListener('click', () => cutinSkip && cutinSkip());
+
   // -- 공개 API -------------------------------
   function reset() {
     ui = freshUI();
@@ -1888,6 +2062,9 @@ export function createUI(root, ctl) {
     el.fxSvg.innerHTML = '';
     el.log.innerHTML = '';
     el.dock.innerHTML = '';
+    cutinQueue.length = 0;
+    if (cutinSkip) cutinSkip();
+    setClock(0);
     closeOverlays();
   }
   function closeOverlays() {
@@ -1915,6 +2092,9 @@ export function createUI(root, ctl) {
     closeOverlays,
     coinToss,
     yourTurn,
+    setClock,
+    timeUp,
+    cutinIdle,
     openLobby,
     lobbyStatus,
   };

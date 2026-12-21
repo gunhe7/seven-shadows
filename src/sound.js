@@ -136,6 +136,7 @@ const SFX = {
     tone(c, { freq: 784, dur: 0.16, type: 'triangle', vol: 0.18, at: 0.09 });
   },
   error: (c) => tone(c, { freq: 160, dur: 0.18, type: 'square', vol: 0.08 }),
+  tick: (c) => tone(c, { freq: 1300, dur: 0.04, type: 'square', vol: 0.06 }),
   win: (c) => [523, 659, 784, 1047].forEach((f, i) => tone(c, { freq: f, dur: 0.3, type: 'triangle', vol: 0.25, at: i * 0.12 })),
   lose: (c) => [440, 370, 311, 247].forEach((f, i) => tone(c, { freq: f, dur: 0.35, type: 'triangle', vol: 0.22, at: i * 0.15 })),
 };

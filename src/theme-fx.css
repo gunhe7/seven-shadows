@@ -1,0 +1,202 @@
+/* =====================================================================
+   턴 제한 시간 / 능력 발동 컷인 / 동전 던지기 연출
+   ===================================================================== */
+
+/* -- 턴 시계: HUD 아래 막대 + 행동 패널 머리의 원형 시계 -- */
+.hud-clock { display: flex; align-items: center; gap: 10px; width: min(100%, 420px); }
+.hud-clock .hc-bar { position: relative; flex: 1; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.08); box-shadow: inset 0 0 0 1px rgba(217, 178, 106, 0.35); overflow: hidden; }
+.hud-clock .hc-bar i {
+  position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--left, 1) * 100%);
+  background: linear-gradient(90deg, var(--pc-deep), var(--pc)); box-shadow: 0 0 8px var(--pc);
+  transition: width 0.2s linear;
+}
+.hud-clock b { min-width: 30px; font-family: 'Cinzel', serif; font-weight: 800; font-size: 18px; color: #f3dfb2; text-shadow: 0 2px 0 #000; text-align: right; }
+.hud-clock.low .hc-bar i { background: linear-gradient(90deg, #8a5a14, #f0b040); box-shadow: 0 0 8px #f0b040; }
+.hud-clock.crit .hc-bar i { background: linear-gradient(90deg, #7a0d18, #ff4a5b); box-shadow: 0 0 10px #ff4a5b; }
+.hud-clock.low b { color: #f6c560; }
+.hud-clock.crit b { color: #ff6b78; animation: clockBeat 1s ease-in-out infinite; }
+
+.turn-clock { position: relative; width: 34px; height: 34px; display: grid; place-items: center; margin-left: auto; margin-right: 10px; flex: none; }
+.turn-clock svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.turn-clock circle { fill: none; stroke-width: 3.5; }
+.turn-clock .tc-bg { stroke: rgba(255, 255, 255, 0.1); fill: rgba(8, 6, 14, 0.8); }
+.turn-clock .tc-fg {
+  stroke: var(--pc); stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: calc((1 - var(--left, 1)) * 100);
+  filter: drop-shadow(0 0 3px var(--pc)); transition: stroke-dashoffset 0.2s linear;
+}
+.turn-clock b { position: relative; font-family: 'Cinzel', serif; font-weight: 800; font-size: 13px; color: #f3dfb2; }
+.turn-clock.low .tc-fg { stroke: #f0b040; filter: drop-shadow(0 0 3px #f0b040); }
+.turn-clock.crit .tc-fg { stroke: #ff4a5b; filter: drop-shadow(0 0 4px #ff4a5b); }
+.turn-clock.crit { animation: clockBeat 1s ease-in-out infinite; }
+.turn-clock.crit b { color: #ff8a94; }
+@keyframes clockBeat { 0%, 100% { transform: scale(1); } 15% { transform: scale(1.18); } }
+.panel-head .turn-clock + .ap { margin-left: 0; }
+@media (max-width: 760px) {
+  .hud-clock { display: none !important; }
+}
+
+/* -- 능력 발동 컷인: 화면을 가로지르는 띠 + 가운데 큰 카드 -- */
+.cutin {
+  position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; cursor: pointer;
+  background: radial-gradient(70% 60% at 50% 50%, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.7));
+  animation: cutinFade 0.25s ease-out;
+}
+.cutin.out { animation: cutinOut 0.26s ease-in forwards; }
+@keyframes cutinFade { from { opacity: 0; } }
+@keyframes cutinOut { to { opacity: 0; transform: scale(1.04); } }
+.cutin-band {
+  position: absolute; left: 0; right: 0; top: 50%; height: 190px; transform: translateY(-50%);
+  background:
+    linear-gradient(90deg, transparent, color-mix(in srgb, var(--pc) 55%, transparent) 20%, color-mix(in srgb, var(--pc) 55%, transparent) 80%, transparent),
+    repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.05) 0 2px, transparent 2px 18px);
+  border-top: 2px solid; border-bottom: 2px solid;
+  border-image: linear-gradient(90deg, transparent, #f2d48e 25%, #f2d48e 75%, transparent) 1;
+  animation: bandIn 0.35s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+@keyframes bandIn { from { transform: translateY(-50%) scaleY(0); } }
+.cutin-who {
+  position: absolute; left: 50%; top: 50%; transform: translate(calc(-100% - 190px), -50%);
+  display: flex; flex-direction: column; align-items: flex-end; text-align: right;
+  animation: whoIn 0.45s cubic-bezier(0.2, 0.9, 0.3, 1) 0.1s backwards;
+}
+.cutin-who small { font-family: 'Cinzel', var(--serif); font-weight: 800; font-size: 26px; color: #fff; text-shadow: 0 2px 0 #000, 0 0 14px var(--pc); }
+.cutin-who b {
+  font-family: var(--serif); font-weight: 800; font-size: 64px; line-height: 1;
+  background: var(--gold-text); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 3px 0 #000) drop-shadow(0 0 18px rgba(255, 200, 100, 0.6));
+}
+@keyframes whoIn { from { opacity: 0; transform: translate(calc(-100% - 260px), -50%); } }
+
+.cutin-card {
+  position: relative; z-index: 1; width: 280px; padding: 12px 14px 14px; border-radius: 8px;
+  display: flex; flex-direction: column; gap: 8px; cursor: pointer;
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, 0.12), transparent 40%),
+    linear-gradient(180deg, color-mix(in srgb, var(--tint) 45%, #2a1d0a), color-mix(in srgb, var(--tint) 20%, #0e0a06));
+  border: 2px solid #e8c477;
+  box-shadow: inset 0 0 0 4px rgba(10, 7, 3, 0.85), inset 0 0 0 5px rgba(242, 212, 142, 0.5), 0 0 0 1px #000,
+    0 0 50px color-mix(in srgb, var(--tint) 60%, transparent), 0 30px 60px rgba(0, 0, 0, 0.8);
+  animation: cardIn 0.6s cubic-bezier(0.2, 0.9, 0.25, 1.15);
+  transform-style: preserve-3d;
+}
+.cutin-card::after {
+  content: ''; position: absolute; inset: 0; border-radius: 8px; pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.45) 48%, transparent 60%);
+  background-size: 250% 100%; background-position: 120% 0; animation: cardShine 1.1s ease-out 0.55s;
+}
+@keyframes cardIn {
+  0% { opacity: 0; transform: perspective(900px) translateX(420px) rotateY(-110deg) scale(0.6); }
+  60% { opacity: 1; transform: perspective(900px) translateX(-10px) rotateY(8deg) scale(1.06); }
+  100% { transform: perspective(900px) translateX(0) rotateY(0) scale(1); }
+}
+@keyframes cardShine { from { background-position: 120% 0; } to { background-position: -40% 0; } }
+.cc-name {
+  padding: 5px 10px; border-radius: 3px; text-align: center;
+  font-family: var(--serif); font-weight: 800; font-size: 24px; color: #1c1206;
+  background: linear-gradient(180deg, #fff4d2, #e9c77f 60%, #c49a4c); box-shadow: inset 0 0 0 1px #6e4e1c;
+}
+.cc-art {
+  height: 170px; display: grid; place-items: center; border-radius: 3px;
+  background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--tint) 55%, #fff 5%), #07060c 75%);
+  box-shadow: inset 0 0 0 1px #6e4e1c, inset 0 0 30px rgba(0, 0, 0, 0.7);
+}
+.cc-orb {
+  width: 130px; height: 130px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--orb-bg); filter: drop-shadow(0 0 22px var(--tint)) drop-shadow(0 6px 0 rgba(0, 0, 0, 0.5));
+  animation: orbFloat 1.6s ease-in-out infinite;
+}
+.cc-orb .ic { display: var(--ic, none); width: 50%; height: 50%; color: #fff; }
+@keyframes orbFloat { 50% { transform: translateY(-6px) scale(1.04); } }
+.cc-type { font-family: var(--serif); font-weight: 800; font-size: 13px; color: #f2d48e; text-align: right; }
+.cc-type::before { content: '['; }
+.cc-type::after { content: ']'; }
+.cc-desc {
+  padding: 8px 10px; border-radius: 3px; min-height: 74px;
+  font-size: 13px; line-height: 1.5; color: #2a1d0a; font-weight: 700;
+  background: linear-gradient(180deg, #f6ecd4, #e4d2a8); box-shadow: inset 0 0 0 1px #6e4e1c;
+}
+.cutin-skip { position: absolute; left: 50%; bottom: 8%; transform: translateX(-50%); font-family: var(--serif); font-size: 13px; color: rgba(239, 228, 204, 0.6); }
+@media (max-width: 760px) {
+  .cutin-band { height: 150px; }
+  .cutin-who { left: 50%; top: 14%; transform: translate(-50%, 0); align-items: center; text-align: center; }
+  @keyframes whoIn { from { opacity: 0; transform: translate(-50%, -30px); } }
+  .cutin-who b { font-size: 44px; }
+  .cutin-card { width: min(270px, 78vw); }
+  .cc-art { height: 130px; }
+  .cc-orb { width: 100px; height: 100px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cutin-card, .cutin-band, .cutin-who, .cc-orb, .cutin-card::after { animation: none; }
+}
+
+/* -- 동전 던지기 -- */
+.coin-toss { text-align: center; }
+.coin-toss p { display: flex; flex-direction: column; align-items: center; }
+.coin-stage { position: relative; display: block; width: 140px; height: 190px; margin: 0 auto 8px; perspective: 700px; }
+.coin-shadow {
+  position: absolute; left: 50%; bottom: 6px; width: 90px; height: 16px; margin-left: -45px; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.75), transparent); animation: coinShadow 2.1s cubic-bezier(0.3, 0, 0.4, 1);
+}
+.coin {
+  position: absolute; left: 50%; bottom: 16px; width: 104px; height: 104px; margin-left: -52px;
+  transform-style: preserve-3d; animation: coinFlip0 2.1s cubic-bezier(0.25, 0.1, 0.3, 1) forwards;
+}
+.coin.land-1 { animation-name: coinFlip1; }
+@keyframes coinFlip0 {
+  0% { transform: translateY(0) rotateX(0deg); }
+  45% { transform: translateY(-80px) rotateX(1080deg); }
+  80% { transform: translateY(0) rotateX(1700deg); }
+  88% { transform: translateY(-10px) rotateX(1780deg); }
+  100% { transform: translateY(0) rotateX(1800deg); }
+}
+@keyframes coinFlip1 {
+  0% { transform: translateY(0) rotateX(0deg); }
+  45% { transform: translateY(-80px) rotateX(1080deg); }
+  80% { transform: translateY(0) rotateX(1880deg); }
+  88% { transform: translateY(-10px) rotateX(1960deg); }
+  100% { transform: translateY(0) rotateX(1980deg); }
+}
+@keyframes coinShadow { 45% { transform: scale(0.45); opacity: 0.4; } }
+.coin-face {
+  position: absolute; inset: 0; border-radius: 50%; display: grid; place-items: center; backface-visibility: hidden;
+  background:
+    radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.7), transparent 35%),
+    radial-gradient(circle closest-side, #f6d98f 0 62%, #8a6226 64% 68%, #e8c477 70% 86%, #6e4a18 88% 100%);
+  box-shadow: 0 0 0 2px #2a1d0a, 0 0 24px rgba(240, 190, 90, 0.4);
+}
+.coin-face.f1 { transform: rotateX(180deg); }
+.coin-face em {
+  font-style: normal; font-family: 'Cinzel', serif; font-weight: 800; font-size: 34px; color: #4a3010;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+.coin-result, .coin-toss .alert-btns { opacity: 0; transform: translateY(8px); transition: opacity 0.35s, transform 0.35s; pointer-events: none; }
+.coin-toss.landed .coin-result, .coin-toss.landed .alert-btns { opacity: 1; transform: none; pointer-events: auto; }
+.coin-toss.landed .coin-face { box-shadow: 0 0 0 2px #2a1d0a, 0 0 0 5px #5c97ff, 0 0 34px #5c97ff; }
+.coin-toss.landed .coin-face em { color: #10285e; }
+.swap-colors .coin-toss.landed .coin-face { box-shadow: 0 0 0 2px #2a1d0a, 0 0 0 5px #5c97ff, 0 0 34px #5c97ff; }
+
+/* -- 구슬 설명 말풍선 -- */
+.card.locked .face { filter: grayscale(0.6) brightness(0.65); }
+.card.locked { cursor: help; }
+.tray .card .pop, .card .pop { display: none !important; }
+.wheel .socket.loaded, .arrivals li.has-orb, #oppWheel li.has-orb { cursor: help; }
+#oppWheel li.has-orb:hover { background: rgba(242, 212, 142, 0.08); }
+.orb-info {
+  position: fixed; z-index: 80; width: 260px; padding: 10px 12px 12px; border-radius: 6px; pointer-events: auto;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tint, #888) 22%, #17110a), #0c0906);
+  border: 1px solid #c9a35c; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.8), 0 0 24px color-mix(in srgb, var(--tint, #888) 45%, transparent), 0 14px 30px rgba(0, 0, 0, 0.7);
+  animation: oiIn 0.18s ease-out;
+}
+@keyframes oiIn { from { opacity: 0; transform: translateY(6px) scale(0.96); } }
+.orb-info .oi-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.orb-info .oi-orb { width: 40px; height: 40px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--orb-bg); filter: drop-shadow(0 0 8px var(--tint)); }
+.orb-info .oi-orb .ic { display: var(--ic, none); width: 50%; height: 50%; color: #fff; }
+.orb-info b { display: block; font-family: var(--serif); font-weight: 800; font-size: 17px; color: #f3dfb2; }
+.orb-info small { font-size: 11px; color: #c9a35c; }
+.orb-info p { margin: 0; font-size: 13px; line-height: 1.5; color: #efe4cc; }
+.orb-info em { display: block; margin-top: 6px; font-style: normal; font-size: 12px; color: #9fb6ff; }
+
+/* -- 게임 안 구슬 도감 창 -- */
+.codex-sheet { width: min(980px, 94vw); max-height: 88vh; display: flex; flex-direction: column; }
+.codex-sheet .sheet-body { overflow: auto; }
+.codex-sheet .codex-grid { padding: 4px; margin: 0; max-width: none; }
