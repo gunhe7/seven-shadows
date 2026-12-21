@@ -150,14 +150,16 @@ const seatKey = () => `${state.phase}|${state.current}|${state.turn}`;
 // 온라인은 방장이 두 사람의 시간을 모두 재고, 참가자는 받은 남은 시간을 표시만 한다.
 const TURN_MS = CONFIG.TURN_SECONDS * 1000;
 const clock = { key: '', deadline: 0 };
+const BANNER_MS = 1700;
 
 function startClock() {
   if (!state || state.phase !== 'play') return stopClock();
   if (state.mode === 'ai' && state.current === AI_PLAYER) return stopClock();
   clock.key = seatKey();
-  clock.deadline = Date.now() + TURN_MS;
+  const grace = net ? BANNER_MS : 0; // 온라인은 턴 표시가 나오는 동안 시간을 더 준다
+  clock.deadline = Date.now() + TURN_MS + grace;
   ui.setClock(clock.deadline);
-  if (net && net.role === 'host') net.link.send({ t: 'clock', ms: TURN_MS, key: clock.key });
+  if (net && net.role === 'host') net.link.send({ t: 'clock', ms: TURN_MS + grace, key: clock.key });
 }
 
 function stopClock() {
@@ -205,6 +207,9 @@ async function enterTurn() {
     await ui.curtain(`Player ${p + 1}의 ${title}`, '준비되면 클릭하세요', p);
     if (my !== session) return;
     view.viewer = p;
+  } else if (state.phase === 'play') {
+    await ui.turnBanner(p); // 배치가 끝나고 바로 내 턴이 될 때도 턴 표시
+    if (my !== session) return;
   }
   view.locked = false;
   ui.render();
@@ -243,7 +248,9 @@ async function runAI() {
   const my = session;
   view.locked = true;
   ui.render();
-  await delay(800);
+  await delay(500);
+  if (state.phase === 'play') await ui.turnBanner(AI_PLAYER); // 상대 턴 표시
+  if (my !== session) return;
   let guard = 0;
   while (my === session && ACTIVE.includes(state.phase) && state.current === AI_PLAYER) {
     const action = guard++ > 10 ? { type: 'end' } : decide(ai, state);
@@ -261,9 +268,16 @@ async function runAI() {
   }
   if (my !== session) return;
   if (state.phase === 'over') return finishGame();
+  // 상대 턴이 끝나면 잠깐 멈췄다가 큰 '내 턴' 표시 뒤에 조작을 넘긴다
+  if (state.phase === 'play') {
+    await delay(700);
+    if (my !== session) return;
+    await ui.turnBanner(state.current);
+    if (my !== session) return;
+  }
   view.locked = false;
   ui.render();
-  if (state.mode === 'ai' && state.current !== AI_PLAYER) ui.yourTurn();
+  if (state.phase !== 'play') ui.yourTurn();
   startClock();
 }
 
@@ -367,7 +381,7 @@ function maybeLaunchOnline() {
 /** 방장: 내 행동 / 참가자 행동 뒤 공통 처리 */
 async function afterOnlineChange(evs) {
   const my = session;
-  const wasMine = view.locked === false && state.current === 0;
+  const prevKey = clock.key;
   view = { viewer: 0, locked: !ACTIVE.includes(state.phase) || state.current !== 0 };
   ui.render();
   ui.playFx(evs);
@@ -378,7 +392,7 @@ async function afterOnlineChange(evs) {
     if (my === session) finishGame();
     return;
   }
-  if (!wasMine && !view.locked && state.phase === 'play') ui.yourTurn();
+  if (state.phase === 'play' && seatKey() !== prevKey) ui.turnBanner(state.current);
 }
 
 /** 방장: 참가자가 보낸 메시지 */
@@ -464,7 +478,9 @@ async function onGuestData(m) {
   }
   const myTurnNow = !locked && state.phase === 'play';
   const wasMyTurn = prev && prev.phase === 'play' && !wasLocked;
-  if (myTurnNow && (!wasMyTurn || m.coin)) ui.yourTurn();
+  const k = (x) => x && `${x.phase}|${x.current}|${x.turn}`;
+  if (state.phase === 'play' && (k(prev) !== k(state) || m.coin)) ui.turnBanner(state.current);
+  else if (myTurnNow && (!wasMyTurn || m.coin)) ui.yourTurn();
 }
 
 ui.showScreen('menu');

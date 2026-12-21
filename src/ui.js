@@ -289,6 +289,7 @@ const TEMPLATE = /* html */ `
 
 <div id="curtain" class="overlay curtain hidden"><div class="curtain-inner"><span class="curtain-bar"></span><h2></h2><p></p><span class="btn primary">준비 완료</span></div></div>
 <div id="cutin" class="cutin hidden" aria-live="polite"></div>
+<div id="turnBanner" class="turn-banner hidden" aria-live="polite"></div>
 <div id="modal" class="overlay hidden"><div class="alert"><h3></h3><p></p><div class="alert-btns"></div></div></div>
 <div id="rules" class="overlay hidden"><div class="sheet">
   <div class="sheet-head"><h3>게임 방법</h3><button class="btn ghost" data-close-rules>닫기</button></div>
@@ -362,6 +363,7 @@ export function createUI(root, ctl) {
     hudClock: $('#hudClock'),
     turnClock: $('#turnClock'),
     cutin: $('#cutin'),
+    turnBanner: $('#turnBanner'),
     codexSheet: $('#codexSheet'),
     orbInfo: $('#orbInfo'),
     plates: [$('#plate0'), $('#plate1')],
@@ -1914,6 +1916,25 @@ export function createUI(root, ctl) {
       }, 2100);
     });
   }
+  /** 턴 시작 표시: 화면 가운데를 가로지르는 큰 띠 (내 턴 / 상대 턴). 끝나면 풀리는 Promise */
+  let bannerTimer = 0;
+  async function turnBanner(p) {
+    await cutinIdle(); // 능력 컷인이 먼저 끝나야 한다
+    const s = S_();
+    if (!s || s.phase !== 'play') return;
+    const mine = meOf(s);
+    const me = mine === null || mine === p;
+    const [en, ko] = mine === null ? [`PLAYER ${p + 1}`, `P${p + 1}의 턴`] : me ? ['YOUR TURN', '내 턴'] : ['ENEMY TURN', '상대 턴'];
+    el.turnBanner.className = `turn-banner p${p} ${me ? 'mine' : 'enemy'}`;
+    el.turnBanner.innerHTML = `<div class="tb-band"><span class="tb-flash"></span>
+        <div class="tb-text"><small>TURN ${s.turn}</small><b>${en}</b><em>${ko}</em></div></div>`;
+    sfx(me ? 'turn' : 'whoosh');
+    clearTimeout(bannerTimer);
+    await new Promise((r) => (bannerTimer = setTimeout(r, 1500)));
+    el.turnBanner.classList.add('out');
+    await new Promise((r) => setTimeout(r, 280));
+    el.turnBanner.className = 'turn-banner hidden';
+  }
   function yourTurn() {
     const s = S_();
     if (s.phase === 'placement') toast('구슬을 장착할 차례입니다');
@@ -2095,6 +2116,7 @@ export function createUI(root, ctl) {
     setClock,
     timeUp,
     cutinIdle,
+    turnBanner,
     openLobby,
     lobbyStatus,
   };
