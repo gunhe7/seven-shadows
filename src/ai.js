@@ -6,7 +6,7 @@
 import { CONFIG, AI_TUNING as T } from './config.js';
 import { getUnit, aliveUnits, isAdjacent, isFree, neighbors, inLine, manhattan, hexDist, trackedBy, N, isReal, LINE_AXES, lineIndices } from './state.js';
 import { executeOptions, canLoad, canDraw, receiverOf, legalMoves, canPutType } from './rules.js';
-import { INFO_TYPES, infoResult, scanCount, shuffle, shockTargets, swapPartners, canPlaceBarrier } from './cards.js';
+import { INFO_TYPES, infoResult, scanCount, shuffle, shockTargets, swapPartners, canPlaceBarrier, barrierSeconds } from './cards.js';
 
 const END = Object.freeze({ type: 'end' });
 const key = (r, c) => `${r},${c}`;
@@ -334,12 +334,20 @@ function tacticParams(ai, s, ts, ctx, type) {
       for (const r of myReals)
         for (const e of enemies.filter((x) => hexDist(x, r) <= 3)) {
           const path = bfs(s, e, new Set(neighbors(r.r, r.c).map(([a, b]) => key(a, b))));
-          if (path && path.length >= 2 && canPlaceBarrier(s, ...path[1])) return { r: path[1][0], c: path[1][1] };
+          if (path && path.length >= 2 && canPlaceBarrier(s, ...path[1])) {
+            // 둘째 칸은 길목 옆(내 본체에 가까운 쪽)으로
+            const [br, bc] = path[1];
+            const [r2, c2] = barrierSeconds(s, br, bc).sort((x, y) => hexDist({ r: x[0], c: x[1] }, r) - hexDist({ r: y[0], c: y[1] }, r))[0];
+            return { r: br, c: bc, r2, c2 };
+          }
         }
       for (let i = 0; i < 30; i++) {
         const r = Math.floor(Math.random() * N);
         const c = Math.floor(Math.random() * N);
-        if (canPlaceBarrier(s, r, c)) return { r, c };
+        if (canPlaceBarrier(s, r, c)) {
+          const [r2, c2] = barrierSeconds(s, r, c)[0];
+          return { r, c, r2, c2 };
+        }
       }
       return null;
     }

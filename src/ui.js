@@ -44,6 +44,7 @@ import {
   shockTargets,
   swapPartners,
   canPlaceBarrier,
+  barrierSeconds,
   cardPlayable,
   scanCount,
 } from './cards.js';
@@ -744,7 +745,11 @@ export function createUI(root, ctl) {
           theirs.forEach((u) => h.enemy.add(u.id));
           break;
         case 'barrier':
-          for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (canPlaceBarrier(s, r, c)) h.cells.add(key(r, c));
+          if (data.cell) {
+            // 2단계: 첫 칸(선택 표시) + 맞닿은 빈칸들
+            h.cells.add(key(...data.cell));
+            barrierSeconds(s, ...data.cell).forEach(([r, c]) => h.cells.add(key(r, c)));
+          } else for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (canPlaceBarrier(s, r, c)) h.cells.add(key(r, c));
           break;
         case 'sonar':
         case 'smoke':
@@ -1312,7 +1317,7 @@ export function createUI(root, ctl) {
     } else if (ui.tool === 'card') {
       const def = CARD_DEFS[ui.card.type];
       const d = ui.card.data;
-      const step = d.unit || d.a ? 1 : 0;
+      const step = d.unit || d.a || d.cell ? 1 : 0;
       h = `<b>${def.name}</b>${def.steps[Math.min(step, def.steps.length - 1)]}`;
       if (ui.card.type === 'scan') h += ` (${(d.ids || []).length}/${scanCount(s, s.current)})`;
       if (ui.card.type === 'lineScan')
@@ -1464,7 +1469,7 @@ export function createUI(root, ctl) {
           case 'tracker':
             return { tag: '전술', main: `${W} 상대 말 ${logUnit(d.target)}에 ${logOrb(e.card, '을/를')} 붙였습니다.`, sub: '이 말이 치환되면 진짜인지 가짜인지 표식을 붙인 사람이 알게 됩니다.' };
           case 'barrier':
-            return { tag: '전술', main: `${W} ${logCell(coordLabel(d.r, d.c))} 칸에 ${logOrb(e.card, '을/를')} 세웠습니다.`, sub: `턴 ${d.until}이 끝날 때까지 아무도 그 칸에 들어갈 수 없습니다.` };
+            return { tag: '전술', main: `${W} ${logCell(coordLabel(d.r, d.c))}${d.r2 !== undefined ? `, ${logCell(coordLabel(d.r2, d.c2))}` : ''} 칸에 ${logOrb(e.card, '을/를')} 세웠습니다.`, sub: `턴 ${d.until}이 끝날 때까지 아무도 그 칸에 들어갈 수 없습니다.` };
         }
         return null;
       case 'execute':
@@ -1889,7 +1894,19 @@ export function createUI(root, ctl) {
         if (TOUCH() && !(ui.hover && ui.hover[0] === r && ui.hover[1] === c)) return previewAt(s, r, c);
         return playSelected({ r, c });
       case 'barrier':
-        if (canPlaceBarrier(s, r, c)) playSelected({ r, c });
+        // 1) 첫 빈칸 2) 맞닿은 빈칸 (첫 칸을 다시 누르면 취소)
+        if (data.cell) {
+          const [r1, c1] = data.cell;
+          if (r1 === r && c1 === c) {
+            data.cell = null;
+            return render();
+          }
+          if (barrierSeconds(s, r1, c1).some(([a, b]) => a === r && b === c)) return playSelected({ r: r1, c: c1, r2: r, c2: c });
+        }
+        if (canPlaceBarrier(s, r, c)) {
+          data.cell = [r, c];
+          return render();
+        }
         return;
       case 'swap':
         if (!own) return;

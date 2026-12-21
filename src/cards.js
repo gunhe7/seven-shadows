@@ -15,6 +15,7 @@ import {
   inBounds,
   aliveUnits,
   isAdjacent,
+  neighbors,
   hexDist,
   isSmoked,
   opponent,
@@ -90,8 +91,8 @@ export const CARD_DEFS = Object.freeze({
   },
   barrier: {
     name: '장애물 설치',
-    desc: '빈칸 하나에 장애물을 세웁니다(3라운드 유지). 이동과 충격파를 막습니다.',
-    steps: ['장애물을 세울 빈칸 선택'],
+    desc: '맞닿은 빈칸 2개에 장애물을 세웁니다(3라운드 유지). 이동과 충격파를 막습니다.',
+    steps: ['장애물을 세울 첫 번째 빈칸 선택', '맞닿은 두 번째 빈칸 선택'],
   },
 });
 
@@ -164,7 +165,9 @@ export function swapPartners(s, unitId) {
     .map((o) => o.id);
 }
 
-export const canPlaceBarrier = (s, r, c) => isFree(s, r, c);
+/** 장애물 첫 칸: 빈칸이고, 맞닿은 빈칸이 하나라도 있어야 한다 */
+export const barrierSeconds = (s, r, c) => neighbors(r, c).filter(([a, b]) => isFree(s, a, b));
+export const canPlaceBarrier = (s, r, c) => isFree(s, r, c) && barrierSeconds(s, r, c).length > 0;
 
 /** 연쇄 탐지: 기준 유닛과 맞닿은 같은 편 유닛들 */
 export const chainMembers = (s, target) =>
@@ -334,11 +337,12 @@ function resolveTactic(s, p, type, params, api) {
       return OK;
     }
     case 'barrier': {
-      const { r, c } = params;
-      if (!canPlaceBarrier(s, r, c)) return fail('빈칸에만 세울 수 있습니다.');
+      const { r, c, r2, c2 } = params;
+      if (!canPlaceBarrier(s, r, c)) return fail('맞닿은 빈칸이 있는 빈칸을 고르세요.');
+      if (!barrierSeconds(s, r, c).some(([a, b]) => a === r2 && b === c2)) return fail('첫 칸과 맞닿은 빈칸을 고르세요.');
       const until = s.turn + CONFIG.BARRIER_TURNS;
-      s.barriers.push({ r, c, by: p, until });
-      api.emit({ type: 'card', card: type, player: p, r, c, until }, `${name} 장애물 설치 [${coordLabel(r, c)}]`);
+      s.barriers.push({ r, c, by: p, until }, { r: r2, c: c2, by: p, until });
+      api.emit({ type: 'card', card: type, player: p, r, c, r2, c2, until }, `${name} 장애물 설치 [${coordLabel(r, c)}, ${coordLabel(r2, c2)}]`);
       return OK;
     }
     default:
