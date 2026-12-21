@@ -8,6 +8,7 @@ import '@fontsource/nanum-myeongjo/800.css';
 import './style.css';
 import './theme-dark.css';
 import './theme-fx.css';
+import './theme-violet.css';
 import { AI_TUNING, CONFIG } from './config.js';
 import { createGame, randomStartUnits } from './state.js';
 import * as R from './rules.js';

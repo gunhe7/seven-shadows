@@ -6,7 +6,7 @@
 import { CONFIG, AI_TUNING as T } from './config.js';
 import { getUnit, aliveUnits, isAdjacent, isFree, neighbors, inLine, manhattan, hexDist, trackedBy, N, isReal, LINE_AXES, lineIndices } from './state.js';
 import { executeOptions, canLoad, canDraw, receiverOf, legalMoves, canPutType } from './rules.js';
-import { INFO_TYPES, infoResult, scanCount, shuffle, shockwavePushes, swapPartners, canPlaceBarrier } from './cards.js';
+import { INFO_TYPES, infoResult, scanCount, shuffle, shockTargets, swapPartners, canPlaceBarrier } from './cards.js';
 
 const END = Object.freeze({ type: 'end' });
 const key = (r, c) => `${r},${c}`;
@@ -310,8 +310,23 @@ function tacticParams(ai, s, ts, ctx, type) {
     case 'smoke':
       return mine.length ? { unit: (exposed || pick(myReals.length ? myReals : mine)).id } : null;
     case 'shockwave': {
-      const u = myReals.find((x) => shockwavePushes(s, x.id).some((p) => p.to)) || mine.find((x) => shockwavePushes(s, x.id).length);
-      return u ? { unit: u.id } : null;
+      // 옮길 수 있는 유닛 중: 내 본체에 가장 가까운 상대 유닛을 내 본체에서 가장 먼 빈칸으로,
+      // 상대가 없으면 노출된 내 본체를 상대에게서 가장 먼 빈칸으로 보낸다.
+      const ids = new Set(shockTargets(s, me));
+      const free = [];
+      for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (isFree(s, r, c)) free.push({ r, c });
+      if (!ids.size || !free.length) return null;
+      const guard = myReals.length ? myReals : mine;
+      const nearMine = (u) => Math.min(...guard.map((g) => hexDist(u, g)));
+      const threats = enemies.filter((e) => ids.has(e.id)).sort((a, b) => nearMine(a) - nearMine(b));
+      if (threats.length) {
+        const to = free.reduce((a, b) => (nearMine(b) > nearMine(a) ? b : a));
+        return { unit: threats[0].id, r: to.r, c: to.c };
+      }
+      const own = (exposed && ids.has(exposed.id) ? exposed : null) || myReals.find((u) => ids.has(u.id)) || mine.find((u) => ids.has(u.id));
+      if (!own) return null;
+      const to = free.reduce((a, b) => (minD(b) > minD(a) ? b : a));
+      return { unit: own.id, r: to.r, c: to.c };
     }
     case 'tracker': {
       const unsure = ranked.filter((u) => prob.get(u.id) < 0.99 && trackedBy(s, u) !== me);

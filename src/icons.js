@@ -4,6 +4,11 @@ const icon = (body, cls = '') =>
   `<svg class="ic ${cls}" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${body}</svg>`;
 
 export const ICONS = {
+  ring: () => icon(`<circle cx="12" cy="12" r="7.5" ${L}/>`),
+  openBook: () =>
+    icon(`<path d="M3 6.5c3-1.3 6-1.3 9 .7 3-2 6-2 9-.7v12c-3-1.3-6-1.3-9 .7-3-2-6-2-9-.7z" ${L}/><path d="M12 7.2v12.2M5.5 9.5c1.5-.4 3-.3 4.5.4M5.5 12.5c1.5-.4 3-.3 4.5.4M14 9.9c1.5-.7 3-.8 4.5-.4M14 12.9c1.5-.7 3-.8 4.5-.4" ${L}/>`),
+  gear: () =>
+    icon(`<path d="M12 2.8l1.6 2.3 2.7-.7.6 2.7 2.6 1-1 2.6 1.8 2.1-2.3 1.6.2 2.8-2.8.2-1.1 2.6-2.5-1.3-2.5 1.3-1.1-2.6-2.8-.2.2-2.8L4 13.8l1.8-2.1-1-2.6 2.6-1 .6-2.7 2.7.7z" fill="currentColor"/><circle cx="12" cy="12" r="3.2" fill="#0d0a18"/>`),
   move: () => icon(`<path d="M12 3v18M3 12h18" ${L}/><path d="M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" ${L}/>`),
   draw: () => icon(`<rect x="4" y="3.5" width="11" height="15" rx="2" ${L}/><path d="M19 13v7M15.5 16.5h7" ${L}/>`),
   execute: () => icon(`<path d="M14.5 4.5l5 0 0 5-8.5 8.5-5-5z" ${L}/><path d="M5 14l5 5M4 20l3-3" ${L}/>`),
@@ -75,6 +80,8 @@ export const CARD_TINT = {
 // 시트에 없는 정보 구슬(구역 탐지, 음파 탐지, 대조, 연쇄 탐지, 정밀 판별)은 CSS 구슬 + SVG 아이콘.
 // 절대 주소로 만든다: CSS 변수 안의 상대 주소는 그 변수를 쓰는 스타일시트(assets/) 기준으로 풀려 경로가 틀어진다.
 const ORB_URL = new URL(`${import.meta.env.BASE_URL}assets/orbs.webp`, document.baseURI).href;
+/** 홈 / 게임 배경 그림 (사용자 제공 그림에서 잘라 낸 달, 성, 두건 인물) */
+export const ART_URL = new URL(`${import.meta.env.BASE_URL}assets/home-art.webp`, document.baseURI).href;
 const ORB_SHEET = { w: 2000, h: 667, box: 292 };
 const ORB_CENTER = {
   scan: [204, 179],

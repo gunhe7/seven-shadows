@@ -20,6 +20,7 @@ import {
   realsLost,
   colorName,
   coordLabel,
+  isFree,
 } from './state.js';
 import {
   executeOptions,
@@ -38,13 +39,13 @@ import {
   INFO_TYPES,
   zoneCells,
   infoText,
-  shockwavePushes,
+  shockTargets,
   swapPartners,
   canPlaceBarrier,
   cardPlayable,
   scanCount,
 } from './cards.js';
-import { ICONS, CARD_ICON, CARD_TINT, logIcon, orbStyle } from './icons.js';
+import { ICONS, CARD_ICON, CARD_TINT, logIcon, orbStyle, ART_URL } from './icons.js';
 
 const MEMO = ['', 'X', '?', '!'];
 const MEMO_CLASS = ['', 'memo-x', 'memo-q', 'memo-e'];
@@ -173,6 +174,59 @@ const CODEX_CARDS = () =>
     )
     .join('');
 
+// -- 보랏빛 달밤 테마 (참고 그림 기반) --------------------------
+/** 8방향 별 (긴 가지 4 + 짧은 가지 4) 경로, 중심 (0,0) */
+function starPath(long, short, inner) {
+  const pts = [];
+  for (let k = 0; k < 16; k++) {
+    const a = (k * Math.PI) / 8 - Math.PI / 2;
+    const r = k % 4 === 0 ? long : k % 2 === 0 ? short : inner;
+    pts.push(`${(Math.cos(a) * r).toFixed(1)} ${(Math.sin(a) * r).toFixed(1)}`);
+  }
+  return `M${pts.join('L')}Z`;
+}
+const STAR_D = starPath(40, 15, 5);
+/** 제목 위 금빛 나침반 별 + 양쪽으로 뻗는 장식선 */
+const STAR_CREST = /* html */ `
+<svg class="v-crest" viewBox="-160 -62 320 112" aria-hidden="true">
+  <defs>
+    <linearGradient id="vcG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff1c8"/><stop offset=".5" stop-color="#e2b764"/><stop offset="1" stop-color="#8f5e22"/></linearGradient>
+    <linearGradient id="vcL" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#d9b26a" stop-opacity="0"/><stop offset="1" stop-color="#e8c47a"/></linearGradient>
+    <linearGradient id="vcL2" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#d9b26a" stop-opacity="0"/><stop offset="1" stop-color="#e8c47a"/></linearGradient><stop offset="0" stop-color="#ffd98a" stop-opacity=".55"/><stop offset="1" stop-color="#ffd98a" stop-opacity="0"/></radialGradient>
+  </defs>
+  <circle r="60" fill="url(#vcR)"/>
+  <path d="M-150 18 Q-80 18 -42 6" fill="none" stroke="url(#vcL)" stroke-width="2"/>
+  <path d="M150 18 Q80 18 42 6" fill="none" stroke="url(#vcL2)" stroke-width="2"/>
+  <path d="${starPath(58, 20, 6)}" fill="url(#vcG)" stroke="#5a3a12" stroke-width="1"/>
+  <path d="M0 -58L0 58M-58 0L58 0" stroke="#fff6dc" stroke-width=".8" opacity=".7"/>
+</svg>`;
+/** 화면 배경: 사용자 그림(달 / 성 / 두건 인물 / 마법진) + 왼쪽 기둥과 깃발 + 안개 + 불티 */
+const VIOLET_SCENE = (kind) => /* html */ `
+<div class="v-scene v-${kind}" aria-hidden="true">
+  <div class="v-sky"></div>
+  <div class="v-art" style="background-image:url('${ART_URL}')"></div>
+  <svg class="v-left" viewBox="0 0 420 940" preserveAspectRatio="xMinYMid slice">
+    <defs>
+      <linearGradient id="vStone-${kind}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0a0814"/><stop offset=".6" stop-color="#1b1630"/><stop offset="1" stop-color="#0d0b18"/></linearGradient>
+      <linearGradient id="vBan-${kind}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2a1550"/><stop offset=".5" stop-color="#4b2a86"/><stop offset="1" stop-color="#26124a"/></linearGradient>
+      <linearGradient id="vGold-${kind}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6dc9a"/><stop offset="1" stop-color="#9a6a2a"/></linearGradient>
+    </defs>
+    <path d="M0 0H150Q130 120 132 260V940H0Z" fill="url(#vStone-${kind})"/>
+    <path d="M70 280H130V940H70Z" fill="#0f0c1c"/>
+    <g stroke="#2c2546" stroke-width="2" fill="none">${Array.from({ length: 11 }, (_, i) => `<path d="M70 ${330 + i * 56}H132"/>`).join('')}</g>
+    <path d="M150 0Q132 140 136 300" stroke="#3a2f5c" stroke-width="3" fill="none"/>
+    <g transform="translate(8 0)">
+      <path d="M8 0H100V240L54 290 8 240Z" fill="url(#vBan-${kind})" stroke="url(#vGold-${kind})" stroke-width="5"/>
+      <path d="M20 0V232L54 270 88 232V0" fill="none" stroke="#d9b26a" stroke-opacity=".35" stroke-width="1.5"/>
+      <path d="${STAR_D}" transform="translate(54 120) scale(.95)" fill="url(#vGold-${kind})"/>
+    </g>
+  </svg>
+  <div class="v-fog f1"></div>
+  <div class="v-fog f2"></div>
+  <div class="v-embers">${Array.from({ length: 16 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--d:${6 + (i % 5)}s;--dl:${-(i * 0.7).toFixed(1)}s;--s:${2 + (i % 3)}px"></i>`).join('')}</div>
+  <div class="v-vignette"></div>
+</div>`;
+
 const HOME_ART = /* html */ `
 <svg class="home-art" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
   <defs>
@@ -197,19 +251,25 @@ const MODE_ART = (a, b) => /* html */ `
 </svg>`;
 
 const TEMPLATE = /* html */ `
-<section id="menu" class="screen home">
-  ${GOTHIC_BG('home-bg', 'hb')}
-  ${HOME_ART}
+<section id="menu" class="screen home v-home">
+  ${VIOLET_SCENE('home')}
+  <div class="v-topbar">
+    <button class="v-round" data-sound title="소리 켜기/끄기">${isMuted() ? ICONS.soundOff() : ICONS.soundOn()}</button>
+    <button class="v-round" data-open-settings title="설정">${ICONS.gear()}</button>
+  </div>
   <div class="home-content">
-    <div class="logo">
-      <div class="logo-mark"><i></i><i></i><i></i><i></i><i></i><i></i><i class="real"></i></div>
-      <h1><span class="logo-en">SEVEN SHADOWS</span><span class="logo-ko">일곱 개의 그림자</span></h1>
-      <p class="tagline">벌집 위의 그림자들, 그중 둘이 진짜. 먼저 모두 찾아내는 쪽이 승리한다.</p>
+    <div class="logo v-logo">
+      ${STAR_CREST}
+      <h1><span class="logo-en">SEVEN<br>SHADOWS</span></h1>
+      <div class="v-orbs" aria-hidden="true">${['#9b6bff', '#3f7dff', '#33c8e8', '#3fd07a', '#f2c740', '#f08a2c', '#ff4141'].map((c) => `<i style="--oc:${c}"></i>`).join('')}</div>
+      <div class="v-sub"><i></i><span class="logo-ko">일곱 개의 그림자</span><i></i></div>
+      <p class="tagline">벌집 위의 그림자들, 그중 둘이 진짜.<br>먼저 모두 찾아내는 쪽이 승리한다.</p>
     </div>
-    <nav class="home-nav" id="homeNav">
-      <button class="nav-btn primary" data-nav="play">${ICONS.play()}<span>플레이</span></button>
-      <button class="nav-btn" data-nav="codex">${ICONS.book()}<span>구슬 도감</span></button>
-      <button class="nav-btn" data-open-rules>${ICONS.rules()}<span>게임 방법</span></button>
+    <nav class="home-nav v-nav" id="homeNav">
+      <button class="v-play" data-nav="play"><span class="v-play-in">${ICONS.play()}<span>플레이</span></span><i class="spk l"></i><i class="spk r"></i></button>
+      <button class="v-btn" data-nav="codex">${ICONS.ring()}<span>구슬 도감</span></button>
+      <button class="v-btn" data-open-rules>${ICONS.openBook()}<span>게임 방법</span></button>
+      <button class="v-btn" data-open-settings>${ICONS.gear()}<span>설정</span></button>
     </nav>
     <div class="mode-pick hidden" id="modePick">
       <button class="back-link" data-nav="main">${ICONS.back()}<span>뒤로</span></button>
@@ -221,11 +281,11 @@ const TEMPLATE = /* html */ `
       </div>
     </div>
   </div>
-  <footer class="home-foot"><span>PROTOTYPE</span><span>${N} x ${N} &nbsp;/&nbsp; ${UNITS_PER_SIDE} UNITS &nbsp;/&nbsp; ${DECK_SIZE} ORBS</span></footer>
+
 </section>
 
 <section id="codex" class="screen codex hidden">
-  ${GOTHIC_BG('home-bg codex-bg', 'cb')}
+  ${VIOLET_SCENE('codex')}
   <header class="page-head">
     <button class="back-link" data-nav="main">${ICONS.back()}<span>홈</span></button>
     <h2 class="section-title">구슬 도감</h2>
@@ -235,7 +295,7 @@ const TEMPLATE = /* html */ `
 </section>
 
 <section id="game" class="screen game hidden">
-  ${GOTHIC_BG('game-bg', 'gg')}
+  ${VIOLET_SCENE('game')}
   <header class="hud">
     <div class="team-plate p0" id="plate0"></div>
     <div class="hud-center">
@@ -248,6 +308,7 @@ const TEMPLATE = /* html */ `
       <button class="icon-btn" data-open-codex title="구슬 도감">${ICONS.book()}</button>
       <button class="icon-btn" data-open-rules title="게임 방법">${ICONS.rules()}</button>
       <button class="icon-btn" id="soundBtn" title="소리 켜기/끄기">${isMuted() ? ICONS.soundOff() : ICONS.soundOn()}</button>
+      <button class="icon-btn" data-open-settings title="설정">${ICONS.gear()}</button>
       <button class="icon-btn" id="menuBtn" title="메뉴">${ICONS.more()}</button>
     </div>
   </header>
@@ -318,6 +379,14 @@ const TEMPLATE = /* html */ `
   <div class="sheet-body"><div class="codex-grid">${CODEX_CARDS()}</div></div>
 </div></div>
 <div id="orbInfo" class="orb-info hidden" role="tooltip"></div>
+<div id="settings" class="overlay hidden"><div class="sheet settings-sheet">
+  <div class="sheet-head"><h3>설정</h3><button class="btn ghost" data-close-settings>닫기</button></div>
+  <div class="sheet-body">
+    <label class="set-row"><span><b>효과음</b><small>구슬, 이동, 처형 등의 소리</small></span><input type="checkbox" id="setSound" /><i class="set-sw"></i></label>
+    <label class="set-row"><span><b>능력 발동 연출</b><small>상대가 구슬을 쓸 때 화면 가운데에 크게 보여 주기</small></span><input type="checkbox" id="setCutin" /><i class="set-sw"></i></label>
+    <label class="set-row"><span><b>턴 시작 표시</b><small>내 턴 / 상대 턴 큰 글씨</small></span><input type="checkbox" id="setBanner" /><i class="set-sw"></i></label>
+  </div>
+</div></div>
 <div id="lobby" class="overlay hidden"><div class="sheet lobby">
   <div class="sheet-head"><h3>온라인 대전</h3><button class="btn ghost" data-lobby-close>닫기</button></div>
   <div class="sheet-body">
@@ -368,6 +437,7 @@ export function createUI(root, ctl) {
     turnBanner: $('#turnBanner'),
     codexSheet: $('#codexSheet'),
     orbInfo: $('#orbInfo'),
+    settings: $('#settings'),
     plates: [$('#plate0'), $('#plate1')],
     turnWho: $('#turnWho'),
     ap: $('#ap'),
@@ -563,7 +633,14 @@ export function createUI(root, ctl) {
           mine.filter((u) => u.id !== data.a).forEach((u) => h.own.add(u.id));
           break;
         case 'shockwave':
-          mine.filter((u) => shockwavePushes(s, u.id).length).forEach((u) => h.own.add(u.id));
+          if (data.unit) {
+            // 2단계: 보낼 빈칸
+            for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (isFree(s, r, c)) h.cells.add(key(r, c));
+          } else {
+            const ids = new Set(shockTargets(s, me));
+            mine.filter((u) => ids.has(u.id)).forEach((u) => h.own.add(u.id));
+            theirs.filter((u) => ids.has(u.id)).forEach((u) => h.enemy.add(u.id));
+          }
           break;
         case 'tracker':
           theirs.forEach((u) => h.enemy.add(u.id));
@@ -1248,14 +1325,12 @@ export function createUI(root, ctl) {
         };
       case 'card':
         switch (e.card) {
-          case 'shockwave': {
-            const pushed = (d.pushes || []).filter((x) => x.to).map((x) => logUnit(x.id));
+          case 'shockwave':
             return {
               tag: '전술',
-              main: `${W} ${logOrb(e.card, '을/를')} 썼습니다. 말 ${logUnit(d.unit)} 주위의 상대 말을 밀어냅니다.`,
-              sub: pushed.length ? `밀려난 말: ${pushed.join(' ')}` : '밀려난 말이 없습니다.',
+              main: `${W} ${logOrb(e.card, '으로/로')} ${d.owner === e.player ? '자기' : '상대'} 말 ${logUnit(d.unit, '을/를')} 옮겼습니다.`,
+              sub: d.from ? `${logCell(d.from)}에서 ${logCell(d.dest, '으로/로')}` : '',
             };
-          }
           case 'smoke':
             return { tag: '전술', main: `${W} ${logOrb(e.card, '으로/로')} 자기 말 하나를 숨겼습니다.`, sub: `턴 ${d.until}이 끝날 때까지 그 말은 정보 구슬에 분신처럼 보입니다. 어떤 말인지는 비밀입니다.` };
           case 'tracker':
@@ -1316,7 +1391,7 @@ export function createUI(root, ctl) {
     let spun = false;
     for (const ev of evs) {
       // 상대(로컬 대전은 누구든)가 구슬 능력을 쓰면 큰 컷인으로 보여 준다
-      const big = ['scan', 'card', 'swap'].includes(ev.type) && ev.card && (s.mode === 'hotseat' || ev.player !== vw);
+      const big = prefOn('cutin') && ['scan', 'card', 'swap'].includes(ev.type) && ev.card && (s.mode === 'hotseat' || ev.player !== vw);
       if (big) cutin(ev);
       if (ev.type === 'execute') sfx(ev.hit ? 'hit' : 'miss');
       else if (ev.type === 'load') sfx(ev.replaced ? 'replace' : 'place');
@@ -1624,7 +1699,13 @@ export function createUI(root, ctl) {
           return openSwap(a, u.id, (real) => playSelected({ a, b: u.id, real }), true);
         }
       case 'shockwave':
-        if (own && shockwavePushes(s, u.id).length) playSelected({ unit: u.id });
+        // 1) 내 유닛과 맞닿은 유닛 고르기 (다시 누르면 취소, 다른 유닛을 누르면 바꾸기) 2) 보낼 빈칸 고르기
+        if (u) {
+          if (data.unit === u.id) data.unit = null;
+          else if (shockTargets(s, me).includes(u.id)) data.unit = u.id;
+          return render();
+        }
+        if (data.unit && isFree(s, r, c)) playSelected({ unit: data.unit, r, c });
         return;
       case 'smoke':
         if (own) playSelected({ unit: u.id });
@@ -1853,10 +1934,17 @@ export function createUI(root, ctl) {
   root.addEventListener('click', (e) => {
     const t = e.target.closest('button');
     if (!t) return;
+    if (t.hasAttribute('data-open-settings')) return openSettings();
+    if (t.hasAttribute('data-close-settings')) return el.settings.classList.add('hidden');
+    if (t.hasAttribute('data-sound')) {
+      setMuted(!isMuted());
+      syncSound();
+      if (!isMuted()) sfx('select');
+      return;
+    }
     if (t.id === 'soundBtn') {
       setMuted(!isMuted());
-      t.innerHTML = isMuted() ? ICONS.soundOff() : ICONS.soundOn();
-      t.classList.toggle('off', isMuted());
+      syncSound();
       if (!isMuted()) sfx('select');
       return;
     }
@@ -1955,6 +2043,39 @@ export function createUI(root, ctl) {
     if (e.target === el.codexSheet) el.codexSheet.classList.add('hidden');
   });
 
+  // -- 설정 (이 기기에 저장) ----------------------
+  const PREF = { cutin: 'fs-cutin', banner: 'fs-banner' };
+  const prefOn = (k) => localStorage.getItem(PREF[k]) !== '0';
+  const setPref = (k, on) => localStorage.setItem(PREF[k], on ? '1' : '0');
+  /** 소리 버튼 그림을 모든 곳에서 맞춘다 (홈 / 게임 / 설정 창) */
+  function syncSound() {
+    root.querySelectorAll('[data-sound], #soundBtn').forEach((b) => {
+      b.innerHTML = isMuted() ? ICONS.soundOff() : ICONS.soundOn();
+      b.classList.toggle('off', isMuted());
+    });
+    const box = el.settings.querySelector('#setSound');
+    if (box) box.checked = !isMuted();
+  }
+  function openSettings() {
+    el.settings.querySelector('#setSound').checked = !isMuted();
+    el.settings.querySelector('#setCutin').checked = prefOn('cutin');
+    el.settings.querySelector('#setBanner').checked = prefOn('banner');
+    el.settings.classList.remove('hidden');
+  }
+  el.settings.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.id === 'setSound') {
+      setMuted(!t.checked);
+      syncSound();
+      if (t.checked) sfx('select');
+    }
+    if (t.id === 'setCutin') setPref('cutin', t.checked);
+    if (t.id === 'setBanner') setPref('banner', t.checked);
+  });
+  el.settings.addEventListener('click', (e) => {
+    if (e.target === el.settings) el.settings.classList.add('hidden');
+  });
+
   // -- 구슬 설명 말풍선: 보유 구슬 / 원판 칸 / 도착 순서 목록의 구슬을 누르면 --
   let infoTimer = 0;
   function showOrbInfo(type, anchor, extra = '') {
@@ -2005,6 +2126,7 @@ export function createUI(root, ctl) {
       if (coinPending) coinPending();
       el.rules.classList.add('hidden');
       el.codexSheet.classList.add('hidden');
+      el.settings.classList.add('hidden');
       hideOrbInfo();
       ui.memoMode = false;
       return cancelSelection();
@@ -2069,6 +2191,7 @@ export function createUI(root, ctl) {
     await cutinIdle(); // 능력 컷인이 먼저 끝나야 한다
     const s = S_();
     if (!s || s.phase !== 'play') return;
+    if (!prefOn('banner')) return new Promise((r) => setTimeout(r, 450)); // 표시를 끄면 잠깐만 멈춘다
     const mine = meOf(s);
     const me = mine === null || mine === p;
     const [en, ko] = mine === null ? [`PLAYER ${p + 1}`, `P${p + 1}의 턴`] : me ? ['YOUR TURN', '내 턴'] : ['ENEMY TURN', '상대 턴'];

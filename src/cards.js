@@ -75,8 +75,8 @@ export const CARD_DEFS = Object.freeze({
   },
   shockwave: {
     name: '충격파',
-    desc: '내 유닛과 맞닿은 상대 유닛을 모두 1칸 밀어냅니다. 뒤가 막혀 있으면 버팁니다.',
-    steps: ['상대와 맞닿은 내 유닛 선택'],
+    desc: '내 유닛과 맞닿은 유닛(내 유닛 또는 상대 유닛) 하나를 골라, 원하는 빈칸 아무 곳으로 옮깁니다.',
+    steps: ['옮길 유닛 선택 (내 유닛과 맞닿은 유닛)', '보낼 빈칸 선택'],
   },
   smoke: {
     name: '연막',
@@ -135,7 +135,13 @@ export function zoneCells(r, c) {
 /** 상대 본체를 추리하는 정보 구슬 (결과가 있는 구슬) */
 export const INFO_TYPES = new Set(['scan', 'lineScan', 'zoneScan', 'sonar', 'compare', 'chain', 'pinpoint']);
 
-/** 충격파: [{ id, to:[r,c] | null(막힘) }] */
+/** 충격파로 옮길 수 있는 유닛: 내 다른 유닛과 맞닿은 살아 있는 유닛 (내 유닛 / 상대 유닛 모두) */
+export function shockTargets(s, p) {
+  const mine = aliveUnits(s, p);
+  return [...aliveUnits(s, 0), ...aliveUnits(s, 1)].filter((u) => mine.some((m) => m.id !== u.id && isAdjacent(m, u))).map((u) => u.id);
+}
+
+/** (이전 충격파) 밀어내기 판정 - 지금은 쓰지 않지만 호환을 위해 남겨 둔다 */
 export function shockwavePushes(s, unitId) {
   const u = getUnit(s, unitId);
   if (!u || !u.alive) return [];
@@ -218,7 +224,7 @@ export function cardPlayable(s, p, type) {
     case 'remoteSwap':
       return mine.length >= 2;
     case 'shockwave':
-      return mine.some((u) => shockwavePushes(s, u.id).length);
+      return shockTargets(s, p).length > 0;
     case 'smoke':
     case 'barrier':
       return true;
@@ -295,17 +301,17 @@ function resolveTactic(s, p, type, params, api) {
     case 'remoteSwap':
       return api.swap(p, params.a, params.b, !!params.real, true);
     case 'shockwave': {
-      const u = ownAlive(s, p, params.unit);
-      if (!u) return fail('내 유닛을 선택하세요.');
-      const pushes = shockwavePushes(s, u.id);
-      if (!pushes.length) return fail('맞닿은 상대 유닛이 없습니다.');
-      for (const ps of pushes)
-        if (ps.to) {
-          const o = getUnit(s, ps.id);
-          [o.r, o.c] = ps.to;
-        }
-      const desc = pushes.map((ps) => `${ps.id} ${ps.to ? '밀려남' : '버팀'}`).join(', ');
-      api.emit({ type: 'card', card: type, player: p, unit: u.id, pushes }, `${u.id} 충격파 - ${desc}`);
+      const t = getUnit(s, params.unit);
+      if (!t || !t.alive || !shockTargets(s, p).includes(t.id)) return fail('내 유닛과 맞닿은 유닛을 고르세요.');
+      const { r, c } = params;
+      if (!inBounds(r, c) || !isFree(s, r, c)) return fail('비어 있는 칸으로만 옮길 수 있습니다.');
+      const from = coordLabel(t.r, t.c);
+      const dest = coordLabel(r, c);
+      [t.r, t.c] = [r, c];
+      api.emit(
+        { type: 'card', card: type, player: p, unit: t.id, owner: t.owner, from, dest, to: [r, c] },
+        `${name} 충격파 - ${t.id} [${from}]{arrow}[${dest}]`,
+      );
       return OK;
     }
     case 'smoke': {
