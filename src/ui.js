@@ -580,9 +580,9 @@ export function createUI(root, ctl) {
     const cell = Math.max(26, Math.floor(Math.min(h / (BOARD_H / 100), w / (N + 0.5))));
     el.game.style.setProperty('--cell', `${cell}px`);
     // 왼쪽 열: 보유 구슬 + 원판 패널 여백/머리말(70) + 12시 구슬 설명과 버튼(약 150) + 간격을 뺀 높이
-    // 보유 구슬 세로 줄(약 70px)이 원판 왼쪽에 붙는다
-    const sw = el.sideL.clientWidth - 70 - 70;
-    const sh = (el.sideL.clientHeight - 12 - 70 - 150 - 24) / 1.08;
+    // 원판 아래에 보유 구슬 줄(약 70px), 그 아래 발동 구슬 설명(약 110px)
+    const sw = el.sideL.clientWidth - 70;
+    const sh = (el.sideL.clientHeight - 12 - 70 - 70 - 110 - 24) / 1.08;
     const wsize = Math.max(150, Math.min(sw, sh, 330));
     el.game.style.setProperty('--wsize', `${Math.round(wsize)}px`);
   };
@@ -1097,10 +1097,6 @@ export function createUI(root, ctl) {
       info = `<div class="dock-card ${armed ? 'live' : 'done'}" style="${orbStyle(top.type)}">
           <span class="dock-art">${CARD_ICON[top.type]}</span>
           <div class="dock-text"><small>발동 - ${playerName(s.current)} 사용</small><b>${def.name}</b><p>${def.desc}</p><em>${state}</em></div>
-        </div>
-        <div class="dock-btns">
-          <button class="btn primary" data-armed="1" ${armed && myTurn ? '' : 'disabled'}>${using ? '대상 고르는 중' : '능력 사용'}</button>
-          <button class="btn ghost" data-act="skip" ${armed && myTurn ? '' : 'disabled'}>넘기기</button>
         </div>`;
     } else {
       info = `<p class="dock-note">${
@@ -1122,7 +1118,6 @@ export function createUI(root, ctl) {
     el.dock.innerHTML = `
       <div class="dock-head"><b>공용 원판</b><small></small></div>
       <div class="dock-row">
-      <div class="hand-slot"></div>
       <div class="wheel shared big">
         <div class="wheel-spin">
           <div class="wheel-frame"><div class="rivets">${rivets}</div></div>
@@ -1137,6 +1132,7 @@ export function createUI(root, ctl) {
           <path class="head" d="M64 4 L80 13 L64 22 Z" />
         </svg>
       </div>
+      <div class="hand-slot"></div>
       </div>
       <div class="dock-info"></div>`;
     ui.tokens = new Map();

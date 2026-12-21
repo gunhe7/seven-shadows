@@ -239,26 +239,26 @@
   background: radial-gradient(42% 40% at 50% 46%, rgba(170, 130, 255, 0.22), transparent 70%);
 }
 
-/* -- PC: 보유 구슬은 원판 왼쪽 세로 줄 (구슬만) -- */
+/* -- PC: 보유 구슬은 원판 아래 가로 줄 (구슬만) -- */
 @media (min-width: 761px) {
-  .dock-row { display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; }
-  .hand-slot { flex: none; width: 62px; align-self: center; display: flex; }
+  .dock-row { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; width: 100%; }
+  .hand-slot { flex: none; width: auto; display: flex; }
   .hand-slot .tray {
-    flex: 1; height: auto; min-height: calc(var(--wsize) * 0.9); padding: 10px 0; margin: 0;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    flex: 1; height: auto; min-height: 0; min-width: 190px; padding: 6px 14px; margin: 0;
+    display: flex; flex-direction: row; align-items: center; justify-content: center;
     background: radial-gradient(120% 60% at 50% 50%, rgba(60, 38, 110, 0.55), rgba(10, 7, 20, 0.85));
     border: 1px solid rgba(214, 178, 112, 0.45); border-radius: 31px;
     box-shadow: inset 0 0 0 3px rgba(6, 4, 14, 0.8), 0 0 14px rgba(90, 60, 190, 0.25);
   }
   .hand-slot .tray-label, .hand-slot .pile, .hand-slot .tray-empty, .hand-slot .cname { display: none !important; }
   .hand-slot .hand-wrap { display: block; width: 100%; }
-  .hand-slot .hand { display: flex !important; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
+  .hand-slot .hand { display: flex !important; flex-direction: row; align-items: center; justify-content: center; gap: 10px; min-height: 48px; }
   .hand-slot .card { width: 48px; height: 48px; flex: none; }
   .hand-slot .card .face { padding: 0; justify-content: center; border-radius: 50%; background: none; box-shadow: none; clip-path: none; }
   .hand-slot .card .face::after { display: none; }
   .hand-slot .card .card-art { width: 48px; height: 48px; }
-  .hand-slot .card:hover:not(:disabled) { transform: translateX(3px) scale(1.06); }
-  .hand-slot .card.selected { transform: translateX(4px) scale(1.08); }
+  .hand-slot .card:hover:not(:disabled) { transform: translateY(-3px) scale(1.06); }
+  .hand-slot .card.selected { transform: translateY(-4px) scale(1.08); }
   .hand-slot .card.selected .card-art { filter: drop-shadow(0 0 8px #ffd98a); }
 }
 
@@ -302,3 +302,6 @@
 
 .log-empty { list-style: none; padding: 28px 8px; text-align: center; color: var(--text-3); font-size: 14px; }
 .log-sheet .sheet-body { min-height: 160px; }
+
+/* 발동 구슬 칸: 설명만 (사용/넘기기는 아래 행동 패널에서) */
+.dock-btns { display: none !important; }
