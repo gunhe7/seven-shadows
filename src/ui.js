@@ -597,8 +597,10 @@ export function createUI(root, ctl) {
     // 왼쪽 열: 보유 구슬 + 원판 패널 여백/머리말(70) + 12시 구슬 설명과 버튼(약 150) + 간격을 뺀 높이
     // 원판 아래에 보유 구슬(최대 2줄, 약 150px), 그 아래 발동 구슬 설명(약 120px)
     const sw = el.sideL.clientWidth - 64;
-    const sh = (el.sideL.clientHeight - 60 - 150 - 120 - 50) / 1.08;
-    const wsize = Math.max(150, Math.min(sw, sh, 380));
+    // 실제 머리말 / 보유 구슬 줄(2줄 자리 확보) / 발동 설명 높이를 빼고 남는 만큼
+    const used = ['.dock-head', '.hand-slot', '.dock-info'].reduce((n, q) => n + ((el.dock.querySelector(q) || {}).offsetHeight || 0), 0);
+    const sh = (el.sideL.clientHeight - (used || 330) - 56) / 1.08;
+    const wsize = Math.max(120, Math.min(sw, sh, 380));
     el.game.style.setProperty('--wsize', `${Math.round(wsize)}px`);
   };
   /** 보유 구슬 자리: PC는 원판 왼쪽 세로 줄, 휴대폰은 화면 아래 줄 */
@@ -1152,6 +1154,10 @@ export function createUI(root, ctl) {
       <div class="dock-info"></div>`;
     ui.tokens = new Map();
     placeTray();
+    // 발동 설명 / 보유 구슬 칸 높이가 바뀌면 원판 크기를 다시 맞춘다
+    const ro = new ResizeObserver(() => fit());
+    ro.observe(el.dock.querySelector('.dock-info'));
+    ro.observe(el.dock.querySelector('.hand-slot'));
   }
 
   /** 가장 가까운 같은 방향 각도로 (회전이 원을 반대로 도는 일이 없도록) */
@@ -1488,7 +1494,7 @@ export function createUI(root, ctl) {
       if (big) cutin(ev);
       if (ev.type === 'execute') sfx(ev.hit ? 'hit' : 'miss');
       else if (ev.type === 'load') sfx(ev.replaced ? 'replace' : 'place');
-      else if (EVENT_SFX[ev.type]) sfx(EVENT_SFX[ev.type]);
+      else if (EVENT_SFX[ev.type] && !big) sfx(EVENT_SFX[ev.type]); // 컷인이 뜨면 컷인 소리로 대신한다
       switch (ev.type) {
         case 'scan': {
           const tmp = document.createElement('div');
@@ -2303,7 +2309,7 @@ export function createUI(root, ctl) {
     el.turnBanner.className = `turn-banner p${p} ${me ? 'mine' : 'enemy'}`;
     el.turnBanner.innerHTML = `<div class="tb-band"><span class="tb-flash"></span>
         <div class="tb-text"><small>TURN ${s.turn}</small><b>${en}</b><em>${ko}</em></div></div>`;
-    sfx(me ? 'turn' : 'whoosh');
+    sfx(me ? 'turn' : 'enemyTurn');
     clearTimeout(bannerTimer);
     await new Promise((r) => (bannerTimer = setTimeout(r, 1500)));
     el.turnBanner.classList.add('out');
@@ -2462,8 +2468,7 @@ export function createUI(root, ctl) {
         <p class="sw-note"><b>${ev.a}</b>와 <b>${ev.b}</b>의 정체를 맞바꿨습니다 - <em>진짜로 바꿨는지, 바꾸는 척만 했는지는 ${who}만 압니다</em></p>
       </div>
       <div class="cutin-skip">누르면 넘어갑니다</div>`;
-    sfx('whoosh');
-    setTimeout(() => sfx('place'), 700);
+    sfx('swap');
     // 보드 위 두 말도 함께 빛나게
     for (const id of [ev.a, ev.b]) {
       const d = unitEls.get(id);
@@ -2488,6 +2493,7 @@ export function createUI(root, ctl) {
       if (!def) continue;
       const kind = INFO_TYPES.has(ev.card) ? '정보 구슬' : '전술 구슬';
       el.cutin.className = `cutin p${ev.player}`;
+      sfx('cutin');
       el.cutin.innerHTML = `
         <div class="cutin-band"></div>
         <div class="cutin-who"><small>${playerName(ev.player)}</small><b>발동</b></div>

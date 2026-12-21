@@ -1,8 +1,11 @@
 // 효과음: Web Audio API 로 즉석 합성 (오디오 파일 없음)
+// 카드 결투 게임처럼 묵직하고 화려하게: 잔향(리버브) + 압축기 위에
+// 금관 화음(톱니파 여러 개 + 필터), 종소리(배음이 어긋난 사인파), 북/충격음(떨어지는 저음 + 잡음)을 겹친다.
 // 브라우저 정책상 첫 클릭 이후에 소리가 난다.
 const KEY = 'fs-muted';
 let ctx = null;
-let master = null;
+let bus = null; // 마른 소리
+let wet = null; // 잔향으로 보내는 소리
 let muted = false;
 try {
   muted = localStorage.getItem(KEY) === '1';
@@ -15,16 +18,53 @@ function ac() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
     ctx = new AC();
-    master = ctx.createGain();
-    master.gain.value = 0.32;
-    master.connect(ctx.destination);
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16;
+    comp.knee.value = 12;
+    comp.ratio.value = 4;
+    comp.attack.value = 0.003;
+    comp.release.value = 0.25;
+    const out = ctx.createGain();
+    out.gain.value = 0.42;
+    comp.connect(out).connect(ctx.destination);
+    bus = ctx.createGain();
+    bus.connect(comp);
+    // 잔향: 지수적으로 줄어드는 잡음을 임펄스로 쓰는 넓은 홀
+    const len = Math.floor(ctx.sampleRate * 2.4);
+    const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = ir.getChannelData(ch);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2);
+    }
+    const verb = ctx.createConvolver();
+    verb.buffer = ir;
+    const verbOut = ctx.createGain();
+    verbOut.gain.value = 0.5;
+    wet = ctx.createGain();
+    wet.connect(verb).connect(verbOut).connect(comp);
   }
   if (ctx.state === 'suspended') ctx.resume();
   return ctx;
 }
 
+/** 출력 연결: 좌우 위치(pan) + 잔향 양(rev) */
+function route(c, node, { pan = 0, rev = 0.25 } = {}) {
+  let n = node;
+  if (pan && c.createStereoPanner) {
+    const p = c.createStereoPanner();
+    p.pan.value = pan;
+    n = n.connect(p);
+  }
+  n.connect(bus);
+  if (rev > 0) {
+    const s = c.createGain();
+    s.gain.value = rev;
+    n.connect(s).connect(wet);
+  }
+}
+
 /** 단음: freq -> to 로 미끄러지는 톤 */
-function tone(c, { freq, to = freq, dur = 0.12, type = 'sine', vol = 0.5, at = 0, attack = 0.005 }) {
+function tone(c, { freq, to = freq, dur = 0.12, type = 'sine', vol = 0.5, at = 0, attack = 0.005, pan = 0, rev = 0.2 }) {
   const t0 = c.currentTime + at;
   const o = c.createOscillator();
   const g = c.createGain();
@@ -34,16 +74,17 @@ function tone(c, { freq, to = freq, dur = 0.12, type = 'sine', vol = 0.5, at = 0
   g.gain.setValueAtTime(0.0001, t0);
   g.gain.exponentialRampToValueAtTime(vol, t0 + attack);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g).connect(master);
+  o.connect(g);
+  route(c, g, { pan, rev });
   o.start(t0);
-  o.stop(t0 + dur + 0.02);
+  o.stop(t0 + dur + 0.05);
 }
 
 let noiseBuf = null;
 /** 잡음: 필터를 거친 화이트 노이즈 (휙, 쾅, 촥) */
-function noise(c, { dur = 0.15, vol = 0.4, at = 0, type = 'bandpass', freq = 1200, to = freq, q = 1 }) {
+function noise(c, { dur = 0.15, vol = 0.4, at = 0, type = 'bandpass', freq = 1200, to = freq, q = 1, attack = 0.008, pan = 0, rev = 0.2, panTo }) {
   if (!noiseBuf) {
-    noiseBuf = c.createBuffer(1, c.sampleRate, c.sampleRate);
+    noiseBuf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
@@ -57,88 +98,229 @@ function noise(c, { dur = 0.15, vol = 0.4, at = 0, type = 'bandpass', freq = 120
   if (to !== freq) f.frequency.exponentialRampToValueAtTime(Math.max(40, to), t0 + dur);
   const g = c.createGain();
   g.gain.setValueAtTime(0.0001, t0);
-  g.gain.exponentialRampToValueAtTime(vol, t0 + 0.008);
+  g.gain.exponentialRampToValueAtTime(vol, t0 + attack);
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  src.connect(f).connect(g).connect(master);
-  src.start(t0, Math.random() * 0.5);
-  src.stop(t0 + dur + 0.02);
+  let n = src.connect(f).connect(g);
+  if (panTo !== undefined && c.createStereoPanner) {
+    const p = c.createStereoPanner();
+    p.pan.setValueAtTime(pan, t0);
+    p.pan.linearRampToValueAtTime(panTo, t0 + dur);
+    n = n.connect(p);
+    pan = 0;
+  }
+  route(c, n, { pan, rev });
+  src.start(t0, Math.random() * 0.8);
+  src.stop(t0 + dur + 0.05);
 }
 
+/** 금관 화음: 음마다 살짝 어긋난 톱니파 3개 + 열렸다 닫히는 저역 필터 */
+function brass(c, notes, { dur = 0.6, vol = 0.12, at = 0, bright = 2600, rev = 0.35, attack = 0.03 }) {
+  const t0 = c.currentTime + at;
+  const f = c.createBiquadFilter();
+  f.type = 'lowpass';
+  f.Q.value = 0.9;
+  f.frequency.setValueAtTime(300, t0);
+  f.frequency.exponentialRampToValueAtTime(bright, t0 + attack + 0.04);
+  f.frequency.exponentialRampToValueAtTime(500, t0 + dur);
+  const g = c.createGain();
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(vol, t0 + attack);
+  g.gain.setValueAtTime(vol, t0 + dur * 0.45);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  f.connect(g);
+  route(c, g, { rev });
+  for (const hz of notes)
+    for (const det of [-9, 0, 8]) {
+      const o = c.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = hz;
+      o.detune.value = det;
+      o.connect(f);
+      o.start(t0);
+      o.stop(t0 + dur + 0.05);
+    }
+}
+
+/** 종 / 크리스털: 어긋난 배음 사인파들이 길게 울린다 */
+function bell(c, freq, { dur = 1.2, vol = 0.12, at = 0, pan = 0, rev = 0.5 } = {}) {
+  [
+    [1, 1],
+    [2.76, 0.45],
+    [5.4, 0.25],
+    [8.93, 0.12],
+  ].forEach(([m, v], i) => tone(c, { freq: freq * m, dur: dur / (1 + i * 0.6), type: 'sine', vol: vol * v, at, attack: 0.002, pan, rev }));
+}
+
+/** 북 / 충격: 급히 떨어지는 저음 + 잡음 터짐 */
+function boom(c, { at = 0, vol = 0.8, low = 38, dur = 0.7, rev = 0.3 } = {}) {
+  tone(c, { freq: 150, to: low, dur, type: 'sine', vol, at, attack: 0.003, rev });
+  noise(c, { dur: dur * 0.6, vol: vol * 0.5, type: 'lowpass', freq: 2600, to: 150, at, attack: 0.002, rev });
+}
+
+/** 상승음: 잡음이 점점 높아지며 커진다 (발동 직전의 기 모으기) */
+function riser(c, { dur = 0.4, vol = 0.3, at = 0, from = 300, to = 6000 } = {}) {
+  noise(c, { dur, vol, at, freq: from, to, q: 2.5, attack: dur * 0.9, rev: 0.3 });
+  tone(c, { freq: from / 2, to: to / 8, dur, type: 'sawtooth', vol: vol * 0.25, at, attack: dur * 0.9, rev: 0.2 });
+}
+
+// 음 높이 (Hz)
+const N = { A2: 110, D3: 146.8, F3: 174.6, A3: 220, Bb3: 233.1, C4: 261.6, D4: 293.7, Eb4: 311.1, F4: 349.2, Fs4: 370, G4: 392, A4: 440, Bb4: 466.2, C5: 523.3, D5: 587.3, E5: 659.3, F5: 698.5, A5: 880, C6: 1046.5, D6: 1174.7, E6: 1318.5, A6: 1760 };
+
 const SFX = {
-  click: (c) => tone(c, { freq: 900, to: 700, dur: 0.05, type: 'triangle', vol: 0.18 }),
-  select: (c) => tone(c, { freq: 620, to: 880, dur: 0.08, type: 'triangle', vol: 0.22 }),
+  // 버튼: 짧은 나무 딸깍
+  click: (c) => {
+    tone(c, { freq: 1400, to: 900, dur: 0.045, type: 'triangle', vol: 0.14, rev: 0.05 });
+    noise(c, { dur: 0.03, vol: 0.08, type: 'highpass', freq: 4000, rev: 0 });
+  },
+  // 고르기: 크리스털 두 번 반짝
+  select: (c) => {
+    bell(c, N.E6, { dur: 0.35, vol: 0.08, rev: 0.25 });
+    bell(c, N.A6, { dur: 0.45, vol: 0.06, at: 0.05, rev: 0.25 });
+  },
+  // 말 이동: 망토 스치는 소리 + 발걸음
   move: (c) => {
-    noise(c, { dur: 0.09, vol: 0.25, type: 'lowpass', freq: 900 });
-    tone(c, { freq: 220, to: 140, dur: 0.1, type: 'sine', vol: 0.35 });
+    noise(c, { dur: 0.16, vol: 0.22, freq: 900, to: 300, q: 0.9, rev: 0.1 });
+    tone(c, { freq: 140, to: 80, dur: 0.14, type: 'sine', vol: 0.4, at: 0.04, rev: 0.1 });
   },
-  // 카드를 원판 칸에 끼우는 소리: 짧은 마찰 + 금속 딸깍
+  // 구슬을 원판에 끼움: 유리 딸깍 + 무거운 철컥
   place: (c) => {
-    noise(c, { dur: 0.08, vol: 0.25, freq: 3000, to: 1500, q: 0.8 });
-    tone(c, { freq: 1320, dur: 0.07, type: 'square', vol: 0.08, at: 0.05 });
-    tone(c, { freq: 180, to: 110, dur: 0.12, type: 'sine', vol: 0.4, at: 0.05 });
+    noise(c, { dur: 0.05, vol: 0.2, type: 'highpass', freq: 3500, rev: 0.1 });
+    bell(c, N.E6, { dur: 0.6, vol: 0.08, at: 0.02 });
+    tone(c, { freq: 200, to: 90, dur: 0.16, type: 'sine', vol: 0.55, at: 0.03, rev: 0.15 });
   },
-  // 교체: 빠지는 휙 + 끼우는 딸깍
+  // 교체: 빠지는 휙 + 끼우는 철컥
   replace: (c) => {
-    noise(c, { dur: 0.18, vol: 0.3, freq: 600, to: 3200, q: 1.2 });
-    tone(c, { freq: 1500, dur: 0.06, type: 'square', vol: 0.08, at: 0.18 });
-    tone(c, { freq: 200, to: 120, dur: 0.12, type: 'sine', vol: 0.4, at: 0.18 });
+    noise(c, { dur: 0.22, vol: 0.28, freq: 600, to: 3600, q: 1.4, pan: -0.4, panTo: 0.4 });
+    bell(c, N.D6, { dur: 0.6, vol: 0.08, at: 0.2 });
+    tone(c, { freq: 210, to: 90, dur: 0.16, type: 'sine', vol: 0.55, at: 0.21, rev: 0.15 });
   },
-  // 원판 회전: 톱니 딸깍 여러 번 + 마지막 철컥
+  // 원판 회전: 톱니 래칫 + 무거운 기계 철컥 + 낮은 징
   rotate: (c) => {
-    for (let i = 0; i < 6; i++) tone(c, { freq: 1800 - i * 90, dur: 0.025, type: 'square', vol: 0.06, at: i * 0.07 });
-    noise(c, { dur: 0.12, vol: 0.3, type: 'lowpass', freq: 700, at: 0.42 });
-    tone(c, { freq: 140, to: 90, dur: 0.16, type: 'sine', vol: 0.45, at: 0.42 });
+    for (let i = 0; i < 7; i++) {
+      tone(c, { freq: 2200 - i * 120, dur: 0.02, type: 'square', vol: 0.05, at: i * 0.06, rev: 0.05 });
+      noise(c, { dur: 0.025, vol: 0.06, type: 'highpass', freq: 5000, at: i * 0.06, rev: 0 });
+    }
+    boom(c, { at: 0.43, vol: 0.5, low: 55, dur: 0.45 });
+    bell(c, N.A2 * 2, { dur: 1.4, vol: 0.06, at: 0.43, rev: 0.6 });
   },
-  // 12시 도착: 반짝이는 상승음
+  // 12시 도착: 마법이 깨어나는 단조 아르페지오
   trigger: (c) => {
-    [660, 880, 1320].forEach((f, i) => tone(c, { freq: f, dur: 0.18, type: 'triangle', vol: 0.2, at: 0.55 + i * 0.06 }));
+    [N.A5, N.C6, N.E6, N.A6].forEach((f, i) => bell(c, f, { dur: 1.1, vol: 0.07, at: 0.55 + i * 0.07, pan: -0.3 + i * 0.2, rev: 0.6 }));
+    noise(c, { dur: 0.6, vol: 0.06, type: 'highpass', freq: 7000, at: 0.55, attack: 0.2, rev: 0.6 });
   },
+  // 능력 사용: 기 모으기 + 금관 한 방
   use: (c) => {
-    tone(c, { freq: 440, to: 1100, dur: 0.22, type: 'sawtooth', vol: 0.12 });
-    noise(c, { dur: 0.25, vol: 0.2, freq: 2000, to: 5000, q: 2 });
+    riser(c, { dur: 0.28, vol: 0.22 });
+    brass(c, [N.D4, N.F4, N.A4], { dur: 0.5, vol: 0.06, at: 0.26, bright: 3200 });
+    bell(c, N.D6, { dur: 0.9, vol: 0.07, at: 0.27 });
   },
+  // 탐지: 수중 음파처럼 퍼지는 핑 + 메아리
   scan: (c) => {
-    tone(c, { freq: 1200, to: 2400, dur: 0.3, type: 'sine', vol: 0.18 });
-    tone(c, { freq: 1600, dur: 0.06, type: 'sine', vol: 0.2, at: 0.35 });
-    tone(c, { freq: 1600, dur: 0.06, type: 'sine', vol: 0.2, at: 0.48 });
+    tone(c, { freq: 1480, dur: 0.6, type: 'sine', vol: 0.18, attack: 0.004, rev: 0.7 });
+    tone(c, { freq: 1480, dur: 0.4, type: 'sine', vol: 0.07, at: 0.28, rev: 0.7, pan: -0.5 });
+    tone(c, { freq: 1480, dur: 0.3, type: 'sine', vol: 0.04, at: 0.5, rev: 0.7, pan: 0.5 });
+    noise(c, { dur: 0.5, vol: 0.08, freq: 600, to: 2400, q: 6, rev: 0.4 });
   },
-  whoosh: (c) => noise(c, { dur: 0.3, vol: 0.35, freq: 400, to: 2600, q: 1.5 }),
-  // 어둠의 잠식: 낮게 가라앉는 울림 + 바람 소리
+  whoosh: (c) => noise(c, { dur: 0.32, vol: 0.32, freq: 350, to: 3000, q: 1.6, pan: -0.5, panTo: 0.5 }),
+  // 어둠: 낮게 가라앉는 울림 + 바람
   darkness: (c) => {
-    tone(c, { freq: 110, to: 55, dur: 1.1, type: 'sawtooth', vol: 0.16 });
-    tone(c, { freq: 165, to: 82, dur: 1.1, type: 'sine', vol: 0.22 });
-    noise(c, { dur: 1.0, vol: 0.28, freq: 1800, to: 200, q: 0.8 });
+    tone(c, { freq: 110, to: 55, dur: 1.2, type: 'sawtooth', vol: 0.12, rev: 0.5 });
+    tone(c, { freq: 165, to: 82, dur: 1.2, type: 'sine', vol: 0.22, rev: 0.5 });
+    noise(c, { dur: 1.1, vol: 0.25, freq: 1800, to: 200, q: 0.8, rev: 0.5 });
   },
   rearrange: (c) => {
-    noise(c, { dur: 0.35, vol: 0.3, freq: 500, to: 2000, q: 1.2 });
-    tone(c, { freq: 1500, dur: 0.05, type: 'square', vol: 0.07, at: 0.35 });
-    tone(c, { freq: 1500, dur: 0.05, type: 'square', vol: 0.07, at: 0.45 });
+    noise(c, { dur: 0.35, vol: 0.28, freq: 500, to: 2200, q: 1.2 });
+    bell(c, N.E6, { dur: 0.5, vol: 0.07, at: 0.35 });
+    bell(c, N.A6, { dur: 0.5, vol: 0.06, at: 0.45 });
   },
+  // 구슬 뽑기: 카드 뽑듯 촥 + 반짝
   draw: (c) => {
-    noise(c, { dur: 0.12, vol: 0.3, freq: 4000, to: 2000, q: 0.7 });
-    tone(c, { freq: 700, to: 1000, dur: 0.08, type: 'triangle', vol: 0.12, at: 0.06 });
+    noise(c, { dur: 0.14, vol: 0.3, type: 'highpass', freq: 2500, to: 6000, q: 0.7, pan: 0.3, panTo: -0.2, rev: 0.1 });
+    bell(c, N.A5, { dur: 0.5, vol: 0.07, at: 0.08 });
+    bell(c, N.E6, { dur: 0.6, vol: 0.06, at: 0.13 });
   },
+  // 처형 적중: 거대한 충격 + 쇳소리 + 단조 금관
   hit: (c) => {
-    noise(c, { dur: 0.6, vol: 0.6, type: 'lowpass', freq: 2000, to: 120 });
-    tone(c, { freq: 160, to: 40, dur: 0.5, type: 'sine', vol: 0.7 });
-    tone(c, { freq: 880, to: 440, dur: 0.25, type: 'square', vol: 0.06, at: 0.05 });
+    riser(c, { dur: 0.18, vol: 0.2, from: 800, to: 5000 });
+    boom(c, { at: 0.16, vol: 1, low: 32, dur: 1.0, rev: 0.45 });
+    noise(c, { dur: 0.9, vol: 0.3, type: 'highpass', freq: 3000, to: 1200, at: 0.16, attack: 0.002, rev: 0.6 });
+    [1, 1.41, 2.3].forEach((m, i) => bell(c, 620 * m, { dur: 1.2, vol: 0.07, at: 0.17 + i * 0.01, rev: 0.6 }));
+    brass(c, [N.D3, N.F3, N.A3, N.D4], { dur: 1.3, vol: 0.07, at: 0.2, bright: 1800 });
   },
+  // 빗나감: 둔한 쿵 + 반음 내려가는 실망
   miss: (c) => {
-    noise(c, { dur: 0.25, vol: 0.4, type: 'lowpass', freq: 600, to: 200 });
-    tone(c, { freq: 200, to: 120, dur: 0.22, type: 'triangle', vol: 0.3 });
+    boom(c, { vol: 0.5, low: 60, dur: 0.4 });
+    brass(c, [N.A3], { dur: 0.28, vol: 0.08, at: 0.12, bright: 1200 });
+    brass(c, [N.Bb3 * 0.94], { dur: 0.5, vol: 0.08, at: 0.38, bright: 900 });
   },
+  // 동전: 회전하는 짤랑 + 착지 울림
   coin: (c) => {
-    tone(c, { freq: 1976, dur: 0.12, type: 'square', vol: 0.06 });
-    tone(c, { freq: 2637, dur: 0.35, type: 'square', vol: 0.06, at: 0.09 });
+    for (let i = 0; i < 6; i++) bell(c, 2400 + (i % 2) * 400, { dur: 0.15, vol: 0.04, at: i * 0.07 * (1 - i * 0.08), rev: 0.2 });
+    bell(c, 2637, { dur: 1.2, vol: 0.1, at: 0.42, rev: 0.5 });
+    tone(c, { freq: 320, to: 180, dur: 0.12, type: 'sine', vol: 0.3, at: 0.42 });
   },
+  // 내 턴: 영웅적인 금관 팡파르 + 팀파니 + 심벌
   turn: (c) => {
-    tone(c, { freq: 523, dur: 0.1, type: 'triangle', vol: 0.18 });
-    tone(c, { freq: 784, dur: 0.16, type: 'triangle', vol: 0.18, at: 0.09 });
+    boom(c, { vol: 0.6, low: 60, dur: 0.55 });
+    brass(c, [N.D4, N.Fs4, N.A4], { dur: 0.32, vol: 0.07, bright: 3400 });
+    brass(c, [N.D4, N.G4, N.Bb4, N.D5], { dur: 0.9, vol: 0.07, at: 0.2, bright: 3600 });
+    noise(c, { dur: 1.0, vol: 0.12, type: 'highpass', freq: 6000, at: 0.2, attack: 0.01, rev: 0.6 });
+    bell(c, N.D6, { dur: 1.2, vol: 0.06, at: 0.22 });
   },
-  error: (c) => tone(c, { freq: 160, dur: 0.18, type: 'square', vol: 0.08 }),
-  tick: (c) => tone(c, { freq: 1300, dur: 0.04, type: 'square', vol: 0.06 }),
-  win: (c) => [523, 659, 784, 1047].forEach((f, i) => tone(c, { freq: f, dur: 0.3, type: 'triangle', vol: 0.25, at: i * 0.12 })),
-  lose: (c) => [440, 370, 311, 247].forEach((f, i) => tone(c, { freq: f, dur: 0.35, type: 'triangle', vol: 0.22, at: i * 0.15 })),
+  // 상대 턴: 어둡고 불길한 감7 화음 + 낮은 북
+  enemyTurn: (c) => {
+    boom(c, { vol: 0.7, low: 40, dur: 0.8 });
+    brass(c, [N.A2, N.C4, N.Eb4, N.Fs4], { dur: 1.0, vol: 0.06, at: 0.02, bright: 1400, rev: 0.5 });
+    noise(c, { dur: 0.9, vol: 0.12, freq: 1600, to: 300, q: 0.8, at: 0.05, rev: 0.5 });
+  },
+  // 능력 발동 컷인: 기 모으기 -> 쾅 -> 금관 + 반짝이는 종
+  cutin: (c) => {
+    riser(c, { dur: 0.32, vol: 0.28 });
+    boom(c, { at: 0.3, vol: 0.9, low: 36, dur: 0.9, rev: 0.45 });
+    brass(c, [N.D3, N.A3, N.D4, N.F4, N.A4], { dur: 1.1, vol: 0.06, at: 0.31, bright: 3000, rev: 0.45 });
+    noise(c, { dur: 1.2, vol: 0.14, type: 'highpass', freq: 6500, at: 0.3, attack: 0.005, rev: 0.7 });
+    [N.D6, N.F5 * 2, N.A6].forEach((f, i) => bell(c, f, { dur: 1.3, vol: 0.05, at: 0.34 + i * 0.06, pan: -0.4 + i * 0.4, rev: 0.7 }));
+  },
+  // 치환 장면: 두 그림자가 좌우로 엇갈리는 휙휙 + 교차하는 순간의 종
+  swap: (c) => {
+    noise(c, { dur: 0.45, vol: 0.28, freq: 400, to: 3200, q: 1.8, pan: -0.8, panTo: 0.8, rev: 0.3 });
+    noise(c, { dur: 0.45, vol: 0.28, freq: 500, to: 3600, q: 1.8, pan: 0.8, panTo: -0.8, rev: 0.3, at: 0.05 });
+    bell(c, N.E6, { dur: 1.0, vol: 0.08, at: 0.42, rev: 0.6 });
+    bell(c, N.A5, { dur: 1.1, vol: 0.08, at: 0.46, rev: 0.6 });
+    boom(c, { at: 0.42, vol: 0.4, low: 70, dur: 0.4 });
+  },
+  error: (c) => {
+    tone(c, { freq: 150, dur: 0.12, type: 'square', vol: 0.07, rev: 0.05 });
+    tone(c, { freq: 140, dur: 0.16, type: 'square', vol: 0.07, at: 0.14, rev: 0.05 });
+  },
+  // 남은 시간 째깍: 나무 시계 소리
+  tick: (c) => {
+    tone(c, { freq: 1900, to: 1500, dur: 0.035, type: 'triangle', vol: 0.16, rev: 0.15 });
+    noise(c, { dur: 0.025, vol: 0.05, type: 'highpass', freq: 6000, rev: 0 });
+  },
+  // 승리: 장대한 금관 팡파르 + 종 + 심벌
+  win: (c) => {
+    boom(c, { vol: 0.7, low: 50, dur: 0.8 });
+    [
+      [[N.D4, N.Fs4, N.A4], 0],
+      [[N.D4, N.G4, N.Bb4], 0.22],
+      [[N.F4, N.A4, N.C5], 0.44],
+    ].forEach(([ch, at]) => brass(c, ch, { dur: 0.3, vol: 0.07, at, bright: 3400 }));
+    brass(c, [N.D4, N.Fs4, N.A4, N.D5], { dur: 1.8, vol: 0.08, at: 0.66, bright: 4000, rev: 0.5 });
+    boom(c, { at: 0.66, vol: 0.8, low: 45, dur: 1.0 });
+    noise(c, { dur: 1.6, vol: 0.14, type: 'highpass', freq: 6000, at: 0.66, attack: 0.01, rev: 0.7 });
+    [N.D6, N.Fs4 * 4, N.A6].forEach((f, i) => bell(c, f, { dur: 1.8, vol: 0.06, at: 0.7 + i * 0.09, rev: 0.7 }));
+  },
+  // 패배: 무너지는 단조 금관 + 낮은 울림
+  lose: (c) => {
+    [
+      [[N.D4, N.F4, N.A4], 0],
+      [[N.C4, N.Eb4, N.G4], 0.38],
+      [[N.Bb3, N.D4, N.F4], 0.76],
+    ].forEach(([ch, at]) => brass(c, ch, { dur: 0.5, vol: 0.07, at, bright: 1600 }));
+    brass(c, [N.A2, N.D3, N.F3, N.A3], { dur: 2.2, vol: 0.07, at: 1.14, bright: 900, rev: 0.6 });
+    boom(c, { at: 1.14, vol: 0.8, low: 30, dur: 1.4, rev: 0.5 });
+  },
 };
 
 /** 효과음 재생. 같은 소리가 너무 촘촘히 겹치지 않도록 40ms 간격 제한 */

@@ -9,6 +9,7 @@ import './style.css';
 import './theme-dark.css';
 import './theme-fx.css';
 import './theme-violet.css';
+import { mountRotateNotice } from './mobile.js';
 import { AI_TUNING, CONFIG } from './config.js';
 import { createGame, randomStartUnits } from './state.js';
 import * as R from './rules.js';
@@ -507,3 +508,5 @@ ui.showScreen('menu');
 
 // 개발 모드 전용 디버그 핸들 (빌드 결과물에는 포함되지 않음)
 if (import.meta.env.DEV) window.__fs = { state: () => state, render: () => ui.render(), net: () => net, fx: (evs) => ui.playFx(evs) };
+
+mountRotateNotice();
