@@ -311,7 +311,6 @@ function tacticParams(ai, s, ts, ctx, type) {
       return mine.length ? { unit: (exposed || pick(myReals.length ? myReals : mine)).id } : null;
     case 'shockwave': {
       // 옮길 수 있는 유닛 중: 내 본체에 가장 가까운 상대 유닛을 내 본체에서 가장 먼 빈칸으로,
-      // 상대가 없으면 노출된 내 본체를 상대에게서 가장 먼 빈칸으로 보낸다.
       const ids = new Set(shockTargets(s, me));
       const free = [];
       for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (isFree(s, r, c)) free.push({ r, c });
@@ -323,10 +322,7 @@ function tacticParams(ai, s, ts, ctx, type) {
         const to = free.reduce((a, b) => (nearMine(b) > nearMine(a) ? b : a));
         return { unit: threats[0].id, r: to.r, c: to.c };
       }
-      const own = (exposed && ids.has(exposed.id) ? exposed : null) || myReals.find((u) => ids.has(u.id)) || mine.find((u) => ids.has(u.id));
-      if (!own) return null;
-      const to = free.reduce((a, b) => (minD(b) > minD(a) ? b : a));
-      return { unit: own.id, r: to.r, c: to.c };
+      return null;
     }
     case 'tracker': {
       const unsure = ranked.filter((u) => prob.get(u.id) < 0.99 && trackedBy(s, u) !== me);

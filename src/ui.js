@@ -638,7 +638,6 @@ export function createUI(root, ctl) {
             for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (isFree(s, r, c)) h.cells.add(key(r, c));
           } else {
             const ids = new Set(shockTargets(s, me));
-            mine.filter((u) => ids.has(u.id)).forEach((u) => h.own.add(u.id));
             theirs.filter((u) => ids.has(u.id)).forEach((u) => h.enemy.add(u.id));
           }
           break;
@@ -1328,7 +1327,7 @@ export function createUI(root, ctl) {
           case 'shockwave':
             return {
               tag: '전술',
-              main: `${W} ${logOrb(e.card, '으로/로')} ${d.owner === e.player ? '자기' : '상대'} 말 ${logUnit(d.unit, '을/를')} 옮겼습니다.`,
+              main: `${W} ${logOrb(e.card, '으로/로')} 상대 말 ${logUnit(d.unit, '을/를')} 옮겼습니다.`,
               sub: d.from ? `${logCell(d.from)}에서 ${logCell(d.dest, '으로/로')}` : '',
             };
           case 'smoke':

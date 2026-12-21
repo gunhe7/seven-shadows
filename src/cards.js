@@ -75,8 +75,8 @@ export const CARD_DEFS = Object.freeze({
   },
   shockwave: {
     name: '충격파',
-    desc: '내 유닛과 맞닿은 유닛(내 유닛 또는 상대 유닛) 하나를 골라, 원하는 빈칸 아무 곳으로 옮깁니다.',
-    steps: ['옮길 유닛 선택 (내 유닛과 맞닿은 유닛)', '보낼 빈칸 선택'],
+    desc: '내 유닛과 맞닿은 상대 유닛 하나를 골라, 원하는 빈칸 아무 곳으로 옮깁니다.',
+    steps: ['옮길 상대 유닛 선택 (내 유닛과 맞닿은 유닛)', '보낼 빈칸 선택'],
   },
   smoke: {
     name: '연막',
@@ -135,10 +135,10 @@ export function zoneCells(r, c) {
 /** 상대 본체를 추리하는 정보 구슬 (결과가 있는 구슬) */
 export const INFO_TYPES = new Set(['scan', 'lineScan', 'zoneScan', 'sonar', 'compare', 'chain', 'pinpoint']);
 
-/** 충격파로 옮길 수 있는 유닛: 내 다른 유닛과 맞닿은 살아 있는 유닛 (내 유닛 / 상대 유닛 모두) */
+/** 충격파로 옮길 수 있는 유닛: 내 유닛과 맞닿은 살아 있는 상대 유닛 */
 export function shockTargets(s, p) {
   const mine = aliveUnits(s, p);
-  return [...aliveUnits(s, 0), ...aliveUnits(s, 1)].filter((u) => mine.some((m) => m.id !== u.id && isAdjacent(m, u))).map((u) => u.id);
+  return aliveUnits(s, opponent(p)).filter((u) => mine.some((m) => isAdjacent(m, u))).map((u) => u.id);
 }
 
 /** (이전 충격파) 밀어내기 판정 - 지금은 쓰지 않지만 호환을 위해 남겨 둔다 */
@@ -302,7 +302,7 @@ function resolveTactic(s, p, type, params, api) {
       return api.swap(p, params.a, params.b, !!params.real, true);
     case 'shockwave': {
       const t = getUnit(s, params.unit);
-      if (!t || !t.alive || !shockTargets(s, p).includes(t.id)) return fail('내 유닛과 맞닿은 유닛을 고르세요.');
+      if (!t || !t.alive || !shockTargets(s, p).includes(t.id)) return fail('내 유닛과 맞닿은 상대 유닛을 고르세요.');
       const { r, c } = params;
       if (!inBounds(r, c) || !isFree(s, r, c)) return fail('비어 있는 칸으로만 옮길 수 있습니다.');
       const from = coordLabel(t.r, t.c);
