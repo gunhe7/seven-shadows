@@ -166,6 +166,20 @@ function bell(c, freq, { dur = 1.2, vol = 0.12, at = 0, pan = 0, rev = 0.5 } = {
   ].forEach(([m, v], i) => tone(c, { freq: freq * m, dur: dur / (1 + i * 0.6), type: 'sine', vol: vol * v, at, attack: 0.002, pan, rev }));
 }
 
+/** 금속 동전 울림: 서로 어긋난 높은 배음들이 빨리, 가장 높은 것부터 사라진다 + 부딪히는 딸깍 */
+function clink(c, { base = 3800, vol = 0.15, dur = 0.8, at = 0, hit = 0.12 } = {}) {
+  const pan = (Math.random() - 0.5) * 0.3;
+  const jitter = 1 + (Math.random() - 0.5) * 0.02;
+  [
+    [1, 1, 1],
+    [1.47, 0.6, 0.7],
+    [2.18, 0.45, 0.5],
+    [2.93, 0.3, 0.35],
+    [0.63, 0.35, 0.6],
+  ].forEach(([m, v, d]) => tone(c, { freq: base * m * jitter, dur: dur * d, type: 'sine', vol: vol * v, at, attack: 0.001, pan, rev: 0.18 }));
+  if (hit > 0) noise(c, { dur: 0.018, vol: hit, type: 'highpass', freq: 2500, at, attack: 0.001, pan, rev: 0.05 });
+}
+
 /** 북 / 충격: 급히 떨어지는 저음 + 잡음 터짐 */
 function boom(c, { at = 0, vol = 0.8, low = 38, dur = 0.7, rev = 0.3 } = {}) {
   tone(c, { freq: 150, to: low, dur, type: 'sine', vol, at, attack: 0.003, rev });
@@ -262,11 +276,24 @@ const SFX = {
     brass(c, [N.A3], { dur: 0.28, vol: 0.08, at: 0.12, bright: 1200 });
     brass(c, [N.Bb3 * 0.94], { dur: 0.5, vol: 0.08, at: 0.38, bright: 900 });
   },
-  // 동전: 회전하는 짤랑 + 착지 울림
+  // 동전 튕기기: 엄지로 튕기는 금속 핑 + 공중에서 도는 희미한 떨림
+  coinFlick: (c) => {
+    noise(c, { dur: 0.02, vol: 0.12, type: 'highpass', freq: 3000, rev: 0 });
+    clink(c, { vol: 0.16, dur: 1.1, base: 4100 });
+    for (let i = 0; i < 9; i++) clink(c, { vol: 0.012 * (1 - i / 10), dur: 0.12, base: 4100, at: 0.12 + i * 0.13 });
+  },
+  // 동전 착지: 탁자에 부딪혀 튀고(팅.. 팅) 눕기 직전 빨라지는 떨림(따르르르)
   coin: (c) => {
-    for (let i = 0; i < 6; i++) bell(c, 2400 + (i % 2) * 400, { dur: 0.15, vol: 0.04, at: i * 0.07 * (1 - i * 0.08), rev: 0.2 });
-    bell(c, 2637, { dur: 1.2, vol: 0.1, at: 0.42, rev: 0.5 });
-    tone(c, { freq: 320, to: 180, dur: 0.12, type: 'sine', vol: 0.3, at: 0.42 });
+    clink(c, { vol: 0.2, dur: 0.9, base: 3700, hit: 0.22 });
+    clink(c, { vol: 0.12, dur: 0.6, base: 3700, at: 0.42, hit: 0.14 });
+    let t = 0.62;
+    let gap = 0.09;
+    for (let i = 0; i < 14; i++) {
+      clink(c, { vol: 0.07 * (1 - i / 16), dur: 0.12, base: 3700 + (i % 2) * 60, at: t, hit: 0.06 });
+      t += gap;
+      gap *= 0.86;
+    }
+    noise(c, { dur: 0.05, vol: 0.05, type: 'lowpass', freq: 900, at: t, rev: 0.1 });
   },
   // 내 턴: 짧고 단정한 금관 한 화음 + 작은 북
   turn: (c) => {

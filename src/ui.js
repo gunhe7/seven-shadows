@@ -1483,7 +1483,6 @@ export function createUI(root, ctl) {
     draw: 'draw',
     scan: 'scan',
     swap: 'whoosh',
-    coin: 'coin',
     card: 'use',
   };
 
@@ -2304,7 +2303,9 @@ export function createUI(root, ctl) {
       modal(
         '동전 던지기',
         `<span class="coin-stage"><span class="coin-shadow"></span><span class="coin land-${s.blue}">
-           <span class="coin-face f0"><em>P1</em></span><span class="coin-face f1"><em>P2</em></span>
+           ${Array.from({ length: 15 }, (_, i) => `<span class="coin-edge" style="--z:${i - 7}px"></span>`).join('')}
+           <span class="coin-face f0"><i class="cf-ring"></i><em>P1</em><i class="cf-shine"></i></span>
+           <span class="coin-face f1"><i class="cf-ring"></i><em>P2</em><i class="cf-shine"></i></span>
          </span></span>
          <span class="coin-result">${playerName(s.blue)}가 <b>블루(선공)</b>, ${playerName(1 - s.blue)}가 <b>레드</b>가 되었습니다. ${you}<br>레드가 공용 원판에 누가 먼저 구슬을 놓을지 정합니다.</span>`,
         [{ label: '확인', cls: 'primary', onClick: resolve }],
@@ -2312,11 +2313,12 @@ export function createUI(root, ctl) {
       const box = el.modal.querySelector('.alert');
       box.classList.add('coin-toss');
       box.classList.remove('landed');
-      sfx('whoosh');
+      sfx('coinFlick');
+      // 탁자에 처음 닿는 순간(애니메이션 80%)에 착지 소리, 다 멈추면 결과 표시
+      setTimeout(() => coinPending === resolve && sfx('coin'), 1680);
       setTimeout(() => {
         if (coinPending !== resolve) return;
         box.classList.add('landed');
-        sfx('coin');
       }, 2100);
     });
   }
