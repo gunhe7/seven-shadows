@@ -341,7 +341,7 @@ const TEMPLATE = /* html */ `
       <h1><span class="logo-en">SHADOWS</span></h1>
       <div class="v-orbs" aria-hidden="true">${['#9b6bff', '#3f7dff', '#33c8e8', '#3fd07a', '#f2c740', '#f08a2c', '#ff4141'].map((c) => `<i style="--oc:${c}"></i>`).join('')}</div>
       <div class="v-sub"><i></i><span class="logo-ko">섀도우즈</span><i></i></div>
-      <p class="tagline">벌집 위의 그림자들, 그중 둘이 진짜.<br>먼저 모두 찾아내는 쪽이 승리한다.</p>
+      <p class="tagline">열두 그림자 속에 숨은 단 둘의 진짜.<br>먼저 찾아내 처단하는 자가 살아남는다.</p>
     </div>
     <nav class="home-nav v-nav" id="homeNav">
       <button class="v-play" data-nav="play"><span class="v-play-in">${ICONS.play()}<span>플레이</span></span><i class="spk l"></i><i class="spk r"></i></button>

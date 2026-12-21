@@ -1,7 +1,7 @@
 {
   "name": "SHADOWS",
   "short_name": "SHADOWS",
-  "description": "벌집 위의 그림자들, 그중 둘이 진짜. 먼저 모두 찾아내는 쪽이 승리한다.",
+  "description": "열두 그림자 속에 숨은 단 둘의 진짜. 먼저 찾아내 처단하는 자가 살아남는다.",
   "lang": "ko",
   "start_url": "./",
   "scope": "./",
