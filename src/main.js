@@ -1,5 +1,12 @@
 // 게임 흐름 컨트롤러: 모드 선택 -> 본체 지정 -> 턴 루프(핫시트 가림막 / AI 턴 / 온라인) -> 종료
+// 다크 판타지 글꼴 (직접 포함: 라틴 제목 = Cinzel, 한글 제목 = 나눔명조, 한글은 필요한 글자 조각만 받는다)
+import '@fontsource/cinzel/600.css';
+import '@fontsource/cinzel/700.css';
+import '@fontsource/cinzel/800.css';
+import '@fontsource/nanum-myeongjo/700.css';
+import '@fontsource/nanum-myeongjo/800.css';
 import './style.css';
+import './theme-dark.css';
 import { AI_TUNING } from './config.js';
 import { createGame, randomStartUnits } from './state.js';
 import * as R from './rules.js';

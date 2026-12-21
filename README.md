@@ -138,3 +138,8 @@ tools/
 ## 배포 (GitHub Pages)
 - `vite.config.js`의 `base: './'`로 하위 경로(`https://<user>.github.io/<repo>/`)에서도 동작.
 - `npm run deploy` = 빌드 후 `dist`를 `gh-pages` 브랜치로 강제 푸시 (`tools/deploy.mjs`). 저장소 설정의 Pages 소스는 `gh-pages` 브랜치 루트.
+
+## 디자인
+- 다크 판타지 테마: `src/theme-dark.css` (기본 스타일 `src/style.css` 위를 덮어씀). 배경 그림은 `src/ui.js`의 `GOTHIC_BG` SVG.
+- 데스크톱: 왼쪽(내 판 / 공용 원판 / 보유 구슬) - 가운데(제목 / 보드 / 행동 바) - 오른쪽(상대 판 / 도착 순서 / 기록). 모바일은 세로 배치 그대로.
+- 글꼴: Cinzel(영문 제목), 나눔명조(한글 제목) - 둘 다 SIL Open Font License, `@fontsource`로 함께 배포.

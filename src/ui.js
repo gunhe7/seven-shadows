@@ -99,17 +99,73 @@ const SHADOW_FIG = /* html */ `
   <path class="eyes" d="M38 40l10 3-1 3-9-3zM62 40l-10 3 1 3 9-3z"/>
 </svg>`;
 
+// -- 다크 판타지 배경: 달빛 하늘 + 고딕 첨탑 + 아치 + 두건 쓴 두 그림자(청/적) + 안개 + 불티 --
+// p = 그라데이션 id 접두사 (홈과 게임 화면이 각자 쓴다)
+const towers = (list, fill, op) =>
+  `<path fill="${fill}" opacity="${op}" d="${list
+    .map(([x, w, top, sp]) => `M${x} 900V${top}L${x + w / 2} ${top - sp}L${x + w} ${top}V900Z`)
+    .join('')}"/>`;
+const HOOD = 'M0 0C-46 0-74 40-74 92c0 30 10 52 24 66C-90 186-112 250-122 330h244c-10-80-32-144-72-172 14-14 24-36 24-66C74 40 46 0 0 0z';
+const GOTHIC_BG = (cls, p) => /* html */ `
+<svg class="${cls}" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+  <defs>
+    <radialGradient id="${p}sky" cx=".55" cy=".12" r=".95"><stop offset="0" stop-color="#2b2552"/><stop offset=".42" stop-color="#141128"/><stop offset="1" stop-color="#050409"/></radialGradient>
+    <radialGradient id="${p}moon" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#eef0ff" stop-opacity=".85"/><stop offset=".22" stop-color="#b8c2ff" stop-opacity=".35"/><stop offset="1" stop-color="#8f9cff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="${p}blue" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#3f6dff" stop-opacity=".55"/><stop offset="1" stop-color="#3f6dff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="${p}red" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ff2f45" stop-opacity=".5"/><stop offset="1" stop-color="#ff2f45" stop-opacity="0"/></radialGradient>
+    <linearGradient id="${p}hoodB" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a5cc8"/><stop offset=".35" stop-color="#151a3a"/><stop offset="1" stop-color="#07070f"/></linearGradient>
+    <linearGradient id="${p}hoodR" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c8303f"/><stop offset=".35" stop-color="#3a1018"/><stop offset="1" stop-color="#07070f"/></linearGradient>
+    <linearGradient id="${p}fog" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0a0814" stop-opacity="0"/><stop offset="1" stop-color="#05040a" stop-opacity=".95"/></linearGradient>
+    <filter id="${p}soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="22"/></filter>
+  </defs>
+  <rect width="1600" height="900" fill="url(#${p}sky)"/>
+  <circle cx="1120" cy="140" r="210" fill="url(#${p}moon)"/>
+  <circle cx="1120" cy="140" r="34" fill="#e4e8ff" opacity=".6"/>
+  ${towers(
+    [
+      [430, 60, 420, 90], [500, 34, 360, 120], [545, 80, 470, 60], [640, 46, 300, 150], [700, 70, 430, 70],
+      [790, 40, 250, 170], [840, 90, 400, 80], [945, 44, 330, 130], [1000, 70, 450, 60], [1080, 38, 380, 110], [1130, 80, 480, 50],
+    ],
+    '#1b1636', 0.85,
+  )}
+  ${towers(
+    [[380, 120, 560, 40], [520, 70, 520, 80], [600, 140, 600, 30], [760, 60, 540, 90], [830, 160, 620, 30], [1000, 80, 560, 70], [1090, 130, 600, 40]],
+    '#100d20', 0.95,
+  )}
+  <path fill="#0a0814" fill-rule="evenodd" opacity=".92" d="M0 0H470V900H0ZM110 900V360Q110 150 285 60Q460 150 460 360V900Z"/>
+  <path fill="#0a0814" fill-rule="evenodd" opacity=".92" d="M1130 0H1600V900H1130ZM1140 900V360Q1140 150 1315 60Q1490 150 1490 360V900Z"/>
+  <path fill="none" stroke="#3b3152" stroke-width="3" opacity=".7" d="M110 900V360Q110 150 285 60Q460 150 460 360V900M1140 900V360Q1140 150 1315 60Q1490 150 1490 360V900"/>
+  <g class="hoods">
+  <circle cx="230" cy="150" r="230" fill="url(#${p}blue)"/>
+  <circle cx="1370" cy="150" r="230" fill="url(#${p}red)"/>
+  <path d="${HOOD}" transform="translate(250 40) scale(1.05) rotate(-8)" fill="url(#${p}hoodB)" stroke="#6f95ff" stroke-opacity=".55" stroke-width="3"/>
+  <path d="${HOOD}" transform="translate(1350 40) scale(1.05) rotate(8)" fill="url(#${p}hoodR)" stroke="#ff6070" stroke-opacity=".5" stroke-width="3"/>
+  <ellipse cx="250" cy="140" rx="34" ry="40" fill="#020205" transform="rotate(-8 250 140)"/>
+  <ellipse cx="1350" cy="140" rx="34" ry="40" fill="#020205" transform="rotate(8 1350 140)"/>
+  </g>
+  <g filter="url(#${p}soft)" opacity=".7">
+    <ellipse cx="300" cy="820" rx="420" ry="90" fill="#2a2150"/>
+    <ellipse cx="1300" cy="830" rx="420" ry="90" fill="#3a1830"/>
+    <ellipse cx="800" cy="860" rx="520" ry="80" fill="#1d1838"/>
+  </g>
+  <rect y="540" width="1600" height="360" fill="url(#${p}fog)"/>
+  <g class="embers">${Array.from(
+    { length: 16 },
+    (_, i) =>
+      `<circle cx="${(i * 97 + 60) % 1600}" cy="${700 + ((i * 53) % 180)}" r="${1.4 + (i % 3) * 0.7}" fill="${i % 2 ? '#ffb35c' : '#9fb4ff'}" style="--d:${6 + (i % 5)}s;--dl:${-i * 0.9}s"/>`,
+  ).join('')}</g>
+</svg>`;
+
 // -- 홈 배경: 네 개의 그림자 실루엣 ------------
-const FIG = 'M60 0C86 0 102 22 102 50c0 18-8 31-17 39l37 22 14 300H-14L0 111l37-22c-9-8-17-21-17-39C20 22 34 0 60 0z';
+const FIG ='M60 0C86 0 102 22 102 50c0 18-8 31-17 39l37 22 14 300H-14L0 111l37-22c-9-8-17-21-17-39C20 22 34 0 60 0z';
 const HOME_ART = /* html */ `
 <svg class="home-art" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
   <defs>
-    <linearGradient id="figB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5d86c4" stop-opacity=".5"/><stop offset=".75" stop-color="#16243d" stop-opacity=".15"/><stop offset="1" stop-color="#0a1120" stop-opacity="0"/></linearGradient>
-    <linearGradient id="figO" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f99e1a" stop-opacity=".85"/><stop offset=".7" stop-color="#7a3d0c" stop-opacity=".2"/><stop offset="1" stop-color="#0a1120" stop-opacity="0"/></linearGradient>
+    <linearGradient id="figB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a5fb0" stop-opacity=".55"/><stop offset=".75" stop-color="#14122a" stop-opacity=".2"/><stop offset="1" stop-color="#0a1120" stop-opacity="0"/></linearGradient>
+    <linearGradient id="figO" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e3b35c" stop-opacity=".9"/><stop offset=".7" stop-color="#5a3a10" stop-opacity=".25"/><stop offset="1" stop-color="#0a1120" stop-opacity="0"/></linearGradient>
     <radialGradient id="glow" cx=".72" cy=".42" r=".55"><stop offset="0" stop-color="#2a4f86" stop-opacity=".55"/><stop offset="1" stop-color="#0a1120" stop-opacity="0"/></radialGradient>
-    <pattern id="hexgrid" width="60" height="104" patternUnits="userSpaceOnUse"><path d="M30 0l30 17v35L30 69 0 52V17zM30 69v35" fill="none" stroke="#9fc2ff" stroke-opacity=".05" stroke-width="1.5"/></pattern>
+    <pattern id="hexgrid" width="60" height="104" patternUnits="userSpaceOnUse"><path d="M30 0l30 17v35L30 69 0 52V17zM30 69v35" fill="none" stroke="#e3b35c" stroke-opacity=".035" stroke-width="1.5"/></pattern>
   </defs>
-  <rect width="1600" height="900" fill="url(#glow)"/>
   <rect width="1600" height="900" fill="url(#hexgrid)"/>
   <g class="figs">
     <path class="fig f1" d="${FIG}" fill="url(#figB)" transform="translate(880 330) scale(1.15)"/>
@@ -117,8 +173,6 @@ const HOME_ART = /* html */ `
     <path class="fig f3" d="${FIG}" fill="url(#figB)" transform="translate(1060 250) scale(1.45)"/>
     <path class="fig f4 real" d="${FIG}" fill="url(#figO)" transform="translate(1180 200) scale(1.7)"/>
   </g>
-  <path d="M0 760L1600 660V900H0z" fill="#0b2a6e" opacity=".75"/>
-  <path d="M0 760L1600 660" stroke="#0b1d45" stroke-width="6" fill="none"/>
 </svg>`;
 
 const MODE_ART = (a, b) => /* html */ `
@@ -129,6 +183,7 @@ const MODE_ART = (a, b) => /* html */ `
 
 const TEMPLATE = /* html */ `
 <section id="menu" class="screen home">
+  ${GOTHIC_BG('home-bg', 'hb')}
   ${HOME_ART}
   <div class="home-content">
     <div class="logo">
@@ -155,6 +210,7 @@ const TEMPLATE = /* html */ `
 </section>
 
 <section id="codex" class="screen codex hidden">
+  ${GOTHIC_BG('home-bg codex-bg', 'cb')}
   <header class="page-head">
     <button class="back-link" data-nav="main">${ICONS.back()}<span>홈</span></button>
     <h2 class="section-title">구슬 도감</h2>
@@ -172,9 +228,13 @@ const TEMPLATE = /* html */ `
 </section>
 
 <section id="game" class="screen game hidden">
+  ${GOTHIC_BG('game-bg', 'gg')}
   <header class="hud">
     <div class="team-plate p0" id="plate0"></div>
-    <div class="hud-center"><span class="hud-turn" id="turnLabel"></span><span class="hud-sub" id="turnSub"></span></div>
+    <div class="hud-center">
+      <span class="hud-title" aria-hidden="true"><i></i>SEVEN SHADOWS<i></i></span>
+      <div class="hud-banner"><span class="hud-mode" id="hudMode"></span><span class="hud-turn" id="turnLabel"></span><span class="hud-sub" id="turnSub"></span></div>
+    </div>
     <div class="team-plate p1" id="plate1"></div>
     <div class="hud-tools">
       <button class="icon-btn" data-open-rules title="게임 방법">${ICONS.rules()}</button>
@@ -183,6 +243,10 @@ const TEMPLATE = /* html */ `
     </div>
   </header>
   <main class="body">
+    <aside class="side side-l" id="sideL">
+      <div class="wheel-dock" id="wheelDock"></div>
+      <div class="tray" id="tray"></div>
+    </aside>
     <section class="stage" id="stage">
       <p class="hint" id="hint"></p>
       <div class="stage-row">
@@ -197,14 +261,13 @@ const TEMPLATE = /* html */ `
           <div class="layer" id="unitLayer"></div>
         </div>
       </div>
-      <div class="wheel-dock" id="wheelDock"></div>
       </div>
-    </section>
-    <aside class="sidebar">
-      <section class="panel turn-panel">
+      <section class="panel turn-panel" id="turnPanel">
         <div class="panel-head"><span id="turnWho"></span><span class="ap" id="ap"></span></div>
         <div class="actions" id="actions"></div>
       </section>
+    </section>
+    <aside class="sidebar side side-r">
       <section class="panel wheel-panel">
         <div class="panel-head"><span class="label" id="oppWheelLabel">원판 도착 순서</span><span class="next-fire" id="oppNext"></span></div>
         <ol class="arrivals" id="oppWheel"></ol>
@@ -215,7 +278,6 @@ const TEMPLATE = /* html */ `
       </section>
     </aside>
   </main>
-  <footer class="tray" id="tray"></footer>
 </section>
 
 <div id="curtain" class="overlay curtain hidden"><div class="curtain-inner"><span class="curtain-bar"></span><h2></h2><p></p><span class="btn primary">준비 완료</span></div></div>
@@ -281,6 +343,9 @@ export function createUI(root, ctl) {
     log: $('#log'),
     turnLabel: $('#turnLabel'),
     turnSub: $('#turnSub'),
+    hudMode: $('#hudMode'),
+    sideL: $('#sideL'),
+    turnPanel: $('#turnPanel'),
     plates: [$('#plate0'), $('#plate1')],
     turnWho: $('#turnWho'),
     ap: $('#ap'),
@@ -346,17 +411,20 @@ export function createUI(root, ctl) {
       el.game.style.setProperty('--wsize', `${Math.round(Math.min(window.innerWidth * 0.62, 300))}px`);
       return;
     }
-    // 보드 프레임(약 17px x 2) + 좌표 라벨 + 원판 간격만큼 뺀다
-    const w = el.stage.clientWidth - 40 - 44 - 70;
-    const h = el.stage.clientHeight - 64 - 60;
+    // 가운데 열: 안내 줄 + 보드 + 아래 행동 바. 보드 프레임(약 20px x 2) + 좌표 라벨(18px + 간격)만큼 뺀다
+    const w = el.stage.clientWidth - 24 - 48;
+    const h = el.stage.clientHeight - el.hint.offsetHeight - el.turnPanel.offsetHeight - 24 - 24 - 48;
     // 육각 칸 폭 = --cell, 보드 = (N + 0.5) 폭 x BOARD_H/100 높이
-    const cell = Math.max(28, Math.floor(Math.min(h / (BOARD_H / 100), w / (N + 0.5 + N * WHEEL_RATIO * 1.12))));
+    const cell = Math.max(26, Math.floor(Math.min(h / (BOARD_H / 100), w / (N + 0.5))));
     el.game.style.setProperty('--cell', `${cell}px`);
-    // 원판 아래 12시 구슬 설명 + 버튼(약 280px)이 들어갈 높이는 남긴다
-    const wsize = Math.max(200, Math.min(cell * N * WHEEL_RATIO, (el.stage.clientHeight - 66 - 280) / 1.05));
+    // 왼쪽 열: 보유 구슬 + 원판 패널 여백/머리말(70) + 12시 구슬 설명과 버튼(약 150) + 간격을 뺀 높이
+    const sw = el.sideL.clientWidth - 70;
+    const sh = (el.sideL.clientHeight - el.tray.offsetHeight - 12 - 70 - 150 - 24) / 1.08;
+    const wsize = Math.max(150, Math.min(sw, sh, 330));
     el.game.style.setProperty('--wsize', `${Math.round(wsize)}px`);
   };
   new ResizeObserver(fit).observe(el.stage);
+  new ResizeObserver(fit).observe(el.sideL);
   window.addEventListener('resize', fit);
 
   // 터치: 상대 말을 길게 누르면 메모 (우클릭 대신)
@@ -539,11 +607,16 @@ export function createUI(root, ctl) {
   function renderHud(s) {
     const PH = { setup: ['준비', '본체 지정'], order: ['준비', '배치 순서 선택'], placement: ['배치', `${playerName(s.current)} 배치 중`] };
     el.turnLabel.textContent = PH[s.phase] ? PH[s.phase][0] : s.phase === 'over' ? '종료' : `턴 ${s.turn}`;
+    const mine = meOf(s);
+    const turnOf = (p) =>
+      mine === null ? `${playerName(p)} 차례` : p === mine ? '내 차례' : s.mode === 'ai' ? '컴퓨터 차례' : '상대 차례';
     el.turnSub.textContent = PH[s.phase]
       ? PH[s.phase][1]
       : s.phase === 'play'
-        ? `${playerName(s.current)} 차례`
+        ? turnOf(s.current)
         : `${playerName(s.winner)} 승리`;
+    el.hudMode.textContent = { ai: '컴퓨터 대전', hotseat: '로컬 대전', online: '온라인 대전' }[s.mode] || '';
+    el.game.classList.toggle('my-turn', s.phase === 'play' && (mine === null || s.current === mine));
     for (const p of [0, 1]) {
       const pc = s.cards[p];
       const left = CONFIG.REALS - realsLost(s, p); // 처형된 본체 수는 공개 정보
@@ -554,12 +627,13 @@ export function createUI(root, ctl) {
       const alive = aliveUnits(s, p).length;
       el.plates[p].classList.toggle('active', active);
       el.plates[p].innerHTML = `
+        <div class="plate-portrait">${SHADOW_FIG}</div>
         <div class="plate-id"><b>${playerName(p)}</b><small>${tag}</small></div>
-        <div class="plate-energy"><span class="segs">${segs}</span><small>본체 ${left}/${CONFIG.REALS}</small></div>
+        <div class="plate-energy"><span class="segs">${segs}</span><small>본체 <em>${left}/${CONFIG.REALS}</em></small></div>
         <div class="plate-miss" title="남은 처형 기회 (게임 전체 ${CONFIG.EXECUTE_CHANCES}번)">${Array.from(
           { length: CONFIG.EXECUTE_CHANCES },
           (_, k) => `<i class="${k < s.execLeft[p] ? 'on' : ''}"></i>`,
-        ).join('')}<small>처형 ${s.execLeft[p]}</small></div>
+        ).join('')}<small>처형 <em>${s.execLeft[p]}/${CONFIG.EXECUTE_CHANCES}</em></small></div>
         <div class="plate-stats">
           <span title="남은 말"><em class="mini-hex"></em>${alive}</span>
           ${s.phase === 'setup' ? '' : `<span title="보유 구슬">${ICONS.hand()}${pc.hand.length}</span><span title="주머니">${ICONS.deck()}${pc.deck.length}</span>`}
@@ -996,7 +1070,7 @@ export function createUI(root, ctl) {
             ? '<span class="thinking"><i></i><i></i><i></i></span>상대 차례입니다'
             : '';
     } else if (s.phase === 'order') {
-      h = `<b>배치 순서</b>${MOBILE() ? '아래' : '오른쪽'} 패널에서 누가 먼저 원판에 구슬을 놓을지 고르세요.`;
+      h = `<b>배치 순서</b>아래 패널에서 누가 먼저 원판에 구슬을 놓을지 고르세요.`;
     } else if (s.phase === 'placement') {
       h = ui.pending
         ? `<b>${CARD_DEFS[ui.pending.type].name}</b>놓을 원판 빈 칸을 고르세요.<span class="esc">Esc 취소</span>`
@@ -1018,7 +1092,7 @@ export function createUI(root, ctl) {
       h = ui.selected ? `<b>처형</b>${ui.selected}가 공격할 상대 말을 고르세요.` : '<b>처형</b>공격할 내 말을 고르세요.';
       h += '<span class="esc">Esc 취소</span>';
     } else if (s.armed && !ui.selected) {
-      h = `<b>${CARD_DEFS[s.armed.type].name}</b>12시 구슬의 능력을 쓸 수 있습니다. ${MOBILE() ? '' : '오른쪽 '}금색 버튼을 누르세요. 구슬은 원판에 남습니다.`;
+      h = `<b>${CARD_DEFS[s.armed.type].name}</b>12시 구슬의 능력을 쓸 수 있습니다. 아래 금색 버튼을 누르세요. 구슬은 원판에 남습니다.`;
     } else if (s.ap <= 0) {
       h = executeOptions(s).length
         ? `AP를 모두 썼습니다. 처형(AP 없음, 기회 ${s.execLeft[s.current]}번 남음)을 하거나 턴을 종료하세요.`

@@ -11,6 +11,8 @@
     "simulate": "node tools/simulate.mjs 200"
   },
   "dependencies": {
+    "@fontsource/cinzel": "^5.3.1",
+    "@fontsource/nanum-myeongjo": "^5.3.1",
     "peerjs": "^1.5.5"
   },
   "devDependencies": {
