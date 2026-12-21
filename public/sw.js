@@ -1,5 +1,5 @@
 // 설치한 앱이 인터넷 없이도 열리도록: 같은 사이트 파일을 저장해 두고, 접속되면 새 파일로 갱신한다
-const CACHE = 'shadows-v7';
+const CACHE = 'shadows-v8';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest'])).then(() => self.skipWaiting()));
@@ -22,7 +22,8 @@ self.addEventListener('fetch', (e) => {
   // 페이지는 새 버전을 먼저(오프라인이면 저장본), 나머지 파일은 저장본을 먼저 쓰고 뒤에서 갱신
   if (req.mode === 'navigate') {
     e.respondWith(
-      fetch(req)
+      // 브라우저에 남은 옛 페이지(GitHub Pages 는 10분 동안 재사용)를 건너뛰고 늘 새로 받는다
+      fetch(req, { cache: 'no-store' })
         .then((res) => {
           caches.open(CACHE).then((c) => c.put('./index.html', res.clone()));
           return res;
