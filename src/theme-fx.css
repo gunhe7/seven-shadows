@@ -158,40 +158,50 @@
   100% { transform: translateY(0) rotateX(2020deg); }
 }
 @keyframes coinShadow { 45% { transform: scale(0.45); opacity: 0.4; } }
-/* 두께: 얇은 원판을 여러 장 겹쳐 톱니 무늬 테두리를 만든다 */
+/* 두께: 얇은 원판을 겹쳐 톱니 테두리를 만든다. 위는 밝고 아래는 어두운 금속 */
 .coin-edge {
   position: absolute; inset: 0; border-radius: 50%; transform: translateZ(var(--z));
-  background: repeating-conic-gradient(from 0deg, #8a6426 0 2.5deg, #e7c272 2.5deg 4deg, #6d4a17 4deg 5deg);
-  box-shadow: inset 0 0 0 3px #4a3110;
+  background:
+    linear-gradient(180deg, rgba(255, 246, 214, 0.35), transparent 40%, rgba(0, 0, 0, 0.45)),
+    repeating-conic-gradient(from 0deg, #7a5520 0 1.6deg, #f2d48a 1.6deg 2.6deg, #5b3c12 2.6deg 3.6deg);
+  box-shadow: inset 0 0 0 2px #3a250a;
 }
+/* 면: 광택 금 테두리(빗각) + 안쪽 색 금속 메달(동심원 결) */
 .coin-face {
   position: absolute; inset: 0; border-radius: 50%; display: grid; place-items: center; overflow: hidden;
   backface-visibility: hidden; transform: translateZ(8px);
-  /* 금 테두리 + 안쪽 색 메달 */
   background:
-    radial-gradient(circle closest-side, var(--c1) 0 52%, var(--c2) 66%, var(--c3) 70%, transparent 71%),
-    radial-gradient(circle closest-side, transparent 0 70%, #6d4a17 71%, #f6dc9a 75%, #b4893a 82%, #f1d38a 90%, #5c3d12 97%, transparent 100%);
-  box-shadow: 0 0 0 1px #2a1d0a;
+    radial-gradient(circle at 34% 26%, rgba(255, 255, 255, 0.55), transparent 32%),
+    repeating-radial-gradient(circle, rgba(255, 255, 255, 0.07) 0 1px, transparent 1px 2.5px),
+    conic-gradient(from 210deg, #fff3c8, #c89434 9%, #6a4513 20%, #e8c068 31%, #fff6d4 40%, #a8742a 52%, #4a2f0b 63%, #d6aa52 75%, #fff0bf 86%, #b9873a 94%, #fff3c8);
+  box-shadow: inset 0 0 0 1px #3a250a, inset 0 2px 2px rgba(255, 250, 225, 0.75), inset 0 -3px 4px rgba(40, 22, 0, 0.7), 0 0 0 1px #2a1a06;
 }
 .coin-face.f1 { transform: rotateX(180deg) translateZ(8px); }
-/* 내 면은 파랑, 상대 면은 빨강 (팀 색과 같다) */
-.coin-face { --c1: #ff7a6e; --c2: #c2202c; --c3: #4d0a10; --glow: #ff5a52; }
-.coin.me-0 .f0, .coin.me-1 .f1 { --c1: #8fc3ff; --c2: #2459c9; --c3: #0b1d4d; --glow: #5c97ff; }
+.coin-face { --c1: #ffc2b6; --c2: #d8303f; --c3: #5a0a14; --c4: #ff8a7c; --glow: #ff5a52; }
+.coin.me-0 .f0, .coin.me-1 .f1 { --c1: #d2e8ff; --c2: #2f72e6; --c3: #0a2364; --c4: #7fb6ff; --glow: #5c97ff; }
+.cf-core {
+  position: absolute; inset: 13%; border-radius: 50%; display: grid; place-items: center;
+  background:
+    radial-gradient(circle at 36% 28%, rgba(255, 255, 255, 0.5), transparent 38%),
+    repeating-radial-gradient(circle, rgba(255, 255, 255, 0.09) 0 1px, rgba(0, 0, 0, 0.06) 1px 2px, transparent 2px 3px),
+    conic-gradient(from 200deg, var(--c1), var(--c2) 12%, var(--c3) 26%, var(--c4) 38%, var(--c1) 46%, var(--c2) 58%, var(--c3) 72%, var(--c4) 86%, var(--c1));
+  box-shadow: inset 0 3px 6px rgba(0, 0, 0, 0.65), inset 0 -2px 3px rgba(255, 255, 255, 0.35), 0 0 0 1.5px #2a1a06, 0 1px 0 2px rgba(255, 240, 200, 0.5);
+}
 .cf-ring {
-  position: absolute; inset: 22%; border-radius: 50%;
-  border: 2px dashed rgba(255, 236, 190, 0.55); box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.25);
+  position: absolute; inset: 13%; border-radius: 50%;
+  border: 1.5px dotted rgba(255, 245, 220, 0.6); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.22);
 }
+/* 글자: 눌러 찍은 금속 (위 어둡고 아래 밝은 테두리) */
 .coin-face em {
-  position: relative; font-style: normal; font-family: 'Cinzel', serif; font-weight: 800; font-size: 30px; color: #fff3d6;
-  text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.35), 0 0 10px var(--glow);
+  position: relative; font-style: normal; font-family: 'Cinzel', serif; font-weight: 900; font-size: 29px; letter-spacing: 0.02em;
+  background: linear-gradient(180deg, #ffffff 0%, #f4f6ff 38%, #b7c2da 52%, #ffffff 78%, #d9def0 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 -1px 0 rgba(0, 0, 0, 0.7)) drop-shadow(0 1px 0 rgba(255, 255, 255, 0.4)) drop-shadow(0 0 6px var(--glow));
 }
-/* 빛 반사: 비스듬한 하이라이트가 돌 때마다 훑고 지나간다 */
+/* 반사광: 동전 각도가 빛과 맞을 때 coin.js 가 밝힌다 */
 .cf-shine {
-  position: absolute; inset: -20%;
-  background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.55) 45%, transparent 55%), radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.5), transparent 30%);
-  animation: coinShine 0.5s linear 4;
-}
-@keyframes coinShine { 0% { transform: translateX(-40%); } 100% { transform: translateX(40%); } }.coin-result, .coin-toss .alert-btns { opacity: 0; transform: translateY(8px); transition: opacity 0.35s, transform 0.35s; pointer-events: none; }
+  position: absolute; inset: -20%; opacity: 0; mix-blend-mode: screen; pointer-events: none;
+  background: linear-gradient(112deg, transparent 32%, rgba(255, 255, 255, 0.85) 46%, rgba(255, 248, 225, 0.4) 52%, transparent 62%);
+}.coin-result, .coin-toss .alert-btns { opacity: 0; transform: translateY(8px); transition: opacity 0.35s, transform 0.35s; pointer-events: none; }
 .coin-toss.landed .coin-result, .coin-toss.landed .alert-btns { opacity: 1; transform: none; pointer-events: auto; }
 .coin-toss.landed .coin.land-0 .f0, .coin-toss.landed .coin.land-1 .f1 { box-shadow: 0 0 0 1px #2a1d0a, 0 0 30px var(--glow); }
 

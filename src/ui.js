@@ -1,7 +1,8 @@
 // UI: 홈 / 구슬 도감 / 게임(HUD, 보드, 사이드바, 구슬 트레이) / 오버레이
 // 게임 상태는 읽기만 하고, 변경은 항상 ctl.act(action) 으로 규칙 엔진에 보낸다.
 import { CONFIG, DECK_SIZE } from './config.js';
-import { sfx, isMuted, setMuted, initMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
+import { planCoin, animateCoin } from './coin.js';
+import { sfx, coinSound, isMuted, setMuted, initMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
 import {
   N,
   COL_LABELS,
@@ -2473,8 +2474,8 @@ export function createUI(root, ctl) {
         '동전 던지기',
         `<span class="coin-stage"><span class="coin-shadow"></span><span class="coin land-${s.blue} me-${blueSide}">
            ${Array.from({ length: 15 }, (_, i) => `<span class="coin-edge" style="--z:${i - 7}px"></span>`).join('')}
-           <span class="coin-face f0"><i class="cf-ring"></i><em>P1</em><i class="cf-shine"></i></span>
-           <span class="coin-face f1"><i class="cf-ring"></i><em>P2</em><i class="cf-shine"></i></span>
+           <span class="coin-face f0"><i class="cf-core"><i class="cf-ring"></i><em>P1</em></i><i class="cf-shine"></i></span>
+           <span class="coin-face f1"><i class="cf-core"><i class="cf-ring"></i><em>P2</em></i><i class="cf-shine"></i></span>
          </span></span>
          <span class="coin-result">${you}<br>후공부터 번갈아 공용 원판에 구슬을 놓고, 배치가 끝나면 선공부터 시작합니다.</span>`,
         [{ label: '확인', cls: 'primary', onClick: resolve }],
@@ -2482,13 +2483,14 @@ export function createUI(root, ctl) {
       const box = el.modal.querySelector('.alert');
       box.classList.add('coin-toss');
       box.classList.remove('landed');
-      sfx('coinFlick');
-      // 탁자에 처음 닿는 순간(애니메이션 80%)에 착지 소리, 다 멈추면 결과 표시
-      setTimeout(() => coinPending === resolve && sfx('coin'), 1680);
+      // 움직임과 소리는 같은 계획(부딪히는 시각 목록)에서 나온다
+      const plan = planCoin(s.blue);
+      const lag = coinSound(plan.impacts);
+      animateCoin(box.querySelector('.coin-stage'), plan, lag);
       setTimeout(() => {
         if (coinPending !== resolve) return;
         box.classList.add('landed');
-      }, 2100);
+      }, plan.landMs + lag);
     });
   }
   /** 턴 시작 표시: 화면 가운데를 가로지르는 큰 띠 (내 턴 / 상대 턴). 끝나면 풀리는 Promise */

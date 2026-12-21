@@ -276,25 +276,6 @@ const SFX = {
     brass(c, [N.A3], { dur: 0.28, vol: 0.08, at: 0.12, bright: 1200 });
     brass(c, [N.Bb3 * 0.94], { dur: 0.5, vol: 0.08, at: 0.38, bright: 900 });
   },
-  // 동전 튕기기: 엄지로 튕기는 금속 핑 + 공중에서 도는 희미한 떨림
-  coinFlick: (c) => {
-    noise(c, { dur: 0.02, vol: 0.12, type: 'highpass', freq: 3000, rev: 0 });
-    clink(c, { vol: 0.16, dur: 1.1, base: 4100 });
-    for (let i = 0; i < 9; i++) clink(c, { vol: 0.012 * (1 - i / 10), dur: 0.12, base: 4100, at: 0.12 + i * 0.13 });
-  },
-  // 동전 착지: 탁자에 부딪혀 튀고(팅.. 팅) 눕기 직전 빨라지는 떨림(따르르르)
-  coin: (c) => {
-    clink(c, { vol: 0.2, dur: 0.9, base: 3700, hit: 0.22 });
-    clink(c, { vol: 0.12, dur: 0.6, base: 3700, at: 0.42, hit: 0.14 });
-    let t = 0.62;
-    let gap = 0.09;
-    for (let i = 0; i < 14; i++) {
-      clink(c, { vol: 0.07 * (1 - i / 16), dur: 0.12, base: 3700 + (i % 2) * 60, at: t, hit: 0.06 });
-      t += gap;
-      gap *= 0.86;
-    }
-    noise(c, { dur: 0.05, vol: 0.05, type: 'lowpass', freq: 900, at: t, rev: 0.1 });
-  },
   // 내 턴: 짧고 단정한 금관 한 화음 + 작은 북
   turn: (c) => {
     tone(c, { freq: 120, to: 70, dur: 0.3, type: 'sine', vol: 0.3, rev: 0.15 });
@@ -356,6 +337,42 @@ const SFX = {
 
 /** 효과음 재생. 같은 소리가 너무 촘촘히 겹치지 않도록 40ms 간격 제한 */
 const last = {};
+/**
+ * 동전 던지기 소리: coin.js 가 계산한 '부딪히는 순간' 목록 그대로 일정을 잡는다.
+ * 반환값: 소리가 실제로 스피커에 나오기까지의 지연(ms) - 화면 움직임을 이만큼 늦춰 맞춘다.
+ */
+export function coinSound(impacts) {
+  if (muted) return 0;
+  try {
+    const c = ac();
+    if (!c) return 0;
+    // 엄지로 튕기는 핑 + 공중에서 도는 바람 소리(올라갔다 내려옴)
+    noise(c, { dur: 0.02, vol: 0.14, type: 'highpass', freq: 3000, rev: 0 });
+    clink(c, { vol: 0.13, dur: 0.9, base: 4300, hit: 0.1 });
+    noise(c, { dur: 0.5, vol: 0.035, freq: 2500, to: 4200, q: 3, attack: 0.4, at: 0.05, rev: 0.1 });
+    noise(c, { dur: 0.45, vol: 0.035, freq: 4200, to: 2400, q: 3, attack: 0.02, at: 0.5, rev: 0.1 });
+    let k = 0;
+    for (const { t, s, kind } of impacts) {
+      const base = 3650 + ((k++ * 137) % 5) * 40; // 부딪힐 때마다 울림이 조금씩 다르다
+      if (kind === 'bounce') {
+        // 금속 울림 + 탁자(나무)를 치는 둔한 톡
+        clink(c, { vol: 0.22 * s, dur: 0.35 + 0.6 * s, base, at: t, hit: 0.24 * s });
+        tone(c, { freq: 240, to: 110, dur: 0.07, type: 'sine', vol: 0.32 * s, at: t, attack: 0.001, rev: 0.08 });
+        noise(c, { dur: 0.04, vol: 0.12 * s, type: 'lowpass', freq: 1400, at: t, attack: 0.001, rev: 0.05 });
+      } else if (kind === 'wobble') {
+        clink(c, { vol: 0.02 + 0.07 * s, dur: 0.09 + 0.12 * s, base: base + 120, at: t, hit: 0.03 + 0.08 * s });
+      } else {
+        // 완전히 눕는 순간: 짧고 낮은 착
+        noise(c, { dur: 0.06, vol: 0.07, type: 'lowpass', freq: 900, at: t, attack: 0.001, rev: 0.06 });
+        tone(c, { freq: 180, to: 120, dur: 0.06, type: 'sine', vol: 0.12, at: t, attack: 0.001, rev: 0.05 });
+      }
+    }
+    return Math.round(((c.outputLatency || 0) + (c.baseLatency || 0)) * 1000);
+  } catch {
+    return 0;
+  }
+}
+
 export function sfx(name) {
   if (muted || !SFX[name]) return;
   const now = performance.now();
