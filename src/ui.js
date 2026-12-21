@@ -668,8 +668,10 @@ export function createUI(root, ctl) {
 
   function cellFromEvent(e) {
     const rect = el.board.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * BOARD_W;
-    const y = ((e.clientY - rect.top) / rect.height) * BOARD_H;
+    let x = ((e.clientX - rect.left) / rect.width) * BOARD_W;
+    let y = ((e.clientY - rect.top) / rect.height) * BOARD_H;
+    // 판을 돌려 보는 중이면 화면 위치를 판 좌표로 되돌린다
+    if (el.game.classList.contains('flip-board')) [x, y] = [BOARD_W - x, BOARD_H - y];
     let best = null;
     for (let r = 0; r < N; r++)
       for (let c = 0; c < N; c++) {
@@ -774,6 +776,14 @@ export function createUI(root, ctl) {
     }
     // 팀 색은 처음부터 고정: 화면을 보는 내가 언제나 파랑 (온라인에서 내가 P2면 색을 맞바꾼다)
     el.game.classList.toggle('swap-colors', meOf(s) === 1);
+    // 온라인에서 P2는 판을 180도 돌려 본다 (마주 앉은 것처럼 내 말이 언제나 아래쪽)
+    const flip = meOf(s) === 1;
+    if (el.game.classList.contains('flip-board') !== flip) {
+      el.game.classList.toggle('flip-board', flip);
+      const cols = [...COL_LABELS];
+      el.game.querySelectorAll('.col-labels span').forEach((x, i) => (x.textContent = flip ? cols[N - 1 - i] : cols[i]));
+      el.game.querySelectorAll('.row-labels span').forEach((x, i) => (x.textContent = flip ? N - i : i + 1));
+    }
     if (ui.selected) {
       const su = getUnit(s, ui.selected);
       if (!su || !su.alive || su.owner !== (placing ? s.setupPlayer : s.current)) ui.selected = null;

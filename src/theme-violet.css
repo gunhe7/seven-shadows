@@ -384,3 +384,8 @@
 .set-vol input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -6px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #fff3cf, #f6dc9a 40%, #b08436); box-shadow: 0 0 0 2px #2a1d44, 0 0 10px var(--violet-glow); }
 .set-vol input[type='range']::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #fff3cf, #f6dc9a 40%, #b08436); box-shadow: 0 0 0 2px #2a1d44, 0 0 10px var(--violet-glow); }
 .set-vol input[type='range']:focus-visible { outline: 2px solid #d9b26a; outline-offset: 2px; border-radius: 6px; }
+
+/* -- 온라인 P2: 판을 180도 돌려 본다. 말과 숫자는 다시 똑바로 세운다 -- */
+.flip-board .board { rotate: 180deg; }
+.flip-board .unit, .flip-board .barrier > span, .flip-board .scan-mark span, .flip-board .hexmark > * { rotate: 180deg; }
+.flip-board .row-labels span:nth-child(even) { transform: translateX(calc(var(--cell) * -0.12)); }
