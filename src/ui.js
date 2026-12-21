@@ -19,6 +19,7 @@ import {
   isReal,
   realsLost,
   colorName,
+  coordLabel,
 } from './state.js';
 import {
   executeOptions,
@@ -30,6 +31,7 @@ import {
   canDraw,
   receiverOf,
   legalMoves,
+  canPutType,
 } from './rules.js';
 import {
   CARD_DEFS,
@@ -298,7 +300,7 @@ const TEMPLATE = /* html */ `
       <li><b>목표</b>상대 본체 ${CONFIG.REALS}기를 모두 처형하면 승리합니다.</li>
       <li><b>준비</b>중앙선 기준 자기 진영(4줄)에 매 게임 무작위로 놓이는 말 ${UNITS_PER_SIDE}개 중 ${CONFIG.REALS}개를 몰래 본체로 정합니다. 나머지는 분신입니다.</li>
       <li><b>시작</b>각자 구슬 ${CONFIG.HAND_START}개를 받고 동전 던지기로 블루(선공)와 레드를 정합니다. 레드가 누가 먼저 배치할지 정하고, 번갈아 1개씩 공용 원판에 구슬을 놓습니다. 배치가 끝나면 블루부터 시작합니다.</li>
-      <li><b>공용 원판</b>원판 ${CONFIG.WHEEL_SLOTS}칸 하나를 둘이 함께 씁니다. 매 턴 시작마다 시계 방향으로 1칸 돌고, 12시에 온 구슬의 능력을 <b>그 턴의 플레이어</b>가 사용합니다(누가 놓았는지 상관없음). <b>구슬은 원판에서 사라지지 않고</b> 계속 돌며 ${CONFIG.WHEEL_SLOTS}턴마다 다시 12시에 옵니다. 칸이 ${CONFIG.WHEEL_SLOTS}개(홀수)라 한 바퀴마다 <b>쓰는 사람이 번갈아 바뀝니다</b>. 게임 시작 때 한 칸에는 무작위 특수 구슬이 미리 놓여 있습니다. 칸의 숫자는 도착까지 남은 턴, 색은 그때 쓰게 될 플레이어입니다.</li>
+      <li><b>공용 원판</b>원판 ${CONFIG.WHEEL_SLOTS}칸 하나를 둘이 함께 씁니다. 매 턴 시작마다 시계 방향으로 1칸 돌고, 12시에 온 구슬의 능력을 <b>그 턴의 플레이어</b>가 사용합니다(누가 놓았는지 상관없음). <b>구슬은 원판에서 사라지지 않고</b> 계속 돌며 ${CONFIG.WHEEL_SLOTS}턴마다 다시 12시에 옵니다. 칸이 ${CONFIG.WHEEL_SLOTS}개(홀수)라 한 바퀴마다 <b>쓰는 사람이 번갈아 바뀝니다</b>. 게임 시작 때 한 칸에는 무작위 특수 구슬이 미리 놓여 있습니다. 칸의 숫자는 도착까지 남은 턴, 색은 그때 쓰게 될 플레이어입니다. <b>같은 구슬은 한 원판에 최대 ${CONFIG.WHEEL_SAME_MAX}개</b>까지만 놓을 수 있습니다.</li>
       <li><b>턴</b>매 턴 <b>행동력(AP) ${CONFIG.AP_PER_TURN}</b>. <b>말 1칸 이동</b>(맞닿은 빈칸)은 1 AP, <b>구슬 뽑기</b>는 ${CONFIG.DRAW_AP} AP, <b>원판에 구슬 놓기</b>는 ${CONFIG.LOAD_AP} AP입니다. 보유 구슬을 원판 칸에 끌어다 놓으면 그 칸의 구슬과 <b>교체</b>되고, 빠진 구슬은 <b>내 주머니</b>로 섞여 들어갑니다(12시 칸 제외).</li>
       <li><b>보드</b>벌집 모양의 육각 칸입니다. 한 칸에 맞닿은 칸은 6개입니다.</li>
       <li><b>처형</b>내 차례에 <b>한 번</b>, <b>AP 없이</b> 처형할 수 있습니다. <b>내 말과 맞닿은</b> 상대 말 하나를 고릅니다. 처형 기회는 <b>게임 전체에서 ${CONFIG.EXECUTE_CHANCES}번</b>이고, 맞히든 빗나가든 1번씩 씁니다. 대상이 본체면 그 본체가 쓰러집니다. 분신이면 <b>대상만 사라지고</b> 턴이 끝납니다. 남은 기회가 상대의 남은 본체 수보다 적어지면(더 이길 수 없으면) <b>패배</b>합니다.</li>
@@ -829,7 +831,7 @@ export function createUI(root, ctl) {
     const playable = armed && cardPlayable(s, me, armed.type);
     const hero = armed
       ? `<button class="gbtn hero ${playable ? 'live' : ''} ${ui.tool === 'card' ? 'active' : ''}" data-act="use" style="${orbStyle(armed.type)}">
-          <span class="gb-orb"></span>
+          <span class="gb-orb">${CARD_ICON[armed.type]}</span>
           <span class="gb-hero-text"><small>12시 구슬</small><b>${CARD_DEFS[armed.type].name}</b><em>${playable ? '눌러서 사용' : '쓸 대상 없음'}</em></span>
           ${cost(0)}
         </button>`
@@ -857,8 +859,12 @@ export function createUI(root, ctl) {
 
   /** 보유 구슬을 끌어다 놓을 수 있는 원판 칸: 배치 단계 = 빈 칸, 본 게임 = 12시 외 모든 칸(교체) */
   function canDropOn(s, i) {
-    if (s.phase === 'placement') return !s.wheel[i];
-    return s.phase === 'play' && i !== 0;
+    const ok = s.phase === 'placement' ? !s.wheel[i] : s.phase === 'play' && i !== 0;
+    if (!ok) return false;
+    // 같은 구슬은 원판에 최대 WHEEL_SAME_MAX 개: 고른(끌고 있는) 구슬 기준으로 막는다
+    const uid = (ui.pending && ui.pending.uid) || ui.drag;
+    const card = uid && s.cards[s.current].hand.find((c) => c.uid === uid);
+    return !card || canPutType(s, s.current, card.type, i);
   }
 
   function renderTray(s, vw, interact) {
@@ -1133,15 +1139,156 @@ export function createUI(root, ctl) {
     ui.logKey = k;
     el.log.innerHTML = s.log
       .map((e) => {
-        if (e.type === 'turnStart') return `<li class="turn-sep p${e.player}"><span>턴 ${e.turn}</span><b>${playerName(e.player)}</b></li>`;
+        if (e.type === 'turnStart')
+          return `<li class="turn-sep p${e.player}"><span>턴 ${e.turn}</span><b>${logWho(s, e.player, true)}</b></li>`;
         const chips = e.privates
           .filter((p) => vw === 'all' || p.player === vw)
-          .map((p) => `<span class="chip k-${p.kind}">${vw === 'all' ? playerName(p.player) + ' ' : ''}${p.text}</span>`)
+          .map((p) => `<span class="chip k-${p.kind}"><small>${vw === 'all' ? playerName(p.player) + '만 앎' : '나만 보임'}</small>${p.text}</span>`)
           .join('');
-        return `<li class="entry t-${e.type} p${e.player}"><span class="log-ic">${logIcon(e)}</span><span class="txt">${fmtText(e.text)}</span>${chips}</li>`;
+        const line = e.d ? logLine(s, e) : null;
+        if (!line) return `<li class="entry t-${e.type} p${e.player}"><span class="log-ic">${logIcon(e)}</span><span class="txt">${fmtText(e.text)}</span>${chips}</li>`;
+        return `<li class="entry lg t-${e.type} p${e.player} ${line.cls || ''}">
+          <span class="log-ic">${logIcon(e)}</span>
+          <div class="lg-body"><span class="lg-tag">${line.tag}</span><p class="lg-main">${line.main}</p>${line.sub ? `<p class="lg-sub">${line.sub}</p>` : ''}${chips ? `<div class="lg-chips">${chips}</div>` : ''}</div>
+        </li>`;
       })
       .join('');
     el.log.scrollTop = el.log.scrollHeight;
+  }
+
+  /** 기록 속 '누가': 컴퓨터 대전 = 나 / 컴퓨터, 온라인 = 나 / 상대, 로컬 대전 = P1 / P2 */
+  function logWho(s, p, turn = false) {
+    const me = meOf(s);
+    const name = me === null ? playerName(p) : p === me ? '나' : s.mode === 'ai' ? '컴퓨터' : '상대';
+    return turn ? `${name}의 차례` : `<b class="who p${p}">${name}</b>`;
+  }
+  /** 받침에 맞는 조사: pair = '이/가', '을/를', '은/는', '과/와', '으로/로' (앞 = 받침 있음) */
+  const DIGIT_BATCHIM = [1, 1, 0, 1, 0, 0, 1, 1, 1, 0]; // 영 일 이 삼 사 오 육 칠 팔 구
+  function josa(word, pair) {
+    const [withB, noB] = pair.split('/');
+    const ch = String(word).trim().slice(-1);
+    let has = false;
+    let rieul = false;
+    const code = ch.charCodeAt(0) - 0xac00;
+    if (code >= 0 && code < 11172) {
+      const fin = code % 28;
+      has = fin !== 0;
+      rieul = fin === 8;
+    } else if (/\d/.test(ch)) {
+      has = !!DIGIT_BATCHIM[Number(ch)];
+      rieul = ch === '1' || ch === '7' || ch === '8';
+    } else has = /[LMNR]/i.test(ch);
+    if (pair === '으로/로' && rieul) return noB;
+    return has ? withB : noB;
+  }
+  const whoName = (s, p) => {
+    const me = meOf(s);
+    return me === null ? playerName(p) : p === me ? '나' : s.mode === 'ai' ? '컴퓨터' : '상대';
+  };
+  const logOrb = (t, pair = '') =>
+    CARD_DEFS[t]
+      ? `<span class="lg-orb" style="${orbStyle(t)}"><i>${CARD_ICON[t]}</i>${CARD_DEFS[t].name}</span>${pair ? josa(CARD_DEFS[t].name, pair) : ''}`
+      : '';
+  const logCell = (txt, pair = '') => {
+    const t = String(txt).replace(/[[\]]/g, '');
+    return `<span class="coord">${t}</span>${pair ? josa(t, pair) : ''}`;
+  };
+  const logUnit = (id, pair = '') => `<span class="lg-unit">${id}</span>${pair ? josa(id, pair) : ''}`;
+
+  /** 기록 한 줄을 초보자도 읽기 쉬운 문장으로: { tag, main, sub, cls } (모르는 종류면 null) */
+  function logLine(s, e) {
+    const d = e.d;
+    const by = (p, pair = '') => {
+      // '나' + 이/가 = '내가'
+      if (pair === '이/가' && whoName(s, p) === '나') return `<b class="who p${p}">내</b>가`;
+      return `${logWho(s, p)}${pair ? josa(whoName(s, p), pair) : ''}`;
+    };
+    const W = by(e.player, '이/가');
+    const Wof = by(e.player, '의/의');
+    switch (e.type) {
+      case 'deal':
+        return { tag: '시작', main: `게임 시작! 각자 구슬 ${CONFIG.HAND_START}개를 받았습니다.`, sub: `처형 기회는 각자 ${CONFIG.EXECUTE_CHANCES}번입니다.`, cls: 'sys' };
+      case 'seed':
+        return { tag: '시작', main: `공용 원판에 무작위 구슬 ${logOrb(e.card, '이/가')} 미리 놓였습니다.`, cls: 'sys' };
+      case 'coin':
+        return { tag: '동전', main: `동전 던지기 결과 ${W} <b>선공(블루)</b>입니다.`, cls: 'sys' };
+      case 'order':
+        return { tag: '배치', main: `${W} 순서를 정했습니다. ${by(d.first)}부터 원판에 구슬을 놓습니다.`, cls: 'sys' };
+      case 'placed':
+        return { tag: '시작', main: '구슬 배치가 끝났습니다. 본 게임을 시작합니다!', cls: 'sys' };
+      case 'place':
+      case 'load':
+        return {
+          tag: '원판',
+          main: d.replaced
+            ? `${W} 원판의 ${logOrb(d.replaced, '을/를')} 빼고 ${logOrb(e.card, '을/를')} 넣었습니다.`
+            : `${W} 원판에 ${logOrb(e.card, '을/를')} 놓았습니다.`,
+          sub: `${d.delay}턴 뒤에 발동하고, 그때 ${by(d.to, '이/가')} 사용합니다.${d.replaced ? ' 뺀 구슬은 주머니로 돌아갑니다.' : ''}`,
+        };
+      case 'arm':
+        return { tag: '발동', main: `원판이 돌아 ${logOrb(e.card, '이/가')} 발동 자리(12시)에 왔습니다.`, sub: `이번 턴에 ${W} 이 능력을 쓸 수 있습니다.`, cls: 'arm' };
+      case 'discardArmed':
+        return { tag: '넘김', main: `${W} ${logOrb(e.card)} 능력을 쓰지 않고 넘겼습니다.`, cls: 'minor' };
+      case 'move':
+        return { tag: '이동', main: `${W} 말 ${logUnit(d.unit, '을/를')} 한 칸 옮겼습니다.`, sub: d.from ? `${logCell(d.from)}에서 ${logCell(d.dest, '으로/로')}` : '', cls: 'minor' };
+      case 'draw':
+        return { tag: '뽑기', main: `${W} 주머니에서 구슬을 1개 뽑았습니다.`, sub: d.reshuffled ? '주머니가 비어서 버린 구슬을 다시 섞었습니다.' : '', cls: 'minor' };
+      case 'scan':
+        return {
+          tag: '탐지',
+          main: `${W} ${logOrb(e.card, '으로/로')} 상대 본체를 찾았습니다.`,
+          sub: d.label ? `살펴본 곳: ${fmtText(d.label)} / 결과는 쓴 사람만 봅니다.` : '결과는 쓴 사람만 봅니다.',
+          cls: 'info',
+        };
+      case 'swap':
+        return {
+          tag: '치환',
+          main: `${W} ${logOrb(e.card, '으로/로')} 말 ${logUnit(d.a, '과/와')} ${logUnit(d.b, '을/를')} 골랐습니다.`,
+          sub: '두 말의 정체(본체 / 분신)를 정말 바꿨는지는 쓴 사람만 압니다.',
+        };
+      case 'card':
+        switch (e.card) {
+          case 'shockwave': {
+            const pushed = (d.pushes || []).filter((x) => x.to).map((x) => logUnit(x.id));
+            return {
+              tag: '전술',
+              main: `${W} ${logOrb(e.card, '을/를')} 썼습니다. 말 ${logUnit(d.unit)} 주위의 상대 말을 밀어냅니다.`,
+              sub: pushed.length ? `밀려난 말: ${pushed.join(' ')}` : '밀려난 말이 없습니다.',
+            };
+          }
+          case 'smoke':
+            return { tag: '전술', main: `${W} ${logOrb(e.card, '으로/로')} 자기 말 하나를 숨겼습니다.`, sub: `턴 ${d.until}이 끝날 때까지 그 말은 정보 구슬에 분신처럼 보입니다. 어떤 말인지는 비밀입니다.` };
+          case 'tracker':
+            return { tag: '전술', main: `${W} 상대 말 ${logUnit(d.target)}에 ${logOrb(e.card, '을/를')} 붙였습니다.`, sub: '이 말이 치환되면 진짜인지 가짜인지 표식을 붙인 사람이 알게 됩니다.' };
+          case 'barrier':
+            return { tag: '전술', main: `${W} ${logCell(coordLabel(d.r, d.c))} 칸에 ${logOrb(e.card, '을/를')} 세웠습니다.`, sub: `턴 ${d.until}이 끝날 때까지 아무도 그 칸에 들어갈 수 없습니다.` };
+        }
+        return null;
+      case 'execute':
+        return d.hit
+          ? {
+              tag: '처형',
+              main: `처형 성공! ${W} ${logUnit(d.target, '을/를')} 처형했습니다. <b class="bad">본체</b>였습니다.`,
+              sub: `${by(1 - e.player, '의/의')} 남은 본체 ${d.left}기 / ${Wof} 처형 기회 ${d.chances}번 남음`,
+              cls: 'big hit',
+            }
+          : {
+              tag: '처형',
+              main: `처형 실패. ${W} 처형한 ${logUnit(d.target, '은/는')} <b>분신</b>이었습니다.`,
+              sub: `${Wof} 처형 기회 ${d.chances}번 남음 / 처형에 실패해 턴이 끝납니다.`,
+              cls: 'big miss',
+            };
+      case 'endTurn':
+        return { tag: '종료', main: `${W} 턴을 마쳤습니다.`, cls: 'minor' };
+      case 'gameOver':
+        return {
+          tag: '결과',
+          main: `${by(e.player)} 승리!`,
+          sub: d.reason === 'chances' ? '상대가 남은 처형 기회로는 더 이길 수 없게 되었습니다.' : '상대 본체를 모두 처형했습니다.',
+          cls: 'big win',
+        };
+    }
+    return null;
   }
 
   // -- 이펙트 ---------------------------------
@@ -2037,6 +2184,39 @@ export function createUI(root, ctl) {
     cutinQueue.push(ev);
     if (!cutinRunning) cutinRunning = runCutins();
   }
+  /** 치환 장면: 고른 두 말이 화면 가운데에서 크게 엇갈려 자리를 바꾼다 + 보드의 두 말 강조 */
+  async function swapScene(ev) {
+    const s = S_();
+    const mine = meOf(s);
+    const who = mine === null ? playerName(ev.player) : ev.player === mine ? '나' : s.mode === 'ai' ? '컴퓨터' : '상대';
+    const unit = (id, side) => `
+      <div class="sw-unit ${side}"><span class="sw-glow"></span><span class="sw-fig">${SHADOW_FIG}</span><b>${id}</b></div>`;
+    el.cutin.className = `cutin swap p${ev.player}`;
+    el.cutin.innerHTML = `
+      <div class="cutin-band"></div>
+      <div class="sw-stage">
+        <div class="sw-title"><small>${who}</small><b>${ev.remote ? '원격 치환' : '치환'}</b></div>
+        <div class="sw-row">${unit(ev.a, 'a')}<span class="sw-x">${ICONS.swapArrows()}</span>${unit(ev.b, 'b')}<span class="sw-flash"></span></div>
+        <p class="sw-note"><b>${ev.a}</b>와 <b>${ev.b}</b>의 정체를 맞바꿨습니다 - <em>진짜로 바꿨는지, 바꾸는 척만 했는지는 ${who}만 압니다</em></p>
+      </div>
+      <div class="cutin-skip">누르면 넘어갑니다</div>`;
+    sfx('whoosh');
+    setTimeout(() => sfx('place'), 700);
+    // 보드 위 두 말도 함께 빛나게
+    for (const id of [ev.a, ev.b]) {
+      const d = unitEls.get(id);
+      if (d) pulse(d, 'swap-hit', 3200);
+    }
+    await new Promise((done) => {
+      const t = setTimeout(done, 2600);
+      cutinSkip = () => {
+        clearTimeout(t);
+        done();
+      };
+    });
+    cutinSkip = null;
+  }
+
   /** 컷인이 모두 끝날 때까지 기다린다 (AI 가 다음 행동을 너무 빨리 하지 않도록) */
   const cutinIdle = () => cutinRunning || Promise.resolve();
   async function runCutins() {
@@ -2057,13 +2237,15 @@ export function createUI(root, ctl) {
         </div>
         <div class="cutin-skip">누르면 넘어갑니다</div>`;
       await new Promise((done) => {
-        const t = setTimeout(done, 2600);
+        const t = setTimeout(done, ev.type === 'swap' ? 1700 : 2600);
         cutinSkip = () => {
           clearTimeout(t);
           done();
         };
       });
       cutinSkip = null;
+      // 치환: 카드 뒤에 두 말이 자리를 맞바꾸는 장면 (진짜든 가짜든 똑같이 보여 준다)
+      if (ev.type === 'swap') await swapScene(ev);
       el.cutin.classList.add('out');
       await new Promise((r) => setTimeout(r, 260));
     }

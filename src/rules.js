@@ -39,11 +39,15 @@ const fail = (error) => ({ ok: false, error });
 const SLOTS = CONFIG.WHEEL_SLOTS;
 
 /** 공개 로그 + 플레이어 전용 비공개 텍스트 목록 */
+const LOG_SECRET = new Set(['id', 'turn', 'type', 'player', 'card', 'result', 'params', 'reveal']);
 function emit(s, ev, text, privates = []) {
   ev.id = ++s.seq;
   ev.turn = s.turn;
   s.events.push(ev);
-  s.log.push({ id: ev.id, turn: s.turn, player: ev.player, type: ev.type, card: ev.card || null, text, privates });
+  // d = 화면의 전투 기록용 공개 정보 (정보 구슬 결과 / 고른 대상 같은 비밀 값은 넣지 않는다)
+  const d = {};
+  for (const [k, v] of Object.entries(ev)) if (!LOG_SECRET.has(k)) d[k] = v;
+  s.log.push({ id: ev.id, turn: s.turn, player: ev.player, type: ev.type, card: ev.card || null, text, privates, d });
 }
 
 const isTurnOf = (s, p) => s.phase === 'play' && s.current === p;
@@ -83,19 +87,32 @@ export function assignReal(s, player, ids) {
 export function startGame(s, rand = Math.random) {
   if (s.real.some((r) => r.length !== CONFIG.REALS)) return fail('양측 본체가 지정되지 않았습니다.');
   // 시작 보유 구슬 = 주머니에서 HAND_START 개. 배치 단계에서 모두 원판에 놓는다.
+  // 원판에 미리 놓일 무작위 구슬 + 양측 시작 구슬을 합쳐 같은 구슬이 WHEEL_SAME_MAX 개를 넘지 않게 나눠 준다.
+  // (시작 구슬은 모두 원판에 놓이므로, 이렇게 해야 배치 단계에서 놓을 수 없는 구슬이 생기지 않는다)
+  const types = Object.keys(CONFIG.DECK);
+  const seeds = Array.from({ length: CONFIG.START_RANDOM_CARDS }, () => types[Math.floor(rand() * types.length)]);
+  const count = {};
+  for (const t of seeds) count[t] = (count[t] || 0) + 1;
   s.cards.forEach((pc, i) => {
     pc.deck = buildDeck(i);
-    pc.hand = pc.deck.splice(-CONFIG.HAND_START);
+    pc.hand = [];
     pc.discard = [];
   });
+  for (let n = 0; n < CONFIG.HAND_START; n++)
+    for (const pc of s.cards) {
+      let j = pc.deck.length - 1;
+      while (j > 0 && (count[pc.deck[j].type] || 0) >= CONFIG.WHEEL_SAME_MAX) j--;
+      const [card] = pc.deck.splice(j, 1);
+      pc.hand.push(card);
+      count[card.type] = (count[card.type] || 0) + 1;
+    }
   emit(s, { type: 'deal', player: 0 }, `양측에 구슬 ${CONFIG.HAND_START}개 지급, 처형 기회 각 ${CONFIG.EXECUTE_CHANCES}번`);
   // 무작위 특수 구슬을 무작위 칸에 미리 놓는다 (중립 구슬: uid 'n-k')
-  const types = Object.keys(CONFIG.DECK);
   for (let k = 0; k < CONFIG.START_RANDOM_CARDS; k++) {
     const empty = s.wheel.map((x, i) => (x ? -1 : i)).filter((i) => i >= 0);
     if (!empty.length) break;
     const slot = empty[Math.floor(rand() * empty.length)];
-    const card = { uid: `n-${k}`, type: types[Math.floor(rand() * types.length)] };
+    const card = { uid: `n-${k}`, type: seeds[k] };
     s.wheel[slot] = { card, by: null };
     emit(s, { type: 'seed', player: 0, slot, card: card.type }, `원판 무작위 구슬 - ${cardName(card)} (${fireDelay(slot)}턴 뒤 도착 칸)`);
   }
@@ -140,6 +157,13 @@ export function place(s, uid, slot) {
   return OK;
 }
 
+/** 원판에 놓인 같은 구슬 수 (except 칸은 빼고 센다: 교체될 칸) */
+export const sameOnWheel = (s, cardType, except = -1) => s.wheel.filter((x, i) => x && i !== except && x.card.type === cardType).length;
+
+
+/** 이 구슬을 이 칸에 놓아도 같은 구슬 한도(WHEEL_SAME_MAX)를 넘지 않는가 */
+export const canPutType = (s, p, cardType, slot) => sameOnWheel(s, cardType, slot) < CONFIG.WHEEL_SAME_MAX;
+
 function putOnWheel(s, p, uid, slot, type) {
   const pc = s.cards[p];
   if (!(slot >= 0 && slot < SLOTS)) return fail('원판 칸을 고르세요.');
@@ -147,6 +171,7 @@ function putOnWheel(s, p, uid, slot, type) {
   if (type === 'load' && slot === 0) return fail('12시 칸의 구슬은 이번 턴에 바꿀 수 없습니다.');
   const idx = pc.hand.findIndex((c) => c.uid === uid);
   if (idx < 0) return fail('보유 구슬에 없는 구슬입니다.');
+  if (!canPutType(s, p, pc.hand[idx].type, slot)) return fail(`같은 구슬은 원판에 최대 ${CONFIG.WHEEL_SAME_MAX}개까지만 놓을 수 있습니다.`);
   const [card] = pc.hand.splice(idx, 1);
   const old = s.wheel[slot];
   // 교체된 구슬은 교체한 플레이어의 주머니 아무 곳으로 섞여 들어간다
@@ -157,7 +182,7 @@ function putOnWheel(s, p, uid, slot, type) {
   const out = old ? ` (빠진 구슬 ${cardName(old.card)} - 주머니로)` : '';
   emit(
     s,
-    { type, player: p, slot, card: card.type, replaced: old ? old.card.type : null },
+    { type, player: p, slot, card: card.type, replaced: old ? old.card.type : null, delay: fireDelay(slot), to: who },
     `${playerName(p)} ${verb} - ${cardName(card)}${out} [${fireDelay(slot)}턴 뒤, ${playerName(who)} 차례]`,
   );
   return OK;
@@ -272,7 +297,7 @@ export function move(s, unitId, r, c) {
   const from = coord(u);
   [u.r, u.c] = [r, c];
   s.ap -= 1;
-  emit(s, { type: 'move', player: s.current, unit: u.id, to: [r, c] }, `${u.id} 이동 ${from}{arrow}${coord(u)}`);
+  emit(s, { type: 'move', player: s.current, unit: u.id, to: [r, c], from, dest: coord(u) }, `${u.id} 이동 ${from}{arrow}${coord(u)}`);
   autoEnd(s);
   return OK;
 }

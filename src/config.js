@@ -25,6 +25,7 @@ export const CONFIG = Object.freeze({
   START_RANDOM_CARDS: 1, // 게임 시작 시 무작위 칸에 미리 놓이는 무작위 특수 구슬 수 (누구의 주머니에도 속하지 않음)
   HAND_START: 3, // 시작 보유 구슬 =배치 단계에서 모두 원판에 놓는다 (무작위 1 + 3 + 3 = 7칸)
   HAND_MAX: 6,
+  WHEEL_SAME_MAX: 2, // 원판 하나에 같은 구슬은 최대 2개까지
   TURN_SECONDS: 30, // 본 게임 한 턴 제한 시간 (지나면 자동으로 턴 종료)
 
   // 구슬 정의는 cards.js CARD_DEFS

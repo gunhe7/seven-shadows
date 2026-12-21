@@ -5,7 +5,7 @@
 // 한 턴 = 장착 1회 + 행동 1회(1칸 이동 또는 처형).
 import { CONFIG, AI_TUNING as T } from './config.js';
 import { getUnit, aliveUnits, isAdjacent, isFree, neighbors, inLine, manhattan, hexDist, trackedBy, N, isReal, LINE_AXES, lineIndices } from './state.js';
-import { executeOptions, canLoad, canDraw, receiverOf, legalMoves } from './rules.js';
+import { executeOptions, canLoad, canDraw, receiverOf, legalMoves, canPutType } from './rules.js';
 import { INFO_TYPES, infoResult, scanCount, shuffle, shockwavePushes, swapPartners, canPlaceBarrier } from './cards.js';
 
 const END = Object.freeze({ type: 'end' });
@@ -204,10 +204,13 @@ const emptySlots = (s) => s.wheel.map((x, i) => (x ? -1 : i)).filter((i) => i >=
 /** 배치 단계: 가장 좋은 구슬을 내 칸에, 내 칸이 없으면 가장 약한 구슬을 상대 칸에 */
 function planPlace(ai, s) {
   const { me } = ai;
-  const cards = [...hand(s, me)].sort((a, b) => valueOf(b.type, s) - valueOf(a.type, s));
+  const all = [...hand(s, me)].sort((a, b) => valueOf(b.type, s) - valueOf(a.type, s));
+  // 같은 구슬 한도에 걸리지 않는 구슬만 (빈 칸이면 칸 위치와 무관하게 판정된다)
+  const free = emptySlots(s);
+  const ok = all.filter((c) => canPutType(s, me, c.type, free[0]));
+  const cards = ok.length ? ok : all;
   const mine = mySlot(s, me);
   if (mine >= 0) return { type: 'place', uid: cards[0].uid, slot: mine };
-  const free = emptySlots(s);
   // 상대에게 갈 칸이라면 가장 늦게 도착하는 칸에 (그 사이 배치를 바꿀 기회가 있다)
   const slot = free.reduce((a, b) => (fireDelayOf(b) > fireDelayOf(a) ? b : a), free[0]);
   return { type: 'place', uid: cards[cards.length - 1].uid, slot };
@@ -228,6 +231,7 @@ function planLoad(ai, s, ts) {
     for (let i = 1; i < CONFIG.WHEEL_SLOTS; i++) {
       const old = s.wheel[i];
       if (old && old.card.type === c.type) continue;
+      if (!canPutType(s, me, c.type, i)) continue;
       const w = [...s.wheel];
       w[i] = { card: c, by: me };
       const gain = wheelScore(s, me, w) - base - valueOf(c.type, s) * T.HAND_WEIGHT;
