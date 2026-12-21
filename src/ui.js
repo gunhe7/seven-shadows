@@ -1482,7 +1482,6 @@ export function createUI(root, ctl) {
     scan: 'scan',
     swap: 'whoosh',
     coin: 'coin',
-    turnStart: 'turn',
     card: 'use',
   };
 

@@ -194,21 +194,15 @@ const SFX = {
     bell(c, N.D6, { dur: 0.6, vol: 0.08, at: 0.2 });
     tone(c, { freq: 210, to: 90, dur: 0.16, type: 'sine', vol: 0.55, at: 0.21, rev: 0.15 });
   },
-  // 원판 회전: 톱니 래칫 + 무거운 기계 철컥 + 낮은 징
+  // 원판 회전: 부드러운 톱니 두어 번 + 낮은 철컥 하나
   rotate: (c) => {
-    for (let i = 0; i < 7; i++) {
-      tone(c, { freq: 2200 - i * 120, dur: 0.02, type: 'square', vol: 0.05, at: i * 0.06, rev: 0.05 });
-      noise(c, { dur: 0.025, vol: 0.06, type: 'highpass', freq: 5000, at: i * 0.06, rev: 0 });
-    }
-    boom(c, { at: 0.43, vol: 0.5, low: 55, dur: 0.45 });
-    bell(c, N.A2 * 2, { dur: 1.4, vol: 0.06, at: 0.43, rev: 0.6 });
+    for (let i = 0; i < 3; i++) tone(c, { freq: 1500 - i * 80, dur: 0.02, type: 'triangle', vol: 0.035, at: i * 0.11, rev: 0.05 });
+    tone(c, { freq: 150, to: 95, dur: 0.18, type: 'sine', vol: 0.22, at: 0.36, rev: 0.12 });
   },
-  // 12시 도착: 마법이 깨어나는 단조 아르페지오
+  // 12시 도착: 은은한 종 하나
   trigger: (c) => {
-    [N.A5, N.C6, N.E6, N.A6].forEach((f, i) => bell(c, f, { dur: 1.1, vol: 0.07, at: 0.55 + i * 0.07, pan: -0.3 + i * 0.2, rev: 0.6 }));
-    noise(c, { dur: 0.6, vol: 0.06, type: 'highpass', freq: 7000, at: 0.55, attack: 0.2, rev: 0.6 });
-  },
-  // 능력 사용: 기 모으기 + 금관 한 방
+    bell(c, N.A5, { dur: 0.9, vol: 0.045, at: 0.6, rev: 0.45 });
+  },  // 능력 사용: 기 모으기 + 금관 한 방
   use: (c) => {
     riser(c, { dur: 0.28, vol: 0.22 });
     brass(c, [N.D4, N.F4, N.A4], { dur: 0.5, vol: 0.06, at: 0.26, bright: 3200 });
@@ -259,21 +253,16 @@ const SFX = {
     bell(c, 2637, { dur: 1.2, vol: 0.1, at: 0.42, rev: 0.5 });
     tone(c, { freq: 320, to: 180, dur: 0.12, type: 'sine', vol: 0.3, at: 0.42 });
   },
-  // 내 턴: 영웅적인 금관 팡파르 + 팀파니 + 심벌
+  // 내 턴: 짧고 단정한 금관 한 화음 + 작은 북
   turn: (c) => {
-    boom(c, { vol: 0.6, low: 60, dur: 0.55 });
-    brass(c, [N.D4, N.Fs4, N.A4], { dur: 0.32, vol: 0.07, bright: 3400 });
-    brass(c, [N.D4, N.G4, N.Bb4, N.D5], { dur: 0.9, vol: 0.07, at: 0.2, bright: 3600 });
-    noise(c, { dur: 1.0, vol: 0.12, type: 'highpass', freq: 6000, at: 0.2, attack: 0.01, rev: 0.6 });
-    bell(c, N.D6, { dur: 1.2, vol: 0.06, at: 0.22 });
+    tone(c, { freq: 120, to: 70, dur: 0.3, type: 'sine', vol: 0.3, rev: 0.15 });
+    brass(c, [N.D4, N.Fs4, N.A4], { dur: 0.55, vol: 0.045, at: 0.02, bright: 2200, rev: 0.3 });
   },
-  // 상대 턴: 어둡고 불길한 감7 화음 + 낮은 북
+  // 상대 턴: 낮게 깔리는 한 음
   enemyTurn: (c) => {
-    boom(c, { vol: 0.7, low: 40, dur: 0.8 });
-    brass(c, [N.A2, N.C4, N.Eb4, N.Fs4], { dur: 1.0, vol: 0.06, at: 0.02, bright: 1400, rev: 0.5 });
-    noise(c, { dur: 0.9, vol: 0.12, freq: 1600, to: 300, q: 0.8, at: 0.05, rev: 0.5 });
-  },
-  // 능력 발동 컷인: 기 모으기 -> 쾅 -> 금관 + 반짝이는 종
+    tone(c, { freq: 100, to: 60, dur: 0.35, type: 'sine', vol: 0.28, rev: 0.15 });
+    brass(c, [N.A2, N.Eb4 / 2], { dur: 0.6, vol: 0.04, at: 0.02, bright: 900, rev: 0.3 });
+  },  // 능력 발동 컷인: 기 모으기 -> 쾅 -> 금관 + 반짝이는 종
   cutin: (c) => {
     riser(c, { dur: 0.32, vol: 0.28 });
     boom(c, { at: 0.3, vol: 0.9, low: 36, dur: 0.9, rev: 0.45 });
