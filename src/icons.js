@@ -15,6 +15,7 @@ export const ICONS = {
   tiltUp: () => icon(`<path d="M5 20.5h14l-2-9H7z" ${L}/><path d="M12 8.5v-6M9 5.2l3-3 3 3" ${L}/>`),
   tiltDown: () => icon(`<path d="M3.5 20.5h17l-3-5.5h-11z" ${L}/><path d="M12 3v8M9 8.2l3 3 3-3" ${L}/>`),
   viewHome: () => icon(`<path d="M5.2 9.2A7.5 7.5 0 1 1 4.5 13" ${L}/><path d="M4.6 4.5v5h5" ${L}/>`),
+  lock: () => icon(`<rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" ${L}/>`),
   close: () => icon(`<path d="M6 6l12 12M18 6L6 18" ${L} stroke-width="2.4"/>`),
   download: () => icon(`<path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5" ${L}/><path d="M4.5 15.5v2.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-2.5" ${L}/>`),
   gear: () =>
@@ -101,28 +102,4 @@ export function orbStyle(type) {
   const x = ((i % ORB_COLS) / (ORB_COLS - 1)) * 100;
   const y = (Math.floor(i / ORB_COLS) / (ORB_ROWS - 1)) * 100;
   return `--tint:${tint};--orb-bg:url('${ORB_URL}') ${x}% ${y}% / ${ORB_COLS * 100}% ${ORB_ROWS * 100}% no-repeat;--ic:none`;
-}
-/** 로그 항목 아이콘 */
-export function logIcon(entry) {
-  if (entry.card && CARD_ICON[entry.card]) return CARD_ICON[entry.card];
-  switch (entry.type) {
-    case 'move':
-      return ICONS.move();
-    case 'execute':
-      return ICONS.execute();
-    case 'draw':
-      return ICONS.draw();
-    case 'deal':
-      return ICONS.hand();
-    case 'endTurn':
-      return ICONS.end();
-    case 'load':
-    case 'arm':
-    case 'discardArmed':
-      return ICONS.wheel();
-    case 'gameOver':
-      return ICONS.crown();
-    default:
-      return ICONS.end();
-  }
 }

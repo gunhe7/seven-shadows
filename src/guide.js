@@ -59,7 +59,7 @@ const ART = {
     shot('guide-miss.webp', note('분신이었다', '말만 사라지고 턴 끝'), 'bad'),
   trick: () =>
     shot('guide-swap.webp', arrows(640, 800, [430, 205, 320, 110, 216, 192], [214, 592, 320, 684, 420, 604]) + note('치환', '본체를 옆 말과 바꾸거나, 바꾸는 척만', orb('swap'))) +
-    shot('guide-smoke.webp', note('연막', '상대 정보 구슬에 분신처럼 보인다', orb('smoke'))),
+    shot('guide-veil.webp', note('연막', '상대 정보 구슬에 분신처럼 보인다', orb('smoke'))),
 };
 
 const PAGES = [

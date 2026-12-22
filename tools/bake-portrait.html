@@ -1,0 +1,272 @@
+<!doctype html>
+<!-- 게임 화면 좌우 프로필 그림(public/assets/hero-*.webp, ui-nameplate.webp, ui-pips.webp)과 육각 홈 / 행동력 보석(ui-hex.webp, 작게 쓰는 ui-hex-s.webp)을 굽는 도구. 게임에는 들어가지 않는다.
+     초상화는 게임의 3D 엔진으로 말의 얼굴을 가까이 찍고, 액자와 명판과 표시는 버튼과 같은 C++ 렌더러(src/forge.js)로 만든다.
+     개발 서버에서 /tools/bake-portrait.html 을 열면 window.baked[이름] 캔버스가 준비된다. 쓰는 곳은 src/record.css 와 src/home.css. -->
+<html lang="ko">
+<meta charset="utf-8" />
+<title>프로필 굽기</title>
+<body style="margin: 0; padding: 20px; background: #1a1030">
+<div id="stage" style="position: absolute; left: -9999px; width: 640px; height: 640px"></div>
+<script type="module">
+import { createBoard3D, FLAG } from '/src/board3d.js';
+import { loadForge, FILL } from '/src/forge.js';
+const f = await loadForge();
+const SS = 4;
+const OUT = 2;
+const TEAM = [
+  { key: 'blue', gem: [0.05, 0.3, 1], spark: [0.65, 0.88, 1], sky: ['#6ea4ff', '#1f3fae', '#0a1038', '#04050f'] },
+  { key: 'red', gem: [1, 0.03, 0.05], spark: [1, 0.6, 0.45], sky: ['#ff8a66', '#a81f2a', '#360710', '#0f0306'] },
+];
+window.baked = {};
+const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+function keep(name, c) {
+  c.style.cssText = `width:${c.width / OUT}px;margin:10px`;
+  document.body.append(c);
+  window.baked[name] = c;
+}
+/** 금속 렌더러로 w x h 한 장 */
+function forged(w, h, build) {
+  f.still(w, h, SS, build);
+  const c = canvas(w * OUT, h * OUT);
+  const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(f.canvas, 0, 0, c.width, c.height);
+  return c;
+}
+const box = (left, top, width, height) => ({ left, top, width, height });
+const jewel = (plate, t, x, y, s, u = 0.2) => plate(box(x - s, y - s, s * 2, s * 2), { u, fill: FILL.enamel, cut: [s, s], shadow: 0.7, pad: 8, seed: 0.7, tint: t.gem, hot2: t.spark });
+
+// -- 초상화: 말의 얼굴 (배경은 비워 둔다) --
+const W = 148;
+const H = 160;
+const b = await createBoard3D(document.getElementById('stage'), { phone: false, envUrl: '/assets/hall-bg.webp', visible: () => false, onMove() {}, onLost() {} });
+await new Promise((r) => setTimeout(r, 500));
+b.reset();
+b.labels(['A1', 'B1']);
+b.marks([]);
+function bust(team) {
+  const k = 6;
+  const x = b.raw;
+  Object.assign(b.canvas, { width: W * k, height: H * k });
+  x.resize(W * k, H * k, 0, 0, W * k, H * k);
+  b.unit(0, 4, 4, 0, team ? 0 : FLAG.alive);
+  b.unit(1, 4, 4, 1, team ? FLAG.alive : 0);
+  const d = team ? 1 : -1; // 파랑은 판 건너편을, 빨강은 이쪽을 본다
+  x.look(-0.25 - 0.85, 1.12, d * 2.5, -0.25, 0.84, 0, 27);
+  let t = 20 + team * 9;
+  for (let i = 0; i < 80; i++) x.frame((t += 0.04), 0.04);
+  const c = canvas(W * OUT, H * OUT);
+  const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(b.canvas, 0, 0, c.width, c.height);
+  return c;
+}
+/** 꼭지가 위로 선 육각 */
+const hex = (g, cx, cy, rx, ry, cut) => {
+  g.beginPath();
+  for (const [x, y] of [[0, -ry], [rx, -ry + cut], [rx, ry - cut], [0, ry], [-rx, ry - cut], [-rx, -ry + cut]]) g.lineTo((cx + x) * OUT, (cy + y) * OUT);
+  g.closePath();
+};
+const CX = W / 2;
+const CY = 84;
+TEAM.forEach((t, i) => {
+  const fig = bust(i);
+  const c = canvas(W * OUT, H * OUT);
+  const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  const frame = forged(W, H, ({ plate, carve }) => {
+    carve(`horn${i}`, box(0, 0, W, H), (p) => {
+      for (const d of [1, -1]) {
+        p.save();
+        p.translate(CX, 0);
+        p.scale(d, 1);
+        p.fill(new Path2D('M46 46C60 44 69 34 70 20C64 30 54 33 42 33Z'));
+        p.fill(new Path2D('M46 122C60 124 69 134 70 148C64 138 54 135 42 135Z'));
+        p.lineWidth = 3;
+        p.stroke(new Path2D('M10 18C20 8 34 8 38 16C40 22 35 26 31 22'));
+        p.restore();
+      }
+    }, { bevel: 1.8, rim: 0.9, k: 6, blur: 3 });
+    plate(box(CX - 60, CY - 70, 120, 140), { u: 0.86, cut: [60, 35], fill: FILL.night, beads: 1, shadow: 0.9, pad: 12, seed: 0.35 });
+    jewel(plate, t, CX, CY - 68, 9);
+    for (const d of [-1, 1]) jewel(plate, t, CX + d * 60, CY, 6, 0.14);
+  });
+  // 액자 가운데를 뚫는다
+  const q = frame.getContext('2d');
+  q.globalCompositeOperation = 'destination-out';
+  hex(q, CX, CY, 49.5, 57.5, 28.8);
+  q.fill();
+  // 뒤: 편 색 후광
+  g.save();
+  hex(g, CX, CY, 53, 62, 31);
+  g.clip();
+  const v = g.createRadialGradient(CX * OUT, 62 * OUT, 4, CX * OUT, 84 * OUT, 84 * OUT);
+  t.sky.forEach((s, k) => v.addColorStop([0, 0.32, 0.7, 1][k], s));
+  g.fillStyle = v;
+  g.fillRect(0, 0, c.width, c.height);
+  g.globalCompositeOperation = 'screen';
+  for (let k = 0; k < 14; k++) {
+    const a = (k / 14) * Math.PI * 2 + 0.2;
+    g.fillStyle = `rgba(255,255,255,${k % 2 ? 0.025 : 0.055})`;
+    g.beginPath();
+    g.moveTo(CX * OUT, 66 * OUT);
+    g.lineTo((CX + Math.cos(a) * 120) * OUT, (66 + Math.sin(a) * 120) * OUT);
+    g.lineTo((CX + Math.cos(a + 0.2) * 120) * OUT, (66 + Math.sin(a + 0.2) * 120) * OUT);
+    g.fill();
+  }
+  g.globalCompositeOperation = 'source-over';
+  g.drawImage(fig, 0, 0);
+  const s = g.createLinearGradient(0, 92 * OUT, 0, 144 * OUT); // 아래를 어둡게
+  s.addColorStop(0, 'rgba(6,3,16,0)');
+  s.addColorStop(1, 'rgba(6,3,16,0.8)');
+  g.fillStyle = s;
+  g.fillRect(0, 0, c.width, c.height);
+  g.restore();
+  g.drawImage(frame, 0, 0);
+  keep(`hero-${t.key}`, c);
+});
+keep('ui-nameplate', forged(360, 132, ({ plate }) => plate(box(0, 0, 360, 132), { u: 0.6, cut: [15, 15], fill: FILL.obsidian, beads: 1, shadow: 0, pad: 0, seed: 0.42 })));
+
+// -- 표시: 본체(왕관 보석) 파랑 / 빨강 / 잃음, 처형 기회(검) 파랑 / 빨강 / 씀 --
+const CELL = 64;
+/** 작게 쓰는 그림은 미리 곱게 줄여 둔다 (브라우저가 한 번에 많이 줄이면 테두리가 점선처럼 깨진다) */
+function shrink(src, k) {
+  let c = src;
+  const [w, h] = [Math.round((src.width / OUT) * k), Math.round((src.height / OUT) * k)];
+  while (c.width > w) {
+    const next = canvas(Math.max(w, Math.ceil(c.width / 2)), Math.max(h, Math.ceil(c.height / 2)));
+    const g = next.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(c, 0, 0, next.width, next.height);
+    c = next;
+  }
+  return c;
+}
+const pips = canvas(CELL * 6 * OUT, CELL * OUT);
+const pg = pips.getContext('2d');
+const put = (n, c, filter = 'none') => {
+  pg.filter = filter;
+  pg.drawImage(c, n * CELL * OUT, 0);
+  pg.filter = 'none';
+};
+TEAM.forEach((t, i) => {
+  const soul = forged(CELL, CELL, ({ plate, carve }) => {
+    jewel(plate, t, 32, 39, 21, 0.3);
+    carve('soul', box(12, 2, 40, 22), (p) => {
+      p.fill(new Path2D('M5 20L1 6Q7 12 10.5 11Q14 9 15 5Q19 9 20 1Q21 9 25 5Q26 9 29.5 11Q33 12 39 6L35 20Z'));
+    }, { bevel: 4.2, soft: 2, rim: 1, k: 6, blur: 2.5, pad: 9 });
+  });
+  // 검날은 같은 금을 은빛으로 바꿔 강철로 쓴다
+  const steel = forged(CELL, CELL, ({ carve }) => carve('steel', box(0, 0, CELL, CELL), (p) => p.fill(new Path2D('M32 2L38.5 13L37 42L27 42L25.5 13Z')), { bevel: 5.2, rim: 1.1, k: 6, blur: 2.5, pad: 9, slope: 1.3 }));
+  const hilt = forged(CELL, CELL, ({ plate, carve }) => {
+    carve('hilt', box(0, 0, CELL, CELL), (p) => {
+      p.fill(new Path2D('M12 37C18 41 24 40 32 40C40 40 46 41 52 37C51 45 44 47.5 36 47L35 56L29 56L28 47C20 47.5 13 45 12 37Z'));
+      p.beginPath();
+      p.arc(32, 58.5, 4, 0, 7);
+      p.fill();
+    }, { bevel: 2.2, rim: 1, k: 6, blur: 2.5, pad: 9 });
+    jewel(plate, t, 32, 43, 5.4, 0.1);
+  });
+  const blade = canvas(CELL * OUT, CELL * OUT);
+  const bg = blade.getContext('2d');
+  bg.filter = 'grayscale(1) brightness(1.18) contrast(1.15)';
+  bg.drawImage(steel, 0, 0);
+  bg.filter = 'none';
+  bg.drawImage(hilt, 0, 0);
+  put(i, soul);
+  put(3 + i, blade);
+  if (i) return;
+  put(2, soul, 'grayscale(1) brightness(0.32) contrast(0.9)');
+  put(5, blade, 'grayscale(1) brightness(0.3) contrast(0.9)');
+});
+keep('ui-pips', shrink(pips, 1));
+
+// -- 육각 홈: 빈 홈(음각) / 이긴 판 / 진 판 / 끝난 판 보석, 행동력 보석 --
+const [HW, HH] = [48, 52];
+const S = OUT * 2; // 크게 그려 줄인다
+const point = (cx, cy, r, k) => {
+  const a = (k / 6) * Math.PI * 2 - Math.PI / 2;
+  return [(cx + Math.cos(a) * r) * S, (cy + Math.sin(a) * r) * S];
+};
+const poly = (g, r, cx = HW / 2, cy = HH / 2) => {
+  g.beginPath();
+  for (let k = 0; k < 6; k++) g.lineTo(...point(cx, cy, r, k));
+  g.closePath();
+};
+/** 돌을 파낸 홈: 빛은 왼쪽 위에서 오므로 위쪽 벽은 어둡고 아래쪽 벽이 밝다 */
+function socket() {
+  const c = canvas(HW * S, HH * S);
+  const g = c.getContext('2d');
+  const [cx, cy] = [HW / 2, HH / 2];
+  // 둘레의 얇은 금 상감. 파인 자리라 위쪽 테가 어둡고 아래쪽 테가 빛난다
+  poly(g, 24.5), (g.fillStyle = '#05030b'), g.fill();
+  const rim = g.createLinearGradient(6 * S, 0, 40 * S, HH * S);
+  for (const [at, col] of [[0, '#5a3a12'], [0.35, '#a87a34'], [0.7, '#f0cd82'], [1, '#fff0c4']]) rim.addColorStop(at, col);
+  poly(g, 23.6), (g.fillStyle = rim), g.fill();
+  poly(g, 21.9), (g.fillStyle = '#08050f'), g.fill();
+  // 비탈진 벽 여섯 면
+  const [R, r] = [21.4, 14.6];
+  for (let k = 0; k < 6; k++) {
+    const mid = ((k + 0.5) / 6) * Math.PI * 2 - Math.PI / 2;
+    const lit = Math.max(0, Math.cos(mid) * 0.5 + Math.sin(mid) * 0.87); // 안쪽을 보는 벽이 빛을 받는 정도
+    const [a, b2, c2, d2] = [point(cx, cy, R, k), point(cx, cy, R, k + 1), point(cx, cy, r, k + 1), point(cx, cy, r, k)];
+    const [ox, oy, ix, iy] = [(a[0] + b2[0]) / 2, (a[1] + b2[1]) / 2, (c2[0] + d2[0]) / 2, (c2[1] + d2[1]) / 2];
+    const w = g.createLinearGradient(ox, oy, ix, iy);
+    const tone = (m) => `rgb(${[14 + 132 * m, 9 + 112 * m, 28 + 190 * m].map(Math.round).join()})`;
+    w.addColorStop(0, tone(lit * 0.95)), w.addColorStop(1, tone(lit * 0.42));
+    g.fillStyle = w;
+    g.beginPath(), g.moveTo(...a), g.lineTo(...b2), g.lineTo(...c2), g.lineTo(...d2), g.closePath(), g.fill();
+    g.strokeStyle = 'rgba(4,2,10,0.55)', (g.lineWidth = 1.2), g.stroke();
+  }
+  // 바닥: 거친 돌 + 위에서 드리운 그림자
+  g.save();
+  poly(g, r), g.clip();
+  const fl = g.createLinearGradient(0, (cy - r) * S, 0, (cy + r) * S);
+  fl.addColorStop(0, '#07040f'), fl.addColorStop(0.55, '#150d2a'), fl.addColorStop(1, '#2c1f52');
+  g.fillStyle = fl, g.fillRect(0, 0, c.width, c.height);
+  let n = 11;
+  for (let k = 0; k < 900; k++) {
+    n = (n * 16807) % 2147483647;
+    const x = ((n % 1000) / 1000) * c.width;
+    n = (n * 16807) % 2147483647;
+    g.fillStyle = k % 2 ? 'rgba(170,140,240,0.05)' : 'rgba(0,0,0,0.12)';
+    g.fillRect(x, ((n % 1000) / 1000) * c.height, S * 0.7, S * 0.5);
+  }
+  g.filter = `blur(${2.2 * S}px)`;
+  g.lineWidth = 7 * S, (g.strokeStyle = 'rgba(0,0,0,0.9)');
+  poly(g, r + 2.5, cx + 2, cy + 3.5), g.stroke();
+  g.restore();
+  poly(g, 21.6), (g.lineWidth = 1.1 * S * 0.5), (g.strokeStyle = 'rgba(0,0,0,0.8)'), g.stroke();
+  return c;
+}
+/** 홈에 박힌 보석 */
+const gem = (tint, hot2, o = {}) => forged(HW, HH, ({ plate, carve }) => {
+  plate(box(HW / 2 - 16, HH / 2 - 18.4, 32, 36.8), { u: 0.2, fill: FILL.enamel, cut: [16, 9.2], shadow: 0.9, pad: 6, seed: 0.7, tint, hot2, ...o });
+});
+const HEXES = [
+  null,
+  gem([0.008, 0.06, 0.4], [0.5, 0.8, 1]),
+  gem([0.34, 0.006, 0.014], [1, 0.5, 0.36]),
+  gem([0.34, 0.13, 0.008], [1, 0.82, 0.42]),
+  // 행동력: 두꺼운 금테 안의 호박 보석과 별
+  forged(HW, HH, ({ plate, carve }) => {
+    plate(box(HW / 2 - 21.6, HH / 2 - 24.8, 43.2, 49.6), { u: 0.5, fill: FILL.enamel, beads: 1, cut: [21.6, 12.4], shadow: 0.6, pad: 2, seed: 0.35, tint: [0.62, 0.2, 0.01], hot2: [1, 0.82, 0.4] });
+    carve('spark', box(8, 10, 32, 32), (p) => p.fill(new Path2D('M16 2L19.6 12.4L30 16L19.6 19.6L16 30L12.4 19.6L2 16L12.4 12.4Z')), { bevel: 4, soft: 2, rim: 0.8, k: 6, blur: 2, glow: [0.6, 0.32, 0.05, 4], pad: 10 });
+  }),
+];
+const hexes = canvas(HW * HEXES.length * OUT, HH * OUT);
+const hg = hexes.getContext('2d');
+hg.imageSmoothingQuality = 'high';
+const hole = socket();
+HEXES.forEach((c, k) => {
+  if (k < 4) hg.drawImage(hole, k * HW * OUT, 0, HW * OUT, HH * OUT);
+  if (c) hg.drawImage(c, k * HW * OUT, 0);
+});
+keep('ui-hex', hexes);
+keep('ui-hex-s', shrink(hexes, 1));
+window.names = Object.keys(window.baked);
+window.bake = async () => 0;
+document.title = 'ready';
+</script>
+</body>
+</html>

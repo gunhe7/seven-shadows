@@ -34,7 +34,7 @@ const STAR = uri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 30">${
 // 거친 돌 / 가죽 결: 잡음에 빛을 비스듬히 비춘 무늬 (이어 붙여도 이음매가 없다)
 const STONE = uri(`<svg xmlns="http://www.w3.org/2000/svg" width="280" height="280"><filter id="s" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".0214 .0286" numOctaves="5" seed="7" stitchTiles="stitch"/><feDiffuseLighting surfaceScale="2.6" diffuseConstant="1" lighting-color="#a995e8"><feDistantLight azimuth="235" elevation="42"/></feDiffuseLighting></filter><rect width="280" height="280" filter="url(#s)" opacity=".2"/></svg>`);
 
-const PANELS = ['#game .team-plate', '#game .wheel-dock', '#game .wheel-panel', '#game .log-panel', '#game .turn-panel'];
+const PANELS = ['#game .wheel-dock', '#game .log-panel', '#game .turn-panel'];
 const P = PANELS.join(',\n');
 
 const css = `/* ======================================================================
@@ -91,27 +91,6 @@ ${P} {
 #game .panel-head .label::before { width: 24px; height: 24px; }
 #game .dock-head small { color: #c9bfdc; font-size: 12.5px; line-height: 1.5; margin-top: 4px; }
 #game .panel-head { border-bottom: 1px solid rgba(206, 164, 92, 0.18); }
-
-/* -- 팀 판: 큰 원형 초상 + 두꺼운 금 고리 -- */
-#game .team-plate { opacity: 0.9; }
-#game .team-plate.active { opacity: 1; border-color: color-mix(in srgb, var(--pc) 45%, #f2d48e) !important; }
-#game .plate-portrait {
-  box-shadow: 0 0 0 2px #0a0810, 0 0 0 5px #d6ad63, 0 0 0 6px #6b4716, 0 0 0 8px #0a0810, 0 0 22px color-mix(in srgb, var(--pc) 60%, transparent);
-}
-#game .plate-portrait::after {
-  content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
-  background: radial-gradient(60% 40% at 35% 18%, rgba(255, 255, 255, 0.35), transparent 70%);
-}
-#game .plate-id b {
-  background: linear-gradient(180deg, #ffffff, #e9dcc0 45%, #c9a25b); -webkit-background-clip: text; background-clip: text; color: transparent;
-  text-shadow: none; filter: drop-shadow(0 1px 0 #000);
-}
-#game .plate-stats { border-top: 1px solid rgba(206, 164, 92, 0.22); padding-top: 6px; justify-content: space-around; color: #efe4c8; }
-@media (min-width: 761px) and (min-height: 821px) {
-  #game .team-plate { grid-template-columns: 78px minmax(0, 1fr); column-gap: 16px; }
-  #game .team-plate.p1 { grid-template-columns: minmax(0, 1fr) 78px; }
-  #game .plate-portrait { width: 78px; height: 78px; }
-}
 
 /* -- 제목: 은빛에서 금빛으로 흐르는 금속 글자 + 위 별 장식 -- */
 #game .hud-title {
@@ -193,7 +172,7 @@ ${P} {
 }
 #game .tray-label { font-size: 15px; }
 #game .tray .pile { display: none; }
-#game .wheel-panel, #game .log-panel { padding-bottom: 12px !important; }
+#game .log-panel { padding-bottom: 12px !important; }
 @media (min-width: 761px) {
   #game .hand-slot .tray { display: flex !important; flex-direction: column; align-items: stretch; gap: 4px; padding: 8px 10px 10px !important; }
   #game .hand-slot .tray-label { display: inline-flex !important; position: static !important; font-size: 14px; color: #f4ead2; }
@@ -216,15 +195,6 @@ ${P} {
 }
 #game .dock-card .dock-text small { color: color-mix(in srgb, var(--tint) 70%, #fff); font-weight: 800; }
 #game .dock-card .dock-text b { font-size: 18px; color: #fff; text-shadow: 0 0 10px color-mix(in srgb, var(--tint) 60%, transparent); }
-
-/* -- 도착 순서 / 전투 기록 줄 -- */
-#game .arrivals li { border-bottom: 1px solid rgba(206, 164, 92, 0.1); }
-#game .arrivals li b { font-family: 'Cinzel', var(--serif); color: #f3d58e; }
-#game .log .entry { background: linear-gradient(90deg, rgba(30, 20, 58, 0.7), rgba(10, 7, 22, 0.55)) !important; border: 1px solid rgba(206, 164, 92, 0.16); border-radius: 6px; }
-#game .log .log-ic {
-  border-radius: 50%; box-shadow: 0 0 0 1px rgba(206, 164, 92, 0.55), inset 0 0 8px rgba(120, 80, 220, 0.5);
-  background: radial-gradient(circle at 50% 35%, #2a1d52, #0b0818) !important;
-}
 
 /* -- 아래 행동 바: 금테 버튼, 능력 버튼은 구슬 빛, 턴 종료는 반짝이는 금 -- */
 #game .turn-panel .gbtn {

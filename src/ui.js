@@ -9,8 +9,9 @@ import { isSkill, sceneSpec, sceneText, finaleSpec, finaleTimes } from './cine.j
 import { loadForge } from './forge.js';
 import { playIntro } from './intro.js';
 import * as Cloud from './cloud.js';
-import { HOME_HTML, bindHome, emblem, vsHTML, resultHTML, playResult } from './home.js';
-import { rankOf } from './rank.js';
+import { HOME_HTML, bindHome, emblem, esc, vsHTML, resultHTML, playResult } from './home.js';
+import { rankOf, profile } from './rank.js';
+import { recordHTML, whoName, josa } from './record.js';
 import { sfx, skillSound, finaleSound, duckMusic, coinSound, isMuted, setMuted, initMusic, setMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
 import {
   N,
@@ -56,7 +57,7 @@ import {
   cardPlayable,
   scanCount,
 } from './cards.js';
-import { ICONS, CARD_ICON, CARD_TINT, logIcon, orbStyle, ART_URL, ORB_URL, GAME_BG_URL, CELL_URLS, SHADOW_URLS } from './icons.js';
+import { ICONS, CARD_ICON, CARD_TINT, orbStyle, ART_URL, ORB_URL, GAME_BG_URL, CELL_URLS, SHADOW_URLS } from './icons.js';
 
 const MEMO = ['', 'X', '?', '!'];
 const MEMO_CLASS = ['', 'memo-x', 'memo-q', 'memo-e'];
@@ -367,15 +368,10 @@ ${HOME_HTML(isMuted() ? ICONS.soundOff() : ICONS.soundOn())}
       </section>
     </section>
     <aside class="sidebar side side-r">
-      <section class="panel wheel-panel">
-        <div class="panel-head"><span class="label" id="oppWheelLabel">원판 도착 순서</span><span class="next-fire" id="oppNext"></span></div>
-        <ol class="arrivals" id="oppWheel"></ol>
-      </section>
       <section class="panel log-panel">
         <div class="panel-head"><span class="label">전투 기록</span></div>
         <ol class="log" id="log"></ol>
       </section>
-
     </aside>
   </main>
 </section>
@@ -487,9 +483,6 @@ export function createUI(root, ctl) {
     arena: $('#arena'),
     scanTools: $('#scanTools'),
     boardCam: $('#boardCam'),
-    oppWheel: $('#oppWheel'),
-    oppWheelLabel: $('#oppWheelLabel'),
-    oppNext: $('#oppNext'),
     curtain: $('#curtain'),
     modal: $('#modal'),
     rules: $('#rules'),
@@ -518,6 +511,7 @@ export function createUI(root, ctl) {
       setupClock: {}, // 세팅 단계별 마감 시각 ('0|place' -> ms). 한 번 정하면 되돌아가도 다시 늘지 않는다
       memos: [{}, {}],
       logKey: '',
+    logSeen: undefined, // 마지막으로 보여 준 기록 (그 뒤의 것만 새로 나타나는 움직임을 준다)
       trayKey: '',
       dockKey: '',
       tokens: new Map(), // 원판 구슬 토큰 (uid -> { node, angle })
@@ -619,7 +613,7 @@ export function createUI(root, ctl) {
     b3?.destroy();
     b3 = null;
     el.game.classList.remove('board-3d');
-    el.tagLayer.innerHTML = '';
+    el.tagLayer.innerHTML = el.tagLayer.dataset.html = '';
     el.plane.style.transform = '';
     unitEls.forEach((d) => {
       ['--ux', '--uy', '--hx', '--hy', '--us'].forEach((k) => d.style.removeProperty(k));
@@ -698,10 +692,11 @@ export function createUI(root, ctl) {
       const [px, py] = b3.point(+n.style.getPropertyValue('--r'), +n.style.getPropertyValue('--c'), y);
       return `left:${px.toFixed(1)}px;top:${py.toFixed(1)}px`;
     };
-    el.tagLayer.innerHTML = [...el.scanLayer.children]
-      .filter((m) => m.firstElementChild)
-      .map((m) => `<div class="tag3d ${m.className.replace('hexmark', '')}" style="${at(m, m.classList.contains('reveal-mark') ? 1.62 : 0)}">${m.innerHTML}</div>`)
-      .join('');
+    const tagged = [...el.scanLayer.children].filter((m) => m.firstElementChild);
+    // 자리만 바뀌었으면 옮기기만 한다 (다시 만들면 나타나는 움직임이 되풀이된다)
+    const html = tagged.map((m) => `<div class="tag3d ${m.className.replace('hexmark', '')}">${m.innerHTML}</div>`).join('');
+    if (el.tagLayer.dataset.html !== html) el.tagLayer.innerHTML = el.tagLayer.dataset.html = html;
+    tagged.forEach((m, i) => (el.tagLayer.children[i].style.cssText = at(m, m.classList.contains('reveal-mark') ? 1.62 : 0)));
     for (const b of el.overlayLayer.children) {
       const [px, py] = b3.point(+b.style.getPropertyValue('--r'), +b.style.getPropertyValue('--c'), 0.42);
       setVars(b, { '--ux': `${px.toFixed(1)}px`, '--uy': `${py.toFixed(1)}px` });
@@ -923,7 +918,6 @@ export function createUI(root, ctl) {
     renderTurnPanel(s, interact);
     renderTray(s, vw, interact);
     renderDock(s, vw, interact);
-    renderOppWheel(s, vw);
     renderHint(s, interact);
     renderLog(s, vw);
   }
@@ -946,28 +940,23 @@ export function createUI(root, ctl) {
     for (const p of [0, 1]) {
       const pc = s.cards[p];
       const left = CONFIG.REALS - realsLost(s, p); // 처형된 본체 수는 공개 정보
-      const segs = Array.from({ length: CONFIG.REALS }, (_, k) => `<i class="${k < left ? 'on' : ''}"></i>`).join('');
       const active = ['order', 'placement', 'play'].includes(s.phase) && s.current === p;
-      const who = s.mode === 'ai' ? (p === 1 ? '컴퓨터' : '플레이어') : s.mode === 'online' ? (p === ctl.me() ? '나' : (pair?.foe && pair.foe.name) || '상대') : `플레이어 ${p + 1}`;
-      const tag = s.phase === 'setup' ? who : `${who} / ${colorName(s, p)}`;
-      const alive = aliveUnits(s, p).length;
+      const self = mine === null ? false : p === mine;
+      const name = esc(self ? profile().name : s.mode === 'ai' ? '컴퓨터' : s.mode === 'online' ? pair?.foe?.name || '상대' : `플레이어 ${p + 1}`);
       const badge = pair?.kind === 'ranked' && pair.foe ? emblem(rankOf((p === ctl.me() ? pair.me : pair.foe).points)) : '';
+      const pips = (kind, n, all) => Array.from({ length: all }, (_, k) => `<i class="pf-pip ${kind} ${k < n ? '' : 'off'}"></i>`).join('');
       el.plates[p].classList.toggle('active', active);
-      el.plates[p].innerHTML = `
-        <div class="plate-portrait">${SHADOW_FIG}</div>
-        <div class="plate-id"><b>${badge}${playerName(p)}</b><small>${tag}</small></div>
-        <div class="plate-energy"><span class="segs">${segs}</span><small>본체 <em>${left}/${CONFIG.REALS}</em></small></div>
-        <div class="plate-miss" title="남은 처형 기회 (게임 전체 ${CONFIG.EXECUTE_CHANCES}번)">${Array.from(
-          { length: CONFIG.EXECUTE_CHANCES },
-          (_, k) => `<i class="${k < s.execLeft[p] ? 'on' : ''}"></i>`,
-        ).join('')}<small>처형 <em>${s.execLeft[p]}/${CONFIG.EXECUTE_CHANCES}</em></small></div>
-        <div class="plate-stats">
-          <span title="남은 말"><em class="mini-hex"></em>${alive}</span>
-          ${s.phase === 'setup' ? '' : `<span title="보유 구슬">${ICONS.hand()}${pc.hand.length}</span><span title="덱">${ICONS.deck()}${pc.deck.length}</span>`}
+      const html = `
+        <div class="pf-face"><small>${playerName(p)}</small></div>
+        <div class="pf-body">
+          <div class="pf-name">${badge}<b title="${name}">${name}</b>${self ? '<small class="pf-me">나</small>' : ''}${s.phase === 'setup' ? '' : `<em>${colorName(s, p)}</em>`}</div>
+          <div class="pf-row" title="처형당하지 않은 본체 ${left}/${CONFIG.REALS}"><span>본체</span><span class="pf-pips">${pips('soul', left, CONFIG.REALS)}</span></div>
+          <div class="pf-row" title="남은 처형 기회 ${s.execLeft[p]}/${CONFIG.EXECUTE_CHANCES}"><span>처형 기회</span><span class="pf-pips">${pips('blade', s.execLeft[p], CONFIG.EXECUTE_CHANCES)}</span></div>
+          <div class="pf-stats"><span>말 <b>${aliveUnits(s, p).length}</b></span>${s.phase === 'setup' ? '' : `<span>보유 구슬 <b>${pc.hand.length}</b></span><span>덱 <b>${pc.deck.length}</b></span>`}</div>
         </div>`;
+      if (el.plates[p].dataset.html !== html) el.plates[p].innerHTML = el.plates[p].dataset.html = html;
     }
   }
-
   function renderCells(s, h) {
     for (let r = 0; r < N; r++)
       for (let c = 0; c < N; c++) cellEl(r, c).classList.toggle('target', h.cells.has(key(r, c)));
@@ -1044,9 +1033,9 @@ export function createUI(root, ctl) {
   }
 
   const box = (cls, r, c, label = '') => `<div class="hexmark ${cls}" style="${hp(r, c)}">${label}</div>`;
-  const lineBox = (cls, axis, index, label = '') =>
+  const lineBox = (cls, axis, index) =>
     lineCells(axis, index)
-      .map(([r, c], i) => box(cls, r, c, i === 0 ? label : ''))
+      .map(([r, c]) => box(cls, r, c))
       .join('');
 
   function renderScans(s) {
@@ -1054,13 +1043,12 @@ export function createUI(root, ctl) {
     if (s.phase !== 'setup')
       // 스캔 흔적은 그 턴 동안만 보인다 (턴이 넘어가면 사라진다; 결과는 전투 기록에 남는다)
       for (const sc of s.scans.filter((x) => x.turn === s.turn)) {
-        const label = `<span>${playerName(sc.player)} 스캔</span>`;
-        if (sc.kind === 'line') html += lineBox(`scan-mark p${sc.player}`, sc.axis, sc.index, label);
-        else if (sc.kind === 'cells') html += sc.cells.map(([r, c], i) => box(`scan-mark p${sc.player}`, r, c, i ? '' : label)).join('');
+        if (sc.kind === 'line') html += lineBox(`scan-mark p${sc.player}`, sc.axis, sc.index);
+        else if (sc.kind === 'cells') html += sc.cells.map(([r, c]) => box(`scan-mark p${sc.player}`, r, c)).join('');
         else
           for (const id of sc.ids) {
             const u = getUnit(s, id);
-            if (u && u.alive) html += box(`scan-mark unit-mark p${sc.player}`, u.r, u.c, `<span>${playerName(sc.player)}</span>`);
+            if (u && u.alive) html += box(`scan-mark unit-mark p${sc.player}`, u.r, u.c);
           }
       }
     // 장애물 1단계: 고른 첫 칸에 반투명 장애물 + 둘째 칸 후보 표시
@@ -1072,7 +1060,7 @@ export function createUI(root, ctl) {
     // 게임이 끝나면 아직 살아 있는(찾지 못한) 본체 자리를 크게 드러낸다
     if (s.phase === 'over')
       for (const u of s.units)
-        if (u.alive && isReal(s, u.owner, u.id)) html += box(`reveal-mark p${u.owner}`, u.r, u.c, `<span>${ICONS.crown()}본체</span>`);
+        if (u.alive && isReal(s, u.owner, u.id)) html += box(`reveal-mark p${u.owner}`, u.r, u.c, '<i class="reveal-crest" role="img" aria-label="본체"></i>');
     if (canInteract() && ui.hover && !ui.memoMode && ui.tool === 'card') {
       const [hr, hc] = ui.hover;
       const t = ui.card.type;
@@ -1182,7 +1170,7 @@ export function createUI(root, ctl) {
       ? '기회 없음'
       : s.executedThisTurn
         ? '이번 턴 사용함'
-        : `${opts.length ? `${executeTargets(s).length}명 가능` : '맞닿은 상대 없음'} / 기회 ${left}`;
+        : `${opts.length ? `${executeTargets(s).length}명 가능 / 기회 ${left}` : '맞닿은 상대 없음'}`;
     const drawSub = s.cards[me].hand.length >= CONFIG.HAND_MAX ? '보유 최대' : '덱에서 1개';
     el.actions.innerHTML =
       hero +
@@ -1419,25 +1407,6 @@ export function createUI(root, ctl) {
     }
   }
 
-  /** 사이드바: 공용 원판 도착 순서 (누가 어떤 구슬을 받게 되는지) */
-  function renderOppWheel(s) {
-    if (s.phase === 'setup' || s.phase === 'order') {
-      el.oppWheel.innerHTML = '<li class="empty">배치 단계에서 채워집니다</li>';
-      el.oppNext.textContent = '';
-      return;
-    }
-    const rows = [];
-    for (let i = CONFIG.WHEEL_SLOTS - 1; i >= 0; i--) {
-      const slot = s.wheel[i];
-      const to = receiverOf(s, i);
-      rows.push(
-        `<li class="to-p${to} ${slot ? 'has-orb' : ''}" ${slot ? `data-orb="${slot.card.type}"` : ''}><b>${fireDelay(i)}</b><span>${slot ? CARD_DEFS[slot.card.type].name : '<i>빈 칸</i>'}</span><em class="p${to}">${playerName(to)}</em></li>`,
-      );
-    }
-    el.oppWheel.innerHTML = rows.join('');
-    el.oppNext.textContent = s.phase === 'placement' ? '배치 중' : '턴 뒤 / 구슬 / 사용자';
-  }
-
   /** 고르는 중에는 언제나 보이는 취소 단추 (Esc, 판에서 오른쪽 누르기와 같다) */
   const CANCEL = `<button class="hint-x" data-act="cancel" title="취소 (Esc 또는 오른쪽 누르기)">${ICONS.close()}<span>취소</span></button>`;
   function renderHint(s, interact) {
@@ -1449,7 +1418,7 @@ export function createUI(root, ctl) {
           ? `<b>말 배치</b>${playerName(s.setupPlayer)}, 내 말 ${UNITS_PER_SIDE}개를 진영(내 쪽 4줄) 안에서 원하는 곳에 놓으세요.`
           : `<b>본체 지정</b>${playerName(s.setupPlayer)}, 본체로 쓸 말 ${CONFIG.REALS}개를 고르세요. 상대에게는 보이지 않습니다.`;
     } else if (s.phase === 'over') {
-      h = '게임이 끝났습니다. 양쪽 본체가 공개되었습니다.';
+      h = ''; // 판 위의 왕관 명패가 말해 준다 (맨 윗줄 명패를 가리지 않게 띠도 감춘다)
     } else if (!interact) {
       h =
         s.mode === 'ai' && s.current === 1
@@ -1493,165 +1462,19 @@ export function createUI(root, ctl) {
         : `AP ${s.ap}: 말 1칸 이동 1 / 구슬 뽑기 ${CONFIG.DRAW_AP} / 원판에 구슬 놓기 ${CONFIG.LOAD_AP}.`;
     }
     el.hint.innerHTML = h;
+    el.hint.classList.toggle('bare', s.phase === 'over');
   }
 
   function renderLog(s, vw) {
-    const k = `${s.log.length}|${vw}`;
+    const k = `${s.log.length}|${vw}|${s.phase}|${s.turn}`;
     if (ui.logKey === k) return;
     ui.logKey = k;
-    el.log.innerHTML = s.log
-      .map((e) => {
-        if (e.type === 'turnStart')
-          return `<li class="turn-sep p${e.player}"><span>턴 ${e.turn}</span><b>${logWho(s, e.player, true)}</b></li>`;
-        const chips = e.privates
-          .filter((p) => vw === 'all' || p.player === vw)
-          .map((p) => `<span class="chip k-${p.kind}"><small>${vw === 'all' ? playerName(p.player) + '만 앎' : '나만 보임'}</small>${p.text}</span>`)
-          .join('');
-        const line = e.d ? logLine(s, e) : null;
-        if (!line) return `<li class="entry t-${e.type} p${e.player}"><span class="log-ic">${logIcon(e)}</span><span class="txt">${fmtText(e.text)}</span>${chips}</li>`;
-        return `<li class="entry lg t-${e.type} p${e.player} ${line.cls || ''}">
-          <span class="log-ic">${logIcon(e)}</span>
-          <div class="lg-body"><span class="lg-tag">${line.tag}</span><p class="lg-main">${line.main}</p>${line.sub ? `<p class="lg-sub">${line.sub}</p>` : ''}${chips ? `<div class="lg-chips">${chips}</div>` : ''}</div>
-        </li>`;
-      })
-      .join('');
-    if (!s.log.length) el.log.innerHTML = '<li class="log-empty">아직 기록이 없습니다. 게임이 시작되면 여기에 쌓입니다.</li>';
+    const last = s.log.length ? s.log[s.log.length - 1].id : -1;
+    el.log.innerHTML = recordHTML(s, { me: meOf(s), vw, seen: ui.logSeen, fmt: fmtText });
+    ui.logSeen = last;
     el.log.scrollTop = el.log.scrollHeight;
   }
-
-  /** 기록 속 '누가': 컴퓨터 대전 = 나 / 컴퓨터, 온라인 = 나 / 상대, 로컬 대전 = P1 / P2 */
-  function logWho(s, p, turn = false) {
-    const me = meOf(s);
-    const name = me === null ? playerName(p) : p === me ? '나' : s.mode === 'ai' ? '컴퓨터' : '상대';
-    return turn ? `${name}의 차례` : `<b class="who p${p}">${name}</b>`;
-  }
-  /** 받침에 맞는 조사: pair = '이/가', '을/를', '은/는', '과/와', '으로/로' (앞 = 받침 있음) */
-  const DIGIT_BATCHIM = [1, 1, 0, 1, 0, 0, 1, 1, 1, 0]; // 영 일 이 삼 사 오 육 칠 팔 구
-  function josa(word, pair) {
-    const [withB, noB] = pair.split('/');
-    const ch = String(word).trim().slice(-1);
-    let has = false;
-    let rieul = false;
-    const code = ch.charCodeAt(0) - 0xac00;
-    if (code >= 0 && code < 11172) {
-      const fin = code % 28;
-      has = fin !== 0;
-      rieul = fin === 8;
-    } else if (/\d/.test(ch)) {
-      has = !!DIGIT_BATCHIM[Number(ch)];
-      rieul = ch === '1' || ch === '7' || ch === '8';
-    } else has = /[LMNR]/i.test(ch);
-    if (pair === '으로/로' && rieul) return noB;
-    return has ? withB : noB;
-  }
-  const whoName = (s, p) => {
-    const me = meOf(s);
-    return me === null ? playerName(p) : p === me ? '나' : s.mode === 'ai' ? '컴퓨터' : '상대';
-  };
-  const logOrb = (t, pair = '') =>
-    CARD_DEFS[t]
-      ? `<span class="lg-orb" style="${orbStyle(t)}"><i>${CARD_ICON[t]}</i>${CARD_DEFS[t].name}</span>${pair ? josa(CARD_DEFS[t].name, pair) : ''}`
-      : '';
-  const logCell = (txt, pair = '') => {
-    const t = String(txt).replace(/[[\]]/g, '');
-    return `<span class="coord">${t}</span>${pair ? josa(t, pair) : ''}`;
-  };
-  const logUnit = (id, pair = '') => `<span class="lg-unit">${id}</span>${pair ? josa(id, pair) : ''}`;
-
-  /** 기록 한 줄을 초보자도 읽기 쉬운 문장으로: { tag, main, sub, cls } (모르는 종류면 null) */
-  function logLine(s, e) {
-    const d = e.d;
-    const by = (p, pair = '') => {
-      // '나' + 이/가 = '내가'
-      if (pair === '이/가' && whoName(s, p) === '나') return `<b class="who p${p}">내</b>가`;
-      return `${logWho(s, p)}${pair ? josa(whoName(s, p), pair) : ''}`;
-    };
-    const W = by(e.player, '이/가');
-    const Wof = by(e.player, '의/의');
-    switch (e.type) {
-      case 'deal':
-        return { tag: '시작', main: `게임 시작! 각자 구슬 ${CONFIG.HAND_START}개를 받았습니다.`, sub: `처형 기회는 각자 ${CONFIG.EXECUTE_CHANCES}번입니다.`, cls: 'sys' };
-      case 'seed':
-        return { tag: '시작', main: `공용 원판에 무작위 구슬 ${logOrb(e.card, '이/가')} 미리 놓였습니다.`, cls: 'sys' };
-      case 'coin':
-        return { tag: '동전', main: `동전 던지기 결과 ${W} <b>선공</b>입니다.`, cls: 'sys' };
-      case 'order':
-        return { tag: '배치', main: `${W} 순서를 정했습니다. ${by(d.first)}부터 원판에 구슬을 놓습니다.`, cls: 'sys' };
-      case 'placed':
-        return { tag: '시작', main: '구슬 배치가 끝났습니다. 본 게임을 시작합니다!', cls: 'sys' };
-      case 'place':
-      case 'load':
-        return {
-          tag: '원판',
-          main: d.replaced
-            ? `${W} 원판의 ${logOrb(d.replaced, '을/를')} 빼고 ${logOrb(e.card, '을/를')} 넣었습니다.`
-            : `${W} 원판에 ${logOrb(e.card, '을/를')} 놓았습니다.`,
-          sub: `${d.delay}턴 뒤에 발동하고, 그때 ${by(d.to, '이/가')} 사용합니다.${d.replaced ? ' 뺀 구슬은 덱으로 돌아갑니다.' : ''}`,
-        };
-      case 'arm':
-        return { tag: '발동', main: `원판이 돌아 ${logOrb(e.card, '이/가')} 발동 자리(12시)에 왔습니다.`, sub: `이번 턴에 ${W} 이 능력을 쓸 수 있습니다.`, cls: 'arm' };
-      case 'discardArmed':
-        return { tag: '넘김', main: `${W} ${logOrb(e.card)} 능력을 쓰지 않고 넘겼습니다.`, cls: 'minor' };
-      case 'move':
-        return { tag: '이동', main: `${W} 말 ${logUnit(d.unit, '을/를')} 한 칸 옮겼습니다.`, sub: d.from ? `${logCell(d.from)}에서 ${logCell(d.dest, '으로/로')}` : '', cls: 'minor' };
-      case 'draw':
-        return { tag: '뽑기', main: `${W} 덱에서 구슬을 1개 뽑았습니다.`, sub: d.reshuffled ? '덱이 비어서 버린 구슬을 다시 섞었습니다.' : '', cls: 'minor' };
-      case 'scan':
-        return {
-          tag: '탐지',
-          main: `${W} ${logOrb(e.card, '으로/로')} 상대 본체를 찾았습니다.`,
-          sub: d.label ? `살펴본 곳: ${fmtText(d.label)} / 결과는 쓴 사람만 봅니다.` : '결과는 쓴 사람만 봅니다.',
-          cls: 'info',
-        };
-      case 'swap':
-        return {
-          tag: '치환',
-          main: `${W} ${logOrb(e.card, '으로/로')} 말 ${logUnit(d.a, '과/와')} ${logUnit(d.b, '을/를')} 골랐습니다.`,
-          sub: '두 말의 정체(본체 / 분신)를 정말 바꿨는지는 쓴 사람과 그 말에 표식을 붙인 사람만 압니다.',
-        };
-      case 'card':
-        switch (e.card) {
-          case 'shockwave':
-            return {
-              tag: '전술',
-              main: `${W} ${logOrb(e.card, '으로/로')} 상대 말 ${logUnit(d.unit, '을/를')} 옮겼습니다.`,
-              sub: d.from ? `${logCell(d.from)}에서 ${logCell(d.dest, '으로/로')}` : '',
-            };
-          case 'smoke':
-            return { tag: '전술', main: `${W} ${logOrb(e.card, '으로/로')} 자기 말 하나를 숨겼습니다.`, sub: `${d.until}턴이 끝날 때까지 그 말은 정보 구슬에 분신처럼 보입니다. 어떤 말인지는 비밀입니다.` };
-          case 'tracker':
-            return { tag: '전술', main: `${W} 상대 말 하나에 ${logOrb(e.card, '을/를')} 붙였습니다.`, sub: `${d.until}턴이 끝날 때까지 그 말이 치환되면 붙인 사람이 진짜인지 압니다. 어떤 말인지는 비밀입니다.` };
-          case 'barrier':
-            return { tag: '전술', main: `${W} ${logCell(coordLabel(d.r, d.c))}${d.r2 !== undefined ? `, ${logCell(coordLabel(d.r2, d.c2))}` : ''} 칸에 ${logOrb(e.card, '을/를')} 세웠습니다.`, sub: `${d.until}턴이 끝날 때까지 아무도 그 칸에 들어갈 수 없습니다.` };
-        }
-        return null;
-      case 'execute':
-        return d.hit
-          ? {
-              tag: '처형',
-              main: `처형 성공! ${W} ${logUnit(d.target, '을/를')} 처형했습니다. <b class="bad">본체</b>였습니다.`,
-              sub: `${by(1 - e.player, '의/의')} 남은 본체 ${d.left}기 / ${Wof} 처형 기회 ${d.chances}번 남음`,
-              cls: 'big hit',
-            }
-          : {
-              tag: '처형',
-              main: `처형 실패. ${W} 처형한 ${logUnit(d.target, '은/는')} <b>분신</b>이었습니다.`,
-              sub: `${Wof} 처형 기회 ${d.chances}번 남음 / 처형에 실패해 턴이 끝납니다.`,
-              cls: 'big miss',
-            };
-      case 'endTurn':
-        return { tag: '종료', main: `${W} 턴을 마쳤습니다.`, cls: 'minor' };
-      case 'gameOver':
-        return {
-          tag: '결과',
-          main: `${by(e.player)} 승리!`,
-          sub: d.reason === 'chances' ? '상대가 남은 처형 기회로는 더 이길 수 없게 되었습니다.' : '상대 본체를 모두 처형했습니다.',
-          cls: 'big win',
-        };
-    }
-    return null;
-  }
-
+  const nameOf = (s, p) => whoName(s, meOf(s), p);
   // -- 이펙트 ---------------------------------
   function playFx(evs) {
     const vw = viewer();
@@ -2668,7 +2491,7 @@ export function createUI(root, ctl) {
     if (e.target === el.settings) el.settings.classList.add('hidden');
   });
 
-  // -- 구슬 설명 말풍선: 보유 구슬 / 원판 칸 / 도착 순서 목록의 구슬을 누르면 --
+  // -- 구슬 설명 말풍선: 보유 구슬 / 원판 칸 / 전투 기록의 구슬을 누르면 --
   let infoTimer = 0;
   function showOrbInfo(type, anchor, extra = '') {
     const def = CARD_DEFS[type];
@@ -2703,7 +2526,7 @@ export function createUI(root, ctl) {
     },
     true,
   );
-  el.oppWheel.addEventListener('click', (e) => {
+  el.log.addEventListener('click', (e) => {
     const li = e.target.closest('[data-orb]');
     if (li) showOrbInfo(li.dataset.orb, li);
   });
@@ -3041,7 +2864,7 @@ export function createUI(root, ctl) {
       <i class="cn-bar top"></i><i class="cn-bar bottom"></i>
       <div class="cn-cap" style="${orbStyle(ev.card)}">
         <span class="cn-orb">${CARD_ICON[ev.card]}</span>
-        <span class="cn-name"><small>${whoName(S_(), ev.player)}의 구슬</small><b>${def.name}</b></span>
+        <span class="cn-name"><small>${nameOf(S_(), ev.player)}의 구슬</small><b>${def.name}</b></span>
       </div>
       ${text ? `<p class="cn-result ${text.tone}"><b>${text.main}</b><span>${text.sub}</span></p>` : ''}
       <span class="cn-skip">누르면 넘어갑니다</span>`;

@@ -8,6 +8,7 @@
 <body style="margin: 0; padding: 20px; background: #1a1030">
 <script type="module">
 import '@fontsource/cinzel/800.css';
+import '@fontsource/nanum-myeongjo/800.css';
 import { loadForge, FILL } from '/src/forge.js';
 const f = await loadForge();
 const SS = 4; // 이만큼 크게 그려
@@ -59,6 +60,50 @@ tips('ui-crest-blue', 260, 50, 22, { fill: FILL.enamel, beads: 1, u: 0.7, tint: 
 tips('ui-tab', 200, 36, 14, { fill: FILL.obsidian, u: 0.5 });
 tips('ui-band', 400, 42, 20, { fill: FILL.obsidian, u: 0.5, seed: 0.62 }, { size: 5.5, at: 25, tint: [0.3, 0.08, 1], hot: [0.8, 0.65, 1] });
 tips('ui-bar', 200, 16, 8, { fill: FILL.obsidian, u: 0.3 });
+// 게임이 끝났을 때 드러난 본체 위에 뜨는 왕관 명패 (편 색 칠보 + 금테 + 돋을새김 글씨)
+await document.fonts.load("800 33px 'Nanum Myeongjo'", '본체');
+for (const [name, tint, hot2, gem, spark] of [
+  ['ui-reveal-blue', [0.012, 0.07, 0.36], [0.45, 0.75, 1], [0.05, 0.3, 1], [0.65, 0.88, 1]],
+  ['ui-reveal-red', [0.26, 0.006, 0.016], [1, 0.42, 0.32], [1, 0.03, 0.05], [1, 0.6, 0.45]],
+])
+  save(name, 150, 104, ({ plate, carve }) => {
+    const jewel = (x, y, s, o = {}) => plate({ left: x - s, top: y - s, width: s * 2, height: s * 2 }, { u: s < 6 ? 0.13 : 0.24, fill: FILL.enamel, cut: [s, s], shadow: 0.6, pad: 6, seed: 0.7, tint: gem, hot2: spark, ...o });
+    // 명패 뒤로 뻗는 덩굴 장식
+    carve('vine', { left: 0, top: 0, width: 150, height: 104 }, (c) => {
+      for (const d of [1, -1]) {
+        c.save();
+        c.translate(75, 0);
+        c.scale(d, 1);
+        c.lineWidth = 3;
+        c.stroke(new Path2D('M20 37C30 24 44 24 50 31C54 36 49 42 44 38'));
+        c.stroke(new Path2D('M30 40C40 33 56 35 63 44'));
+        c.fill(new Path2D('M26 33C26 25 32 20 39 20C38 27 33 32 26 33Z'));
+        c.lineWidth = 2.6;
+        c.stroke(new Path2D('M8 84C18 93 30 90 33 83'));
+        c.restore();
+      }
+    }, { bevel: 1.5, rim: 0.8, k: 6, blur: 2.5 });
+    jewel(75, 89, 8.5);
+    plate({ left: 6, top: 38, width: 138, height: 46 }, { u: 0.66, cut: [19, 23], fill: FILL.enamel, beads: 1, shadow: 0.8, pad: 20, seed: 0.35, tint: tint.map((v) => v * 0.34), hot2 });
+    for (const x of [27, 123]) jewel(x, 61, 5.6);
+    carve('crown', { left: 43, top: 3, width: 64, height: 40 }, (c) => {
+      c.translate(2, 1);
+      c.fill(new Path2D('M10 29L4 11Q8 20 12 19.5Q16 18 17 8Q19 17.5 24 18Q29 14 30 3Q31 14 36 18Q41 17.5 43 8Q44 18 48 19.5Q52 20 56 11L50 29Z'));
+      for (const [x, y] of [[4, 10], [17, 7], [30, 3.4], [43, 7], [56, 10]]) c.beginPath(), c.arc(x, y, 2.9, 0, 7), c.fill();
+      c.beginPath();
+      c.roundRect(8.5, 30.6, 43, 6.4, 2);
+      c.fill();
+    }, { bevel: 4.2, soft: 2, rim: 0.9, k: 6, blur: 3, glow: [0.3, 0.16, 0.03, 5], pad: 12 });
+    jewel(75, 25.5, 5.4);
+    for (const x of [63, 87]) jewel(x, 27.5, 3.4);
+    carve('real', { left: 34, top: 44, width: 82, height: 34 }, (c) => {
+      c.font = "800 33px 'Nanum Myeongjo'";
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.letterSpacing = '3px';
+      c.fillText('본체', 42.5, 17.5);
+    }, { bevel: 2.7, soft: 2, rim: 1, k: 6, blur: 3, shadow: 1, slope: 1.1, glow: [0.25, 0.12, 0.03, 5], pad: 14 });
+  });
 // 게임 화면 위의 제목
 await document.fonts.load("800 40px 'Cinzel'", 'SHADOWS');
 const t = Object.assign(document.createElement('div'), { textContent: 'SHADOWS' });

@@ -209,8 +209,7 @@
 .card.locked .face { filter: grayscale(0.6) brightness(0.65); }
 .card.locked { cursor: help; }
 .tray .card .pop, .card .pop { display: none !important; }
-.wheel .socket.loaded, .arrivals li.has-orb, #oppWheel li.has-orb { cursor: help; }
-#oppWheel li.has-orb:hover { background: rgba(242, 212, 142, 0.08); }
+.wheel .socket.loaded { cursor: help; }
 .orb-info {
   position: fixed; z-index: 80; width: 260px; padding: 10px 12px 12px; border-radius: 6px; pointer-events: auto;
   background: linear-gradient(180deg, color-mix(in srgb, var(--tint, #888) 22%, #17110a), #0c0906);
@@ -270,37 +269,6 @@
 .gb-orb .ic { display: var(--ic, none); width: 50%; height: 50%; color: #fff; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.4)); }
 
 /* -- 전투 기록 (초보자용 문장형) -- */
-.log .entry.lg { display: flex; align-items: flex-start; gap: 9px; padding: 8px 8px; border-radius: 6px; border-left: 3px solid var(--pc); background: linear-gradient(90deg, color-mix(in srgb, var(--pc) 10%, transparent), transparent 70%); margin: 4px 0; }
-.log .entry.lg .log-ic { flex: none; margin-top: 2px; }
-.lg-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.lg-tag { align-self: flex-start; padding: 0 7px; border-radius: 3px; font-size: 10.5px; font-weight: 800; letter-spacing: 0.05em; line-height: 17px; color: #1c1206; background: linear-gradient(180deg, #f2d48e, #c49a4c); }
-.lg-main { margin: 0; font-size: 13px; line-height: 1.5; color: #efe4cc; word-break: keep-all; }
-.lg-sub { margin: 0; font-size: 11.5px; line-height: 1.45; color: #a99a7e; word-break: keep-all; }
-.lg-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
-.lg-chips .chip { display: inline-flex; align-items: center; gap: 5px; margin: 0; }
-.lg-chips .chip small { font-size: 9.5px; opacity: 0.75; font-weight: 700; }
-.lg .who { font-weight: 800; padding: 0 5px; border-radius: 3px; color: #fff; background: color-mix(in srgb, var(--pc) 55%, #000); }
-.lg .who.p0 { --pc: var(--p0); }
-.lg .who.p1 { --pc: var(--p1); }
-.lg-orb { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px 0 2px; border-radius: 10px; font-weight: 800; color: #f3dfb2; background: rgba(0, 0, 0, 0.35); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 60%, transparent); white-space: nowrap; vertical-align: -3px; }
-.lg-orb > i { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; background: var(--orb-bg); }
-.lg-orb > i .ic { display: var(--ic, none); width: 60%; height: 60%; color: #fff; }
-.lg-unit { display: inline-block; padding: 0 5px; border-radius: 3px; font-family: 'Cinzel', serif; font-weight: 800; font-size: 12px; color: #f3dfb2; background: rgba(255, 255, 255, 0.08); box-shadow: inset 0 0 0 1px rgba(242, 212, 142, 0.35); }
-.log .entry.lg.minor { padding: 4px 8px; background: none; border-left-color: color-mix(in srgb, var(--pc) 45%, transparent); }
-.log .entry.lg.minor .lg-main { font-size: 12px; color: #cfc2a6; }
-.log .entry.lg.minor .lg-tag { background: rgba(255, 255, 255, 0.12); color: #cfc2a6; }
-.log .entry.lg.sys { border-left-color: #c9a35c; background: rgba(201, 163, 92, 0.07); }
-.log .entry.lg.arm .lg-tag { background: linear-gradient(180deg, #ffe7a3, #f0b040); }
-.log .entry.lg.info .lg-tag { background: linear-gradient(180deg, #bcd4ff, #6f9cf0); }
-.log .entry.lg.big { padding: 10px 10px; }
-.log .entry.lg.big .lg-main { font-size: 14px; font-weight: 800; }
-.log .entry.lg.hit { border-left-color: #ff4a5b; background: linear-gradient(90deg, rgba(255, 74, 91, 0.22), rgba(255, 74, 91, 0.04)); box-shadow: inset 0 0 0 1px rgba(255, 74, 91, 0.35); }
-.log .entry.lg.hit .lg-tag { background: linear-gradient(180deg, #ff8a94, #d8303f); color: #fff; }
-.log .entry.lg.miss { border-left-color: #8a8fa0; background: rgba(140, 145, 160, 0.12); }
-.log .entry.lg.miss .lg-tag { background: #8a8fa0; color: #fff; }
-.log .entry.lg.win { border-left-color: #f2d48e; background: linear-gradient(90deg, rgba(242, 212, 142, 0.25), transparent); }
-.lg .bad { color: #ff6b78; }
-.log .turn-sep { margin-top: 10px; }
 
 /* -- 치환 장면: 두 말이 엇갈려 자리를 바꾼다 -- */
 .cutin.swap .cutin-band { height: 300px; }

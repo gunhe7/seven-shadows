@@ -1,5 +1,5 @@
 // 설치한 앱이 인터넷 없이도 열리도록: 같은 사이트 파일을 저장해 두고, 접속되면 새 파일로 갱신한다
-const CACHE = 'shadows-v38';
+const CACHE = 'shadows-v39';
 
 /** 받은 파일을 저장한다. 사본은 여기서 바로 떠야 한다 (페이지가 먼저 읽어 버리면 사본을 뜰 수 없다) */
 function keep(key, res) {

@@ -16,6 +16,7 @@ import './forge.css';
 import './home.css';
 import './guide.css';
 import './cine.css';
+import './record.css';
 import { isSkill, SCENE_MS, CARD_MS } from './cine.js';
 import { mountRotateNotice } from './mobile.js';
 import { AI_TUNING, CONFIG } from './config.js';

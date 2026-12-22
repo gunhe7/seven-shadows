@@ -51,11 +51,6 @@
 @keyframes titleShine { 0%, 55% { background-position: 130% 0, 0 0; } 90%, 100% { background-position: -40% 0, 0 0; } }
 
 /* -- 초상 / 본체 칸: 볼록한 유리와 보석 -- */
-#game .plate-portrait { box-shadow: 0 0 0 2px #0a0810, 0 0 0 4px #f3d58e, 0 0 0 5.5px #9a6a24, 0 0 0 7px #4a2f0c, 0 0 0 8.5px #0a0810, inset 0 -8px 16px rgba(0, 0, 0, 0.6), inset 0 0 14px color-mix(in srgb, var(--pc) 45%, transparent), 0 0 22px color-mix(in srgb, var(--pc) 60%, transparent), 0 6px 14px rgba(0, 0, 0, 0.7); }
-#game .segs i.on {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--pc) 35%, white) 0 18%, color-mix(in srgb, var(--pc) 85%, white) 22%, var(--pc) 55%, var(--pc-deep) 92%);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 -2px 3px rgba(0, 0, 0, 0.45), 0 0 10px color-mix(in srgb, var(--pc) 80%, transparent);
-}
 
 /* -- 팝업 창 (설정 / 규칙 / 도감 / 확인): 같은 돌판에 위쪽 빛 -- */
 #app .alert, #app .sheet {

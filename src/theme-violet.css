@@ -171,13 +171,12 @@
 .set-row input:checked + .set-sw::after { transform: translateX(20px); background: #f6dc9a; }
 
 /* -- 공통 패널 / 버튼을 보라 유리 + 금 테로 -- */
-.panel, .team-plate, .alert, .sheet, .codex-card, .wheel-dock, .tray { background-color: rgba(16, 11, 31, 0.9); }
+.panel, .alert, .sheet, .codex-card, .wheel-dock, .tray { background-color: rgba(16, 11, 31, 0.9); }
 .overlay { background: radial-gradient(80% 80% at 50% 40%, rgba(40, 24, 80, 0.55), rgba(5, 3, 12, 0.85)); }
 .btn.primary { background: linear-gradient(180deg, #6a48c4, #3b2380); color: #fff3da; box-shadow: inset 0 0 0 1px #e2c27e, 0 0 14px var(--violet-glow); }
 .btn.ghost { color: #e3d6bb; }
 .hud-sub { background: linear-gradient(180deg, #4a2a7c, #24124a) !important; }
 .cell { --cell-bg: #1a1430; }
-.log .entry.lg { background: linear-gradient(90deg, color-mix(in srgb, var(--pc) 12%, rgba(30, 20, 60, 0.4)), transparent 75%); }
 .turn-banner .tb-band, .cutin-band { box-shadow: 0 0 60px rgba(110, 80, 220, 0.25); }
 
 /* -- 휴대폰 -- */
@@ -242,12 +241,6 @@
 }
 
 /* -- 전투 기록: 위쪽 버튼으로 여는 창 -- */
-.log-sheet { width: min(560px, 94vw); max-height: min(80vh, 760px); display: flex; flex-direction: column; }
-.log-sheet .sheet-body { overflow-y: auto; min-height: 0; flex: 1; }
-.log-sheet .log { max-height: none; overflow: visible; }
-.log-btn { position: relative; }
-.log-dot { position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; border-radius: 50%; background: #ffcf6a; box-shadow: 0 0 0 2px #120b22, 0 0 8px #ffcf6a; }
-.log-dot.hidden { display: none; }
 
 /* -- 그림자 말: 그림 + 팀 색 선택 + 눈 깜빡임 / 빛 -- */
 .fig .fi-r { display: none; }
@@ -276,11 +269,8 @@
 .unit.real .fig .face-glow { fill: #ffc85a; }
 .unit.real .fig { filter: drop-shadow(0 0 calc(var(--cell) * 0.1) rgba(255, 205, 100, 0.75)) drop-shadow(0 3px 2px rgba(0, 0, 0, 0.6)); animation: none; }
 .unit.exposed .fig .fi { filter: brightness(1.25) saturate(1.1); }
-.plate-portrait .fig { filter: drop-shadow(0 0 6px color-mix(in srgb, var(--pc) 60%, transparent)); }
 @media (prefers-reduced-motion: reduce) { .fig .eyes, .fig .gem-glint, .fig .face-glow, .unit .fig { animation: none; } }
 
-.log-empty { list-style: none; padding: 28px 8px; text-align: center; color: var(--text-3); font-size: 14px; }
-.log-sheet .sheet-body { min-height: 160px; }
 
 /* 발동 구슬 칸: 설명만 (사용/넘기기는 아래 행동 패널에서) */
 .dock-btns { display: none !important; }
@@ -342,10 +332,6 @@
   .hand-slot .hand { min-height: 96px; }
   .hud-title { font-size: 21px; }
   .hud-sub { height: 32px; font-size: 16px; }
-  .team-plate { padding: 6px 12px 6px; }
-  .plate-portrait { width: 46px; height: 46px; }
-  .team-plate { grid-template-columns: 46px minmax(0, 1fr); }
-  .team-plate.p1 { grid-template-columns: minmax(0, 1fr) 46px; }
   .hint { height: 32px; font-size: 12px; }
   .turn-panel { height: 120px; }
   .actions .gbtn, .actions .gb-grid .gbtn, .actions:has(.gbtn) > .btn.block { height: 58px !important; }
@@ -366,7 +352,7 @@
 
 /* -- 온라인 P2: 판을 180도 돌려 본다. 말과 숫자는 다시 똑바로 세운다 -- */
 .flip-board .board { rotate: 180deg; }
-.flip-board .unit, .flip-board .barrier > span, .flip-board .scan-mark span, .flip-board .hexmark > * { rotate: 180deg; }
+.flip-board .unit, .flip-board .barrier > span, .flip-board .hexmark > * { rotate: 180deg; }
 .flip-board .row-labels span:nth-child(even) { transform: translateX(calc(var(--cell) * -0.12)); }
 
 /* -- 휴대폰: 판 확대 / 판 위 도구 (PC 에서는 숨김) -- */
@@ -490,15 +476,25 @@
 }
 .hexmark.reveal-mark.p1::before { border-color: #ffe08a; }
 @keyframes revealPulse { 0%, 100% { transform: scale(0.9); opacity: 0.75; } 50% { transform: scale(1.08); opacity: 1; } }
-.hexmark.reveal-mark > span {
-  position: absolute; top: -14%; left: 50%; transform: translateX(-50%); white-space: nowrap;
-  display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px 2px 6px; border-radius: 999px;
-  font-size: calc(var(--cell, 60px) * 0.2); font-weight: 900; color: #2a1606;
-  background: linear-gradient(180deg, #fff2c2, #e9bd5e 55%, #b07a2a); box-shadow: 0 0 0 1px #4a2c08, 0 0 12px rgba(255, 200, 90, 0.8);
+/* 왕관 명패: 그림은 tools/bake-ui.html 이 굽는다. 위에서 내려와 앉고, 이따금 빛줄기가 금테를 훑는다 */
+.reveal-crest {
+  --art: url('/assets/ui-reveal-blue.webp');
+  position: absolute; left: 50%; top: -14%; width: max(92px, calc(var(--cell, 60px) * 1.36)); aspect-ratio: 150 / 104; translate: -50% -50%; pointer-events: none;
+  background: var(--art) center / contain no-repeat; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.75)) drop-shadow(0 0 9px rgba(255, 190, 80, 0.42));
+  animation: crestIn 0.75s cubic-bezier(0.2, 1.25, 0.35, 1) backwards, crestFloat 3.6s 0.75s ease-in-out infinite;
 }
-.hexmark.reveal-mark > span svg { width: 1.1em; height: 1.1em; }
-.flip-board .hexmark.reveal-mark > span { rotate: 180deg; top: auto; bottom: -14%; }
-@media (prefers-reduced-motion: reduce) { .hexmark.reveal-mark::before { animation: none; } }
+.p1 > .reveal-crest { --art: url('/assets/ui-reveal-red.webp'); }
+.swap-colors .p1 > .reveal-crest { --art: url('/assets/ui-reveal-blue.webp'); }
+.swap-colors .p0 > .reveal-crest { --art: url('/assets/ui-reveal-red.webp'); }
+.reveal-crest::after {
+  content: ''; position: absolute; inset: 0; mix-blend-mode: screen; -webkit-mask: var(--art) center / contain no-repeat; mask: var(--art) center / contain no-repeat;
+  background: linear-gradient(105deg, transparent 40%, rgba(255, 246, 214, 0.5) 50%, transparent 60%) no-repeat 180% 0 / 260% 100%; animation: crestShine 4.2s 1s ease-in-out infinite;
+}
+@keyframes crestIn { from { opacity: 0; transform: translateY(-34px) scale(1.35); } }
+@keyframes crestFloat { 50% { transform: translateY(-3px); } }
+@keyframes crestShine { 0% { background-position: 180% 0; } 38%, 100% { background-position: -80% 0; } }
+.flip-board .hexmark.reveal-mark > .reveal-crest { top: auto; bottom: -14%; translate: -50% 50%; }
+@media (prefers-reduced-motion: reduce) { .hexmark.reveal-mark::before, .reveal-crest, .reveal-crest::after { animation: none; } }
 
 /* -- 글 안의 단추 -- */
 .link-btn { background: none; border: 0; padding: 0; font: inherit; font-weight: 800; color: #9cc4ff; text-decoration: underline; cursor: pointer; }

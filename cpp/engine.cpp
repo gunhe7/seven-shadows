@@ -130,7 +130,7 @@ struct Unit {
   int r = 0, c = 0, team = 0, flags = 0;
   V3 from{}, to{}, pos{};
   float t = 1, dur = .4f, hop = 0, land = 9, wait = 0, hide = 0; // hide = 스킬 장면에서 카메라를 가려 잠시 사라진 정도
-  float sel = 0, pick = 0, targ = 0, ghost = 0, real = 0, dis = 1, leanX = 0, leanZ = 0, phase = 0, smokeT = 0;
+  float sel = 0, pick = 0, targ = 0, ghost = 0, real = 0, dis = 1, leanX = 0, leanZ = 0, phase = 0, smokeT = 0, fog = 0; // fog = 연막 표시가 드러난 정도
   float face = 0; // 바라보는 쪽 (0 = 보는 사람 쪽, PI = 판 건너편)
   int memo = 0;                               // 지금 보이는 메모 글자
   float memoK = 0, memoTurn = 1, memoLit = 0; // 크기, 뒤집힌 정도, 번쩍임
@@ -524,7 +524,8 @@ static void stepUnits(float dt) {
     u.sel = toward(u.sel, u.flags & F_SELECTED ? 1.f : 0.f, dt, 10), u.pick = toward(u.pick, u.flags & F_PICK ? 1.f : 0.f, dt, 8);
     u.targ = toward(u.targ, u.flags & F_TARGET ? 1.f : 0.f, dt, 10), u.real = (mine && (cine.kind == C_SWAP || cine.kind == C_REMOTE)) || (held() && cine.kind == C_FINALE) ? u.real : toward(u.real, u.flags & F_REAL ? 1.f : 0.f, dt, 7);
     bool smoked = u.flags & F_SMOKED && !(mine && cine.kind == C_SMOKE), tracked = u.flags & F_TRACKED && !(mine && cine.kind == C_TRACK);
-    u.ghost = toward(u.ghost, smoked ? 1.f : u.flags & F_EXPOSED ? .55f : 0.f, dt, 6);
+    u.fog = toward(u.fog, smoked && alive ? 1.f : 0.f, dt, 6);
+    u.ghost = toward(u.ghost, smoked ? .5f : u.flags & F_EXPOSED ? .55f : 0.f, dt, 6);
     u.hide = toward(u.hide, blocking(i) ? 1.12f : 0.f, dt, 9);
     // 바라보는 쪽: 평소에는 상대 진영, 스킬 장면의 주인공이면 카메라나 때릴 말 쪽으로 돌아선다
     float goal = facing(i);
@@ -557,12 +558,18 @@ static void stepUnits(float dt) {
       ::air(at + V3{0, .50f, 0}, .60f, c, .85f * show, 13, 1, now * .4f);
       decal({foot.x, .010f, foot.z}, .86f, c, 1.15f * show, 10, 1, u.phase * 9);
     }
-    if (smoked && alive) {
+    if (u.fog > .02f && !play.dis) { // 연막: 머리 위의 구름 문양 + 몸을 감싸고 도는 안개 고리 + 발밑의 안개
+      V3 c = {.40f, .30f, 1.f}, mist = {.20f, .16f, .42f};
+      float show = vis * u.fog, bob = sinf(now * 1.7f + u.phase * 6);
+      V3 top = at + V3{0, 1.60f + .28f * real + (tracked ? .52f : 0) + .03f * bob, 0}; // 왕관이나 추적 표식과 겹치지 않게
+      quad(top, .285f * (.7f + .3f * u.fog), c, show, 5, 0, now + u.phase * 9);
+      decal({foot.x, .011f, foot.z}, 1.02f, mist, 1.1f * show, 16, 1, u.phase * 9);
+      ::air(at + V3{0, .16f, 0}, .84f, mist, 1.0f * show, 16, 1, u.phase * 7 + 2), ::air(at + V3{0, .46f + .03f * bob, 0}, .70f, mist, .85f * show, 16, 1, u.phase * 5 + 4);
       u.smokeT -= dt;
-      if (u.smokeT <= 0) {
-        u.smokeT = .16f;
+      if (u.smokeT <= 0 && smoked) {
+        u.smokeT = .13f;
         float a = rnd(0, 2 * PI);
-        smoke(u.pos + V3{cosf(a) * .28f, rnd(.05f, .5f), sinf(a) * .28f}, {-sinf(a) * .22f, rnd(.08f, .25f), cosf(a) * .22f}, {.13f, .11f, .20f}, .24f, .16f, rnd(1.4f, 2.4f), .34f);
+        smoke(u.pos + V3{cosf(a) * .36f, rnd(.05f, .35f), sinf(a) * .36f}, {-sinf(a) * .30f, rnd(.10f, .30f), cosf(a) * .30f}, {.27f, .25f, .40f}, .20f, .15f, rnd(1.3f, 2.2f), .30f);
       }
     }
   }

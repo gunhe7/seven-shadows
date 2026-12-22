@@ -78,6 +78,8 @@ node tools/simulate.mjs 300     # 헤드리스 AI vs AI 회귀/밸런스 테스�
 - `public/assets/wheel-obsidian.webp` - 공용 원판 (7칸 고리 + 가운데 버튼). `tools/bake-wheel.html`이 돌/금 재질로 구운 그림이고, 구멍 자리는 처음 그림(`wheel.webp`)과 같다. 칸 위치는 CSS의 `--rad`(크기의 27.75%)로 그림 고리에 맞춤.
 - `public/assets/orbs-arcane.webp` - 구슬 13종 (1920 x 1152, 5 x 3칸). `tools/bake-orbs.html`이 C++ 렌더러로 굽는다. 순서는 `src/orbart.js`의 `ORB_ORDER`. (예전 그림 `orbs.webp`는 이제 쓰지 않는다)
 - `public/assets/ui-*.webp` - 게임 안 버튼 판과 제목. `tools/bake-ui.html`이 C++ 렌더러로 굽고, `src/forge.css`가 9조각 테두리 그림으로 쓴다. 위쪽 차례판(`ui-crest*`: 내 차례 금색 / 상대 차례 빨강 / 준비 보라), 이름표(`ui-tab`), 안내 띠(`ui-band`), 시간 막대(`ui-bar`)는 양 끝이 뾰족해 좌우만 나누는 3조각이다.
+- `public/assets/ui-reveal-blue / -red.webp` - 게임이 끝났을 때 본체 위에 뜨는 왕관 명패 (`tools/bake-ui.html`).
+- `public/assets/hero-blue / -red.webp`, `ui-nameplate.webp`, `ui-pips.webp`, `ui-hex.webp`(작게 쓰는 것은 `ui-hex-s.webp`) - 게임 화면 좌우 프로필의 초상화 액자와 명판, 본체 / 처형 기회 표시, 육각 홈(음각)과 행동력(AP) 보석. `tools/bake-portrait.html`이 3D 엔진의 말 얼굴과 금속 렌더러로 굽는다. 쓰는 곳은 `src/record.css`(게임)와 `src/home.css`(배치 경기 칸).
 - `public/assets/guide-*.webp` - 게임 방법의 장면 그림. `tools/bake-guide.html`이 게임과 같은 3D 엔진의 카메라를 옮겨 가며 찍는다. 배치와 글은 `src/guide.js`, 모양은 `src/guide.css`. 말이나 판의 모양을 바꾸면 다시 굽는다.
 - 그 밖의 아이콘은 모두 코드 안의 SVG.
 
@@ -153,6 +155,7 @@ src/
   ai.js       후보군 소거 추리 AI + BFS 경로 + 구슬 콤보        (DOM 없음)
   icons.js    커스텀 인라인 SVG 아이콘/구슬 일러스트 (이모지 금지)
   ui.js       HUD, 9x9 아레나, 구슬 독, 사이드 패널, 입력, 이펙트, 오버레이
+  record.js   전투 기록: 로그를 차례별 카드(큰 구슬 + 쉬운 문장 + 결과)로 바꿈, 부르는 이름과 조사
   intro.js    시작 로고 순서와 건너뛰기
   home.js     홈 / 모드 선택 / 경쟁전 화면, 상대 소개, 티어 결과 연출
   hall.js     홈 배경의 움직임 (WebGL2)
@@ -164,6 +167,7 @@ tools/
   simulate.mjs  AI vs AI 시뮬레이터 (후보군 불변식, 구슬 수 보존 검사 포함)
   test-rank.mjs 경쟁전 규칙 시험
   test-cloud.mjs + fake-firebase.mjs  서버 규칙과 저장 시험
+  bake-portrait.html  프로필 초상화, 명판, 육각 홈, 행동력 보석을 굽는 도구
   bake-scene.html + scene/  홈 배경, 모드 그림, 티어 휘장을 굽는 도구
 ```
 
@@ -190,7 +194,7 @@ tools/
 - 교체로 빠지는 구슬은 보유 구슬 쪽으로 빠져나가고, 새 구슬은 회전하며 튀어나옴.
 
 ## 모바일 (가로 760px 이하)
-- 한 화면 세로 스크롤: HUD -> 안내 -> 보드(화면 폭에 맞춤) -> 행동 버튼(처형 / 뽑기 / 메모 한 줄) -> 공용 원판 -> 도착 순서 -> 기록. 보유 구슬 트레이는 아래 고정(가로 스크롤).
+- 한 화면 세로 스크롤: HUD -> 안내 -> 보드(화면 폭에 맞춤) -> 행동 버튼(처형 / 뽑기 / 메모 한 줄) -> 공용 원판 -> 기록. 보유 구슬 트레이는 아래 고정(가로 스크롤).
 - 보유 구슬을 누르면 원판으로, 12시 능력 사용을 누르면 보드로 자동 스크롤.
 - 라인 스캔 / 구역 탐지: 첫 탭 = 범위 미리보기, 같은 칸 다시 탭 = 사용 (마우스 오버가 없는 터치 화면).
 - 상대 말 길게 누르기 = 메모 (우클릭 대신). 안내 문구 높이는 고정이라 보드가 흔들리지 않음.
@@ -212,5 +216,5 @@ tools/
 
 ## 디자인
 - 다크 판타지 테마: `src/theme-dark.css` (기본 스타일 `src/style.css` 위를 덮어씀). 배경 그림은 `src/ui.js`의 `GOTHIC_BG` SVG.
-- 데스크톱: 왼쪽(내 판 / 공용 원판 / 보유 구슬) - 가운데(제목 / 보드 / 행동 바) - 오른쪽(상대 판 / 도착 순서 / 기록). 모바일은 세로 배치 그대로.
+- 데스크톱: 왼쪽(내 판 / 공용 원판 / 보유 구슬) - 가운데(제목 / 보드 / 행동 바) - 오른쪽(상대 판 / 전투 기록). 모바일은 세로 배치 그대로.
 - 글꼴: Cinzel(영문 제목), 나눔명조(한글 제목) - 둘 다 SIL Open Font License, `@fontsource`로 함께 배포.

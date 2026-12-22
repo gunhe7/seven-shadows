@@ -358,7 +358,7 @@ layout(location=4) in vec4 iPos; layout(location=5) in vec4 iCol; layout(locatio
 out vec2 vUv; out vec3 vP; flat out vec4 vC,vS;
 void main(){ vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; vUv=q; vC=iCol; vS=iS; vP=iPos.xyz+vec3(q.x,0.,q.y)*iPos.w; gl_Position=uVP*vec4(vP,1.); }
 )";
-// 종류(vS.x): 0 이동 가능, 1 스캔 흔적, 2 스캔 미리보기, 3 장애물 1칸, 4 장애물 후보, 5 본체 공개, 6 선택, 7 처형 대상, 8 바닥 빛, 9 닿은 그림자, 10 추적, 11 퍼지는 파동, 12 석판 그림자, 13 조준 고리, 14 마법진, 15 가는 물결
+// 종류(vS.x): 0 이동 가능, 1 스캔 흔적, 2 스캔 미리보기, 3 장애물 1칸, 4 장애물 후보, 5 본체 공개, 6 선택, 7 처형 대상, 8 바닥 빛, 9 닿은 그림자, 10 추적, 11 퍼지는 파동, 12 석판 그림자, 13 조준 고리, 14 마법진, 15 가는 물결, 16 도는 안개
 static const char DECAL_FS[] = NOISE_FN R"(
 in vec2 vUv; in vec3 vP; flat in vec4 vC,vS; out vec4 o; uniform float uTime;
 float hexSd(vec2 d){ d=abs(d); return max(d.x,d.x*.5+d.y*.8660254)-.5; }
@@ -378,6 +378,9 @@ void main(){
     a=ln(q-.97,.016)*1.3+ln(q-.80,.011)+ln(t1-.40,.011)*step(q,.80)+ln(t2-.40,.011)*step(q,.80)+ln(q-.30,.012)*.9+tick*.55+dots*.9+exp(-q*q*3.4)*.20; a*=(1.-smoothstep(.99,1.05,q));
     a*=vC.a; o=vec4(c*a*.95,min(a*.18,.3)); return; }
   if(k==15){ a=ln(r-.93,.013)*2.0+exp(-max(.93-r,0.)*16.)*step(r,.93)*.42; a*=1.-smoothstep(.96,1.,r); o=vec4(c*a*vC.a*1.6,0.); return; }
+  if(k==16){ // 연막: 말을 감싸고 도는 안개 고리
+    float w=t*.55+vS.z+(1.-r)*2.6; vec2 q=mat2(cos(w),sin(w),-sin(w),cos(w))*p; float n=fbm(q*2.7+vS.z*5.), m=fbm(q*6.5-vS.z*3.); a=smoothstep(.34,.62,r)*(1.-smoothstep(.70,1.,r))*smoothstep(.30,.68,n+.22*(m-.5))*vC.a;
+    o=vec4(c*a*(.45+.95*n),a*.62); return; }
   float edge=ln(h+.045,.016), glow=exp(-abs(h+.045)*22.), inside=1.-smoothstep(-.05,-.03,h);
   float pulse=.5+.5*sin(t*3.2+vS.z);
   if(k==0){ // 금빛 문양 고리
@@ -408,6 +411,12 @@ void main(){ vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; vUv=q; float a=iS.
 static const char PART_FS[] = NOISE_FN R"(
 in vec2 vUv; flat in vec4 vC,vS; out vec4 o; uniform sampler2D uT;
 void main(){
+  if(vS.x>4.5){ // 연막 표시: 어두운 원판 위의 구름과 둘레를 도는 안개 결
+    vec2 p=vUv; float r=length(p); if(r>1.) discard; float an=atan(p.y,p.x), e=1.6*fwidth(r);
+    vec2 q=p-vec2(0.,-.02); float d=min(min(length(q-vec2(-.24,-.05))-.185,length(q-vec2(.01,.10))-.265),length(q-vec2(.27,-.04))-.175); vec2 b=abs(q-vec2(.015,-.125))-vec2(.255,.0); d=min(d,length(max(b,0.))-.11);
+    float cloud=1.-smoothstep(-e,e,d), rim=1.-smoothstep(.030,.030+e,abs(d+.030)), arc=.5+.5*sin(an*3.+vS.z*2.2), ring=(1.-smoothstep(.034+.022*arc,.034+.022*arc+e,abs(r-.74)))*(.45+.55*arc), wisp=(1.-smoothstep(.016,.016+e,abs(r-.88+.03*sin(an*6.-vS.z*3.))))*smoothstep(.45,.9,sin(an*2.-vS.z*1.6)*.5+.5);
+    float a=max(max(cloud,ring),wisp*.8), halo=exp(-abs(r-.74)*7.)*.34+exp(-r*r*6.)*.34, dark=(1.-smoothstep(.76,.99,r))*.66;
+    vec3 k=vC.rgb*(ring+wisp*.8)*1.7+mix(vC.rgb*.85,vec3(1.25),smoothstep(-.32,.34,p.y))*cloud*(.95+.55*rim); o=vec4((k+vC.rgb*halo*(1.-cloud))*vC.a,max(a,dark)*vC.a); return; }
   if(vS.x>3.5){ // 추적 표식: 어두운 원판 위에서 도는 조준 문양
     vec2 p=vUv; float r=length(p); if(r>1.) discard; float an=atan(p.y,p.x), q=abs(fract(an/1.5707963+.5)-.5), e=1.7*fwidth(r);
     #define LN(d,w) (1.-smoothstep(w,w+e,abs(d)))

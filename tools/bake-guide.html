@@ -80,9 +80,9 @@ const SCENES = {
     run: (b) => [3, 4].forEach((c) => b.burst(4, c, 2, BLUE)), wait: 0.42,
     pts: { a: [4, 3, 0.6], b: [4, 4, 0.6], at: [4, 3, 1.35], bt: [4, 4, 1.35] },
   },
-  smoke: {
-    size: [640, 800], eye: [-0.25, 2.2, 5.0], at: [-0.25, 0.46, 0], fov: 28, bg: [0.62, 0.32, 1.5],
-    units: [[4, 4, BLUE, REAL | FLAG.smoked]], wait: 3, after: puffs, pts: { t: [4, 4, 1.35] },
+  veil: {
+    size: [640, 800], eye: [-0.25, 2.2, 5.0], at: [-0.25, 0.66, 0], fov: 33, bg: [0.62, 0.32, 1.5],
+    units: [[4, 4, BLUE, REAL | FLAG.smoked]], wait: 3, after: puffs, pts: { t: [4, 4, 1.85] },
   },
   // 내 턴: 구슬 뽑기 / 원판에 놓기 (구슬과 원판은 게임에서 쓰는 그림)
   draw: { size: [480, 920], eye: [0.25, 4.1, 5.9], at: [0.25, -0.12, 0.15], fov: 41, bg: [0.42, 0.3, 1.5], units: [], after: drawOrb, pts: {} },

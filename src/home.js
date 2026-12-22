@@ -24,7 +24,7 @@ const RANK_ART = ['rank-bronze.webp', 'rank-silver.webp', 'rank-gold.webp', 'ran
 const RANK_NONE = asset('rank-none.webp');
 export const emblemUrl = (r) => (r.tier < 0 ? RANK_NONE : RANK_ART[r.tier]);
 export const emblem = (r, cls = '') => `<img class="rk ${cls}" src="${emblemUrl(r)}" alt="${r.label}" draggable="false">`;
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // -- 모드 카드 ------------------------------
 const MODES = [
