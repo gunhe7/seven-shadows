@@ -58,7 +58,7 @@ node tools/simulate.mjs 300     # 헤드리스 AI vs AI 회귀/밸런스 테스�
 | 장애물 설치 | 전술 | 맞닿은 빈칸 2개에 3라운드 장애물 | 3 |
 - 정보 구슬 결과는 쓴 사람만 본다. 연막 중인 본체는 분신처럼 계산된다.
 - AI는 정보 구슬 대상을 엔트로피 최대로 고르고, 상대 치환은 가설에 "바뀐 경우"를 추가, 상대 연막 중에는 확실한 쪽 결과만 쓴다.
-- 그림: 시트에 있는 8종은 orbs.webp, 시트에 없는 정보 구슬 5종(구역/음파/대조/연쇄/정밀)은 CSS 구슬 + SVG 아이콘.
+- 그림: 13종 모두 `orbs-arcane.webp` (C++ 유리구 렌더러로 구움). 무늬와 색은 `src/orbart.js`.
 - 밸런스 (AI 대전 300판, 말 12개, 뽑기/놓기 2 AP, 구역 탐지 2칸, 처형은 맞닿은 말만): 평균 약 23.7턴, P1:P2 = 156:144, 본체 처형 승 255 / 기회 부족 승 45, 오류 0.
 ## 처형
 - 처형 구슬은 삭제됨. 처형은 **내 차례에 한 번, AP 없이** 할 수 있다. 사정거리: 내 말과 **맞닿은(1칸)** 상대 말만 (`EXECUTE_RANGE: 1`).
@@ -75,8 +75,8 @@ node tools/simulate.mjs 300     # 헤드리스 AI vs AI 회귀/밸런스 테스�
 
 ## 그림 에셋
 - `public/assets/wheel-obsidian.webp` - 공용 원판 (7칸 고리 + 가운데 버튼). `tools/bake-wheel.html`이 돌/금 재질로 구운 그림이고, 구멍 자리는 처음 그림(`wheel.webp`)과 같다. 칸 위치는 CSS의 `--rad`(크기의 27.75%)로 그림 고리에 맞춤.
-- `public/assets/orbs.webp` - 구슬 10개 스프라이트 (2000 x 667, 위 6개 + 아래 4개). 8종이 시트 그림을 쓰고(도약/갈고리 그림은 미사용), 나머지 5종은 CSS 구슬. 중심 좌표는 `src/icons.js`의 `ORB_CENTER`.
-  그림을 바꾸면 같은 배치로 저장하거나 `ORB_CENTER` 좌표만 고치면 된다.
+- `public/assets/orbs-arcane.webp` - 구슬 13종 (1920 x 1152, 5 x 3칸). `tools/bake-orbs.html`이 C++ 렌더러로 굽는다. 순서는 `src/orbart.js`의 `ORB_ORDER`. (예전 그림 `orbs.webp`는 이제 쓰지 않는다)
+- `public/assets/ui-*.webp` - 게임 안 버튼 판과 제목. `tools/bake-ui.html`이 C++ 렌더러로 굽고, `src/forge.css`가 9조각 테두리 그림으로 쓴다.
 - 그 밖의 아이콘은 모두 코드 안의 SVG.
 
 ## 3D 판 (C++ / WebAssembly)
@@ -84,6 +84,13 @@ node tools/simulate.mjs 300     # 헤드리스 AI vs AI 회귀/밸런스 테스�
 - 고친 뒤에는 `npm run build:3d` (Zig 0.17 필요: `winget install zig.zig`). 게임만 고칠 때는 필요 없다.
 - `cpp/mesh.hpp` 말/판/장애물 모양, `cpp/shaders.hpp` 재질과 빛, `cpp/engine.cpp` 장면/그림자/반사/빛 번짐/움직임, `src/board3d.js` 게임과의 연결.
 - WebGL2가 없거나 설정에서 '3D 판'을 끄면 기존 2D 판이 그대로 나온다. 느린 기기에서는 해상도와 효과를 스스로 낮춘다.
+
+## 금속/유리 화면 (C++ / WebAssembly)
+- 홈 화면의 제목/글씨/버튼, 능력 발동 카드, 치환 장면, 턴 표시, 동전 던지기는 두 번째 C++ 모듈 `src/forge.wasm`이 실시간으로 그린다.
+- 브라우저가 글자와 아이콘의 흑백 모양만 넘기면 C++이 거리장으로 높이를 만들어 돋을새김으로 깎고, 금/칠보/흑요석/양피지/유리 재질에 빛과 반사를 계산한다.
+- `cpp/forge.cpp` 모양 계산과 장면, `cpp/forge_shaders.hpp` 재질과 빛, `src/forge.js` 화면 배치, `src/glbridge.js` 두 모듈이 함께 쓰는 WebGL 연결.
+- 클릭과 배치, 읽기 도구용 글자는 HTML이 그대로 맡는다. WebGL2가 없으면 CSS로 그린 기존 모습이 나온다.
+- 이 모듈만 고칠 때는 `node tools/build-3d.mjs forge`.
 
 ## 행동 버튼 (오른쪽 패널)
 - 맨 위 금색 큰 버튼 = 12시 구슬 능력 사용. 아래 타일: 처형(빨강) / 구슬 뽑기(파랑), 메모(회색). 원판 배치 바꾸기는 삭제됨.

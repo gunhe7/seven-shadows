@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- 구슬 13종 그림(public/assets/orbs-arcane.webp)을 굽는 도구. 게임에는 들어가지 않는다.
+     개발 서버에서 /tools/bake-orbs.html 을 열면 C++ 렌더러(cpp/forge.cpp)가 그린 그림이 보이고, window.orbCanvas 를 저장해 쓴다. -->
+<html lang="ko">
+<meta charset="utf-8" />
+<title>구슬 굽기</title>
+<body style="margin: 0; background: #1a1030">
+<script type="module">
+import { loadForge } from '/src/forge.js';
+import { ORB_ORDER, ORB_COLS, ORB_ROWS } from '/src/orbart.js';
+const S = 384; // 구슬 하나의 크기 (px)
+const AA = 4;
+const f = await loadForge();
+const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+const out = canvas(S * ORB_COLS, S * ORB_ROWS);
+const g = out.getContext('2d');
+const one = canvas(S, S);
+const g1 = one.getContext('2d');
+Object.assign(f.canvas, { width: S, height: S });
+for (const [i, type] of ORB_ORDER.entries()) {
+  const tex = f.orbGlyph(type, 640);
+  f.orbColors(type);
+  g1.clearRect(0, 0, S, S);
+  let k = 0;
+  for (let y = 0; y < AA; y++)
+    for (let x = 0; x < AA; x++) {
+      f.x.orb_shot(i, tex, 2.5, (((x + 0.5) / AA - 0.5) * 2) / S, (((y + 0.5) / AA - 0.5) * 2) / S, ((k * 7) % 16) / 16, S);
+      g1.globalAlpha = 1 / ++k;
+      g1.drawImage(f.canvas, 0, 0);
+    }
+  g1.globalAlpha = 1;
+  g.drawImage(one, (i % ORB_COLS) * S, Math.floor(i / ORB_COLS) * S);
+  await new Promise((q) => setTimeout(q, 0));
+}
+document.body.append(out);
+window.orbCanvas = out;
+</script>
+</body>
+</html>

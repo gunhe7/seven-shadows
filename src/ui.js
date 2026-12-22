@@ -4,6 +4,7 @@ import { CONFIG, DECK_SIZE } from './config.js';
 import { planCoin, animateCoin } from './coin.js';
 import { guideHTML, bindGuide } from './guide.js';
 import { createBoard3D, FLAG, MARK } from './board3d.js';
+import { loadForge } from './forge.js';
 import { sfx, coinSound, isMuted, setMuted, initMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
 import {
   N,
@@ -340,7 +341,7 @@ const TEMPLATE = /* html */ `
     <div class="logo v-logo">
       ${STAR_CREST}
       <h1><span class="logo-en">SHADOWS</span></h1>
-      <div class="v-orbs" aria-hidden="true">${['#9b6bff', '#3f7dff', '#33c8e8', '#3fd07a', '#f2c740', '#f08a2c', '#ff4141'].map((c) => `<i style="--oc:${c}"></i>`).join('')}</div>
+      <div class="v-orbs" aria-hidden="true">${['remoteSwap', 'scan', 'lineScan', 'zoneScan', 'sonar', 'shockwave', 'pinpoint'].map((t) => `<i style="${orbStyle(t)}"></i>`).join('')}</div>
       <div class="v-sub"><i></i><span class="logo-ko">섀도우즈</span><i></i></div>
       <p class="tagline">열두 그림자 속에 숨은 단 둘의 진짜.<br>먼저 찾아내 처단하는 자가 살아남는다.</p>
     </div>
@@ -623,6 +624,13 @@ export function createUI(root, ctl) {
   };
 
   // -- 3D 판 (cpp/ 의 C++ 엔진). 쓸 수 없는 기기에서는 b3 가 null 이고 아래 2D 판이 그대로 보인다 --
+  let forge = null; // 금속 / 유리 렌더러 (홈, 능력 카드, 동전). 없으면 기존 CSS 모습
+  const forgeReady = loadForge().then((f) => {
+    forge = f;
+    if (import.meta.env.DEV) window.__forge = f;
+    if (f && !el.menu.classList.contains('hidden')) f.home(el.menu);
+    return f;
+  });
   let b3 = null;
   let b3Starting = false;
   async function start3D() {
@@ -2676,7 +2684,10 @@ export function createUI(root, ctl) {
       // 움직임과 소리는 같은 계획(부딪히는 시각 목록)에서 나온다
       const plan = planCoin(s.blue);
       const lag = coinSound(plan.impacts);
-      animateCoin(box.querySelector('.coin-stage'), plan, lag);
+      const stage = box.querySelector('.coin-stage');
+      plan.start = performance.now();
+      animateCoin(stage, plan, lag);
+      if (forge && !forge.dead) forge.coin(stage, plan, lag, blueSide).then((ok) => ok && stage.classList.add('fg'), () => 0);
       setTimeout(() => {
         if (coinPending !== resolve) return;
         box.classList.add('landed');
@@ -2696,11 +2707,17 @@ export function createUI(root, ctl) {
     el.turnBanner.className = `turn-banner p${p} ${me ? 'mine' : 'enemy'}`;
     el.turnBanner.innerHTML = `<div class="tb-band"><span class="tb-flash"></span>
         <div class="tb-text"><small>TURN ${s.turn}</small><b>${en}</b><em>${ko}</em></div></div>`;
+    const live = !!forge && !forge.dead;
+    if (live) {
+      el.turnBanner.classList.add('fg');
+      forge.banner(el.turnBanner, teamSide(p)).catch(() => el.turnBanner.classList.remove('fg'));
+    }
     sfx(me ? 'turn' : 'enemyTurn');
     clearTimeout(bannerTimer);
     await new Promise((r) => (bannerTimer = setTimeout(r, 1500)));
     el.turnBanner.classList.add('out');
     await new Promise((r) => setTimeout(r, 280));
+    if (live && !cutinRunning) forge.stop();
     el.turnBanner.className = 'turn-banner hidden';
   }
   function yourTurn() {
@@ -2867,9 +2884,15 @@ export function createUI(root, ctl) {
   }
 
   // -- 능력 발동 컷인 (상대가 구슬을 쓰면 화면 가운데에 큰 카드로) --
+  /** 화면에 보이는 색: 0 = 파랑(나), 1 = 빨강(상대) */
+  const teamSide = (p) => {
+    const me = meOf(S_());
+    return me === null ? p : p === me ? 0 : 1;
+  };
   const cutinQueue = [];
   let cutinRunning = null; // 진행 중이면 끝날 때 풀리는 Promise
   let cutinSkip = null;
+  if (import.meta.env.DEV) Object.assign(window, { __cutin: cutin, __banner: turnBanner });
   function cutin(ev) {
     cutinQueue.push(ev);
     if (!cutinRunning) cutinRunning = runCutins();
@@ -2881,7 +2904,8 @@ export function createUI(root, ctl) {
     const who = mine === null ? playerName(ev.player) : ev.player === mine ? '나' : s.mode === 'ai' ? '컴퓨터' : '상대';
     const unit = (id, side) => `
       <div class="sw-unit ${side}"><span class="sw-glow"></span><span class="sw-fig">${SHADOW_FIG}</span><b>${id}</b></div>`;
-    el.cutin.className = `cutin swap p${ev.player}`;
+    forge?.cardEnd();
+    el.cutin.className = `cutin swap p${ev.player}${forge && !forge.dead ? ' fg' : ''}`;
     el.cutin.innerHTML = `
       <div class="cutin-band"></div>
       <div class="sw-stage">
@@ -2890,6 +2914,7 @@ export function createUI(root, ctl) {
         <p class="sw-note"><b>${ev.a}</b>와 <b>${ev.b}</b>의 정체를 맞바꿨습니다 - <em>진짜로 바꿨는지, 바꾸는 척만 했는지는 ${who}만 압니다</em></p>
       </div>
       <div class="cutin-skip">누르면 넘어갑니다</div>`;
+    if (forge && !forge.dead) forge.swap(el.cutin, teamSide(ev.player));
     sfx('swap');
     // 보드 위 두 말도 함께 빛나게
     for (const id of [ev.a, ev.b]) {
@@ -2914,7 +2939,8 @@ export function createUI(root, ctl) {
       const def = CARD_DEFS[ev.card];
       if (!def) continue;
       const kind = INFO_TYPES.has(ev.card) ? '정보 구슬' : '전술 구슬';
-      el.cutin.className = `cutin p${ev.player}`;
+      const live = !!forge && !forge.dead; // 금속 / 유리 카드 (C++). 안 되는 기기는 기존 카드
+      el.cutin.className = `cutin p${ev.player}${live ? ' fg' : ''}`;
       sfx('cutin');
       el.cutin.innerHTML = `
         <div class="cutin-band"></div>
@@ -2926,6 +2952,7 @@ export function createUI(root, ctl) {
           <div class="cc-desc">${def.desc}</div>
         </div>
         <div class="cutin-skip">누르면 넘어갑니다</div>`;
+      if (live) await forge.card(el.cutin, { type: ev.card, side: teamSide(ev.player) }).catch(() => el.cutin.classList.remove('fg'));
       await new Promise((done) => {
         const t = setTimeout(done, ev.type === 'swap' ? 1700 : 2600);
         cutinSkip = () => {
@@ -2937,7 +2964,9 @@ export function createUI(root, ctl) {
       // 치환: 카드 뒤에 두 말이 자리를 맞바꾸는 장면 (진짜든 가짜든 똑같이 보여 준다)
       if (ev.type === 'swap') await swapScene(ev);
       el.cutin.classList.add('out');
+      if (live && ev.type !== 'swap') forge.cardLeave();
       await new Promise((r) => setTimeout(r, 260));
+      if (live) forge.cardEnd();
     }
     el.cutin.className = 'cutin hidden';
     el.cutin.innerHTML = '';
@@ -2975,6 +3004,8 @@ export function createUI(root, ctl) {
     el.codex.classList.toggle('hidden', name !== 'codex');
     el.game.classList.toggle('hidden', name !== 'game');
     if (name === 'menu') homeView('main');
+    if (name === 'menu') forgeReady.then((f) => f && !f.dead && !el.menu.classList.contains('hidden') && f.home(el.menu));
+    else forge?.homeEnd();
     if (name === 'game') {
       start3D();
       requestAnimationFrame(fit);

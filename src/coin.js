@@ -75,7 +75,37 @@ export function planCoin(side) {
   }
   frames[frames.length - 1].offset = 1;
   impacts.push({ t: total - TS, s: 0.2, kind: 'settle' });
-  return { frames, impacts, ms: total * 1000, landMs: (total - TS) * 1000 };
+  return { frames, impacts, ms: total * 1000, landMs: (total - TS) * 1000, pose: (t) => coinPose(side, t) };
+}
+
+/** 시각 t(초)의 자세: 각도(도, CSS 와 같은 뜻), y(px, 위가 음수), 크기. 위 키프레임과 같은 식이다 */
+export function coinPose(side, t) {
+  const R1 = side === 0 ? 1620 : 1800;
+  const p = { rx: REST + R1 + 180, ry: 0, rz: 0, y: 0, scale: 1 };
+  if (t < T1) {
+    const u = t / T1;
+    p.y = hop(u, H1);
+    p.rx = REST + R1 * (1 - Math.pow(1 - u, 1.15));
+    p.ry = 12 * Math.sin(Math.PI * u);
+    p.rz = -8 * Math.sin(Math.PI * u);
+  } else if (t < T1 + T2) {
+    const u = (t - T1) / T2;
+    p.y = hop(u, H2);
+    p.rx = REST + R1 + 180 * (0.5 - 0.5 * Math.cos(Math.PI * u));
+    p.ry = 6 * Math.sin(Math.PI * u);
+  } else if (t < T1 + T2 + T3) {
+    const u = (t - T1 - T2) / T3;
+    p.y = hop(u, H3);
+    p.rx += 7 * Math.sin(Math.PI * u);
+  } else if (t < T1 + T2 + T3 + TW) {
+    const u = (t - T1 - T2 - T3) / TW;
+    const a = 9 * Math.pow(1 - u, 1.6);
+    const phi = 2 * Math.PI * TW * (6 * u + 8 * u * u);
+    p.rx += a * Math.sin(phi);
+    p.ry = a * 0.8 * Math.cos(phi);
+  }
+  p.scale = 1 - (0.22 * p.y) / H1;
+  return p;
 }
 
 /** 계획대로 동전 / 그림자 / 면 밝기 / 반사광을 움직인다. delayMs 는 소리 출력 지연 보정 */

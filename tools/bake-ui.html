@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- 게임 안 버튼 판과 제목(public/assets/ui-*.webp)을 굽는 도구. 게임에는 들어가지 않는다.
+     개발 서버에서 /tools/bake-ui.html 을 열면 C++ 렌더러가 그린 판이 보이고, window.baked[이름] 캔버스를 저장해 쓴다.
+     판은 테두리를 늘리지 않는 9조각 그림(border-image)이라 어떤 크기의 버튼에도 맞는다 (src/forge.css). -->
+<html lang="ko">
+<meta charset="utf-8" />
+<title>버튼 굽기</title>
+<body style="margin: 0; padding: 20px; background: #1a1030">
+<script type="module">
+import '@fontsource/cinzel/800.css';
+import { loadForge, FILL } from '/src/forge.js';
+const f = await loadForge();
+const SS = 4; // 이만큼 크게 그려
+const OUT = 2; // 이 배율로 줄인다
+window.baked = {};
+function save(name, w, h, build) {
+  f.still(w, h, SS, build);
+  const c = Object.assign(document.createElement('canvas'), { width: w * OUT, height: h * OUT });
+  const g = c.getContext('2d');
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(f.canvas, 0, 0, c.width, c.height);
+  c.style.cssText = `width:${w}px;margin:10px`;
+  document.body.append(c);
+  window.baked[name] = c;
+}
+const box = (w, h) => ({ left: 0, top: 0, width: w, height: h });
+const P = { u: 0.62, cut: [11, 11], shadow: 0, pad: 0 };
+const W = 240;
+const H = 84;
+save('ui-stone', W, H, ({ plate }) => plate(box(W, H), { ...P, fill: FILL.obsidian, seed: 0.35 }));
+save('ui-stone-hot', W, H, ({ plate }) => plate(box(W, H), { ...P, fill: FILL.obsidian, seed: 0.35, hot: 0.55, hotT: 0.55 }));
+save('ui-amber', W, H, ({ plate }) => plate(box(W, H), { ...P, fill: FILL.amber, beads: 1, seed: 0.35 }));
+save('ui-red', W, H, ({ plate }) => plate(box(W, H), { ...P, fill: FILL.enamel, beads: 1, seed: 0.4, tint: [0.36, 0.008, 0.02], hot2: [1, 0.5, 0.4] }));
+save('ui-violet', W, H, ({ plate }) => plate(box(W, H), { ...P, fill: FILL.enamel, beads: 1, seed: 0.4, tint: [0.1, 0.024, 0.36] }));
+save('ui-gold', W, H, ({ plate }) => plate(box(W, H), { ...P, fill: FILL.gold, seed: 0.6 }));
+save('ui-round', 60, 60, ({ plate }) => plate({ left: 1, top: 1, width: 58, height: 58 }, { u: 0.68, fill: FILL.obsidian, beads: 1, cut: 'round', seed: 0.2, shadow: 0, pad: 0.5 }));
+// 게임 화면 위의 제목
+await document.fonts.load("800 40px 'Cinzel'", 'SHADOWS');
+const t = Object.assign(document.createElement('div'), { textContent: 'SHADOWS' });
+t.style.cssText = "position:fixed;left:16px;top:8px;font:800 40px/1.2 'Cinzel',serif;letter-spacing:.06em;color:transparent;white-space:nowrap";
+document.body.append(t);
+const r = t.getBoundingClientRect();
+save('ui-title', Math.ceil(r.width + 32), Math.ceil(r.height + 16), ({ text }) => text(t, { bevel: 0.085, soft: 2, rim: 0.04, slope: 1, k: 6, glow: [0.16, 0.08, 0.25, 7], pad: 16 }));
+t.remove();
+document.title = 'ready';
+</script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 // C++ 3D 엔진(cpp/) 을 WebAssembly 로 빌드한다: npm run build:3d
 // 필요한 도구: Zig (winget install zig.zig). 게임을 하거나 배포할 때는 필요 없다 - 결과물을 저장소에 함께 둔다.
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -17,14 +17,23 @@ function findZig() {
   return 'zig';
 }
 
-const out = 'src/board3d.wasm';
-const args = [
-  'c++', '-target', 'wasm32-wasi', '-mexec-model=reactor', '-std=c++20', '-O3', '-ffast-math', '-fno-exceptions', '-fno-rtti',
-  '-Wall', '-Wno-unused-value', '-Wno-comma', '-Wl,--strip-all', '-o', out, 'cpp/engine.cpp',
-];
-const r = spawnSync(findZig(), args, { stdio: 'inherit' });
-if (r.error || r.status) {
-  console.error(r.error ? `Zig 를 실행하지 못했습니다: ${r.error.message}` : `빌드 실패 (${r.status})`);
-  process.exit(1);
-}
-console.log(`${out} ${(statSync(out).size / 1024).toFixed(1)} KB`);
+const zig = findZig();
+const build = (src, out) =>
+  new Promise((done) => {
+    const args = [
+      'c++', '-target', 'wasm32-wasi', '-mexec-model=reactor', '-std=c++20', '-O3', '-ffast-math', '-fno-exceptions', '-fno-rtti',
+      '-Wall', '-Wno-unused-value', '-Wno-comma', '-Wno-unused-const-variable', '-Wl,--strip-all', '-o', out, src,
+    ];
+    const p = spawn(zig, args, { stdio: 'inherit' });
+    p.on('error', (e) => (console.error(`Zig 를 실행하지 못했습니다: ${e.message}`), done(false)));
+    p.on('close', (code) => {
+      if (code) console.error(`${src} 빌드 실패 (${code})`);
+      else console.log(`${out} ${(statSync(out).size / 1024).toFixed(1)} KB`);
+      done(!code);
+    });
+  });
+// 판과 말 / 홈, 카드, 동전, 구슬
+const only = process.argv[2];
+const jobs = [['cpp/engine.cpp', 'src/board3d.wasm'], ['cpp/forge.cpp', 'src/forge.wasm']].filter(([s]) => !only || s.includes(only));
+const ok = await Promise.all(jobs.map(([s, o]) => build(s, o)));
+if (ok.includes(false)) process.exit(1);
