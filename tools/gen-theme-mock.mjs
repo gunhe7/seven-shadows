@@ -171,7 +171,6 @@ ${P} {
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6), inset 0 0 20px rgba(0, 0, 0, 0.5) !important;
 }
 #game .tray-label { font-size: 15px; }
-#game .tray .pile { display: none; }
 #game .log-panel { padding-bottom: 12px !important; }
 @media (min-width: 761px) {
   #game .hand-slot .tray { display: flex !important; flex-direction: column; align-items: stretch; gap: 4px; padding: 8px 10px 10px !important; }
@@ -186,15 +185,6 @@ ${P} {
   background: radial-gradient(circle at 50% 38%, #1a1230, #07050e 70%);
   box-shadow: inset 0 3px 7px rgba(0, 0, 0, 0.95), inset 0 -1px 0 rgba(255, 255, 255, 0.06), 0 0 0 1px rgba(206, 164, 92, 0.35), 0 1px 0 rgba(255, 255, 255, 0.05);
 }
-
-/* -- 발동 구슬 카드: 구슬 색으로 빛나는 금테 -- */
-#game .dock-card {
-  border: 1px solid color-mix(in srgb, var(--tint) 55%, #e2b866) !important; border-radius: 8px !important;
-  background: radial-gradient(90% 120% at 0% 50%, color-mix(in srgb, var(--tint) 22%, transparent), transparent 60%), linear-gradient(180deg, rgba(22, 15, 44, 0.92), rgba(9, 6, 20, 0.94)) !important;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.6), 0 0 18px color-mix(in srgb, var(--tint) 35%, transparent) !important;
-}
-#game .dock-card .dock-text small { color: color-mix(in srgb, var(--tint) 70%, #fff); font-weight: 800; }
-#game .dock-card .dock-text b { font-size: 18px; color: #fff; text-shadow: 0 0 10px color-mix(in srgb, var(--tint) 60%, transparent); }
 
 /* -- 아래 행동 바: 금테 버튼, 능력 버튼은 구슬 빛, 턴 종료는 반짝이는 금 -- */
 #game .turn-panel .gbtn {

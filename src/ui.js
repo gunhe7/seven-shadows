@@ -57,6 +57,7 @@ import {
   cardPlayable,
   scanCount,
 } from './cards.js';
+import { createPouch } from './pouch.js';
 import { ICONS, CARD_ICON, CARD_TINT, orbStyle, ART_URL, ORB_URL, GAME_BG_URL, CELL_URLS, SHADOW_URLS } from './icons.js';
 
 const MEMO = ['', 'X', '?', '!'];
@@ -513,7 +514,7 @@ export function createUI(root, ctl) {
       logKey: '',
     logSeen: undefined, // 마지막으로 보여 준 기록 (그 뒤의 것만 새로 나타나는 움직임을 준다)
       trayKey: '',
-      dockKey: '',
+      arriving: null, // 주머니에서 날아오는 중인 구슬
       tokens: new Map(), // 원판 구슬 토큰 (uid -> { node, angle })
     };
   }
@@ -555,11 +556,10 @@ export function createUI(root, ctl) {
     // 육각 칸 폭 = --cell, 보드 = (N + 0.5) 폭 x BOARD_H/100 높이
     const cell = Math.max(26, Math.floor(Math.min(h / (BOARD_H / 100), w / (N + 0.5))));
     el.game.style.setProperty('--cell', `${cell}px`);
-    // 왼쪽 열: 보유 구슬 + 원판 패널 여백/머리말(70) + 12시 구슬 설명과 버튼(약 150) + 간격을 뺀 높이
-    // 원판 아래에 보유 구슬(최대 2줄, 약 150px), 그 아래 발동 구슬 설명(약 120px)
+    // 왼쪽 열: 머리말 / 원판 / 보유 구슬 / 구슬 주머니
     const sw = el.sideL.clientWidth - 64;
-    // 실제 머리말 / 보유 구슬 줄(2줄 자리 확보) / 발동 설명 높이를 빼고 남는 만큼
-    const used = ['.dock-head', '.hand-slot', '.dock-info'].reduce((n, q) => n + ((el.dock.querySelector(q) || {}).offsetHeight || 0), 0);
+    // 원판은 나머지 칸의 실제 높이를 빼고 남는 만큼
+    const used = ['.dock-head', '.hand-slot', '.pouch-slot'].reduce((n, q) => n + ((el.dock.querySelector(q) || {}).offsetHeight || 0), 0);
     const sh = (el.sideL.clientHeight - (used || 330) - 56) / 1.08;
     const wsize = Math.max(120, Math.min(sw, sh, 380));
     el.game.style.setProperty('--wsize', `${Math.round(wsize)}px`);
@@ -576,6 +576,7 @@ export function createUI(root, ctl) {
     reveal();
     return f;
   });
+  const pouch = createPouch({ sound: sfx, forge: () => forge, calm: () => matchMedia('(prefers-reduced-motion: reduce)').matches });
   let b3 = null;
   let b3Starting = false;
   const cam = createBoardCam({ area: el.arena.parentElement, board: el.board, box: el.boardCam, icons: ICONS, b3: () => b3 });
@@ -952,7 +953,7 @@ export function createUI(root, ctl) {
           <div class="pf-name">${badge}<b title="${name}">${name}</b>${self ? '<small class="pf-me">나</small>' : ''}${s.phase === 'setup' ? '' : `<em>${colorName(s, p)}</em>`}</div>
           <div class="pf-row" title="처형당하지 않은 본체 ${left}/${CONFIG.REALS}"><span>본체</span><span class="pf-pips">${pips('soul', left, CONFIG.REALS)}</span></div>
           <div class="pf-row" title="남은 처형 기회 ${s.execLeft[p]}/${CONFIG.EXECUTE_CHANCES}"><span>처형 기회</span><span class="pf-pips">${pips('blade', s.execLeft[p], CONFIG.EXECUTE_CHANCES)}</span></div>
-          <div class="pf-stats"><span>말 <b>${aliveUnits(s, p).length}</b></span>${s.phase === 'setup' ? '' : `<span>보유 구슬 <b>${pc.hand.length}</b></span><span>덱 <b>${pc.deck.length}</b></span>`}</div>
+          <div class="pf-stats"><span>말 <b>${aliveUnits(s, p).length}</b></span>${s.phase === 'setup' ? '' : `<span>보유 구슬 <b>${pc.hand.length}</b></span><span>주머니 <b>${pc.deck.length}</b></span>`}</div>
         </div>`;
       if (el.plates[p].dataset.html !== html) el.plates[p].innerHTML = el.plates[p].dataset.html = html;
     }
@@ -1171,7 +1172,7 @@ export function createUI(root, ctl) {
       : s.executedThisTurn
         ? '이번 턴 사용함'
         : `${opts.length ? `${executeTargets(s).length}명 가능 / 기회 ${left}` : '맞닿은 상대 없음'}`;
-    const drawSub = s.cards[me].hand.length >= CONFIG.HAND_MAX ? '보유 최대' : '덱에서 1개';
+    const drawSub = s.cards[me].hand.length >= CONFIG.HAND_MAX ? '보유 최대' : '주머니에서 1개';
     el.actions.innerHTML =
       hero +
       `<div class="gb-grid">` +
@@ -1215,7 +1216,8 @@ export function createUI(root, ctl) {
       const k = 'empty|setup';
       if (ui.trayKey === k) return;
       ui.trayKey = k;
-      el.tray.innerHTML = `<p class="tray-empty">본체를 정하면 구슬 ${CONFIG.HAND_START}개를 받고, 동전 던지기로 선공/후공을 정합니다.</p>`;
+      el.tray.innerHTML = `<span class="tray-label">보유 구슬</span><div class="hand-wrap"><div class="hand">${'<i class="hand-sock" aria-hidden="true"></i>'.repeat(CONFIG.HAND_MAX)}</div></div>`;
+      pouch.count(Object.values(CONFIG.DECK).reduce((a, b) => a + b, 0));
       return;
     }
     const owner = isPlayer(vw) ? vw : vw === 'all' ? meOf(s) : null;
@@ -1226,7 +1228,8 @@ export function createUI(root, ctl) {
     const items = pc
       ? pc.hand.map((c) => ({ c, playable: loadable, sel: !!ui.pending && ui.pending.uid === c.uid }))
       : [];
-    const k = JSON.stringify([owner, s.phase, items.map((i) => [i.c.uid, i.c.type, i.playable, i.sel]), pc && pc.deck.length]);
+    if (pc) pouch.count(pc.deck.length);
+    const k = JSON.stringify([owner, s.phase, ui.arriving, items.map((i) => [i.c.uid, i.c.type, i.playable, i.sel])]);
     if (ui.trayKey === k) return;
     ui.trayKey = k;
     const handHTML = pc
@@ -1236,7 +1239,7 @@ export function createUI(root, ctl) {
             ? items
                 .map(
                   ({ c, playable, sel }) => `
-          <button class="card ${sel ? 'selected' : ''} ${playable ? '' : 'locked'}" style="${orbStyle(c.type)}" data-card="${c.uid}" data-type="${c.type}" ${playable ? 'draggable="true"' : 'aria-disabled="true"'}>
+          <button class="card ${sel ? 'selected' : ''} ${playable ? '' : 'locked'} ${ui.arriving === c.uid ? 'arriving' : ''}" style="${orbStyle(c.type)}" data-card="${c.uid}" data-type="${c.type}" ${playable ? 'draggable="true"' : 'aria-disabled="true"'}>
             <span class="face"><span class="card-art">${CARD_ICON[c.type]}</span>
             <span class="cname">${CARD_DEFS[c.type].name}</span></span>
             <span class="pop"><b>${CARD_DEFS[c.type].name}</b>${CARD_DEFS[c.type].desc}</span>
@@ -1245,8 +1248,7 @@ export function createUI(root, ctl) {
                 .join('') + '<i class="hand-sock" aria-hidden="true"></i>'.repeat(Math.max(0, CONFIG.HAND_MAX - items.length))
             : '<i class="hand-sock" aria-hidden="true"></i>'.repeat(CONFIG.HAND_MAX)
         }</div>
-      </div>
-      <div class="pile"><span class="pile-stack"></span><b>${pc.deck.length}</b><small>덱</small><b class="sub">${pc.hand.length}<small>/${CONFIG.HAND_MAX}</small></b><small>보유 구슬</small></div>`
+      </div>`
       : '<p class="tray-empty">보유 구슬은 차례인 플레이어에게만 보입니다.</p>';
     el.tray.innerHTML = `<span class="tray-label">보유 구슬</span>${handHTML}`;
   }
@@ -1265,36 +1267,8 @@ export function createUI(root, ctl) {
     const swapping = false;
     updateWheel(s, picking, swapping);
 
-    const play = s.phase === 'play';
-    const armed = play ? s.armed : null;
-    const top = play && s.wheel[0] ? s.wheel[0].card : null;
-    const using = !!armed && ui.tool === 'card';
-    const k = JSON.stringify([s.phase, s.turn, s.current, top && top.uid, armed && armed.uid, using, myTurn]);
-    if (ui.dockKey === k) return;
-    ui.dockKey = k;
-    const sub =
-      s.phase === 'setup'
-        ? '본체 지정 후 구슬을 장착합니다'
-        : play
-          ? '구슬은 원판에 남습니다 - 보유 구슬을 놓으면 교체'
-          : '번갈아 1개씩 장착';
-    el.dock.querySelector('.dock-head small').textContent = sub;
-    let info = '';
-    if (top) {
-      const def = CARD_DEFS[top.type];
-      const state = armed ? (myTurn ? '이번 턴에 능력을 쓸 수 있습니다' : `${playerName(s.current)}의 능력 사용 대기`) : '이번 턴 능력 처리 완료';
-      info = `<div class="dock-card ${armed ? 'live' : 'done'}" style="${orbStyle(top.type)}">
-          <span class="dock-art">${CARD_ICON[top.type]}</span>
-          <div class="dock-text"><small>발동 - ${playerName(s.current)} 사용</small><b>${def.name}</b><p>${def.desc}</p><em>${state}</em></div>
-        </div>`;
-    } else {
-      info = `<p class="dock-note">${
-        s.phase === 'placement'
-          ? '보유 구슬을 원판 빈 칸에 번갈아 놓습니다. 칸 색 = 그 구슬이 발동 자리에 왔을 때 쓰게 될 플레이어.'
-          : '배치 단계에서 원판이 채워집니다.'
-      }</p>`;
-    }
-    el.dock.querySelector('.dock-info').innerHTML = info;
+    el.dock.querySelector('.dock-head small').textContent =
+      s.phase === 'setup' ? '본체 지정 후 구슬을 장착합니다' : s.phase === 'play' ? '구슬은 원판에 남습니다 - 보유 구슬을 놓으면 교체' : '번갈아 1개씩 장착';
   }
 
   function buildDock() {
@@ -1324,12 +1298,13 @@ export function createUI(root, ctl) {
       </div>
       <div class="hand-slot"></div>
       </div>
-      <div class="dock-info"></div>`;
+      <div class="pouch-slot"></div>`;
     ui.tokens = new Map();
+    pouch.mount(el.dock.querySelector('.pouch-slot'));
     placeTray();
-    // 발동 설명 / 보유 구슬 칸 높이가 바뀌면 원판 크기를 다시 맞춘다
+    // 보유 구슬 / 주머니 칸 높이가 바뀌면 원판 크기를 다시 맞춘다
     const ro = new ResizeObserver(() => fit());
-    ro.observe(el.dock.querySelector('.dock-info'));
+    ro.observe(el.dock.querySelector('.pouch-slot'));
     ro.observe(el.dock.querySelector('.hand-slot'));
   }
 
@@ -1435,7 +1410,7 @@ export function createUI(root, ctl) {
     } else if (ui.memoMode) {
       h = '메모 모드 - 상대 말을 누를 때마다 X, ?, ! 순으로 바뀝니다.';
     } else if (ui.tool === 'slot') {
-      h = `<b>${CARD_DEFS[ui.pending.type].name}</b>놓을 원판 칸을 고르세요. 구슬이 있는 칸이면 교체되고 빠진 구슬은 내 덱으로 들어갑니다 (12시 칸 제외).${CANCEL}`;
+      h = `<b>${CARD_DEFS[ui.pending.type].name}</b>놓을 원판 칸을 고르세요. 구슬이 있는 칸이면 교체되고 빠진 구슬은 내 주머니로 들어갑니다 (12시 칸 제외).${CANCEL}`;
     } else if (ui.tool === 'card') {
       const def = CARD_DEFS[ui.card.type];
       const d = ui.card.data;
@@ -1488,7 +1463,6 @@ export function createUI(root, ctl) {
     rotate: 'rotate',
     arm: 'trigger',
     place: 'place',
-    draw: 'draw',
     scan: 'scan',
     swap: 'whoosh',
     card: 'use',
@@ -1573,7 +1547,11 @@ export function createUI(root, ctl) {
                 : `${playerName(ev.player)} - ${CARD_DEFS[ev.card].name} 장착`,
               ev.replaced ? 'warn' : '',
             );
-          else if (ev.replaced) toast(`덱으로 회수 - ${CARD_DEFS[ev.replaced].name}`, 'good');
+          else if (ev.replaced) {
+            const from = el.dock.querySelector(`[data-slot="${ev.slot}"]`);
+            if (pouch.put({ type: ev.replaced, from })) el.dock.querySelectorAll('.wtoken.leaving').forEach((n) => n.remove());
+            toast(`주머니로 돌아감 - ${CARD_DEFS[ev.replaced].name}`, 'good');
+          }
           break;
         case 'swap':
           linkFx(ev.a, ev.b, `link p${ev.player}`);
@@ -1582,7 +1560,10 @@ export function createUI(root, ctl) {
           if (vw !== ev.player && !big) toast(`${playerName(ev.player)} - ${ev.remote ? '원격 ' : ''}치환 ${ev.a}, ${ev.b}`, 'warn');
           break;
         case 'draw':
-          if (vw !== ev.player) toast(`${playerName(ev.player)} - 구슬 뽑기`);
+          if (vw !== ev.player) {
+            toast(`${playerName(ev.player)} - 구슬 뽑기`);
+            pouch.foe(el.plates[ev.player]);
+          } else drawShow(s.cards[ev.player].hand.at(-1));
           break;
         case 'order':
           toast(`${playerName(ev.first)}가 먼저 배치합니다`);
@@ -1596,6 +1577,23 @@ export function createUI(root, ctl) {
       }
     }
     if (spun) markSpun();
+  }
+
+  /** 뽑은 구슬이 주머니에서 솟아 보유 구슬 칸으로 날아간다. 도착할 때까지 그 칸은 빈 홈으로 둔다 */
+  function drawShow(card) {
+    if (!card) return;
+    const at = () => el.tray.querySelector(`[data-card="${card.uid}"]`);
+    ui.arriving = card.uid;
+    at()?.classList.add('arriving');
+    pouch.draw({
+      type: card.type,
+      name: CARD_DEFS[card.type].name,
+      card: at,
+      land() {
+        if (ui.arriving === card.uid) ui.arriving = null;
+        at()?.classList.remove('arriving');
+      },
+    });
   }
 
   function cardFx(s, ev, vw) {
@@ -2123,7 +2121,6 @@ export function createUI(root, ctl) {
     ui.drag = ui.warned = null;
     el.tray.classList.remove('dragging-card');
     ui.trayKey = '';
-    ui.dockKey = '';
     render();
   };
   document.addEventListener('dragend', endDrag);
@@ -2498,9 +2495,34 @@ export function createUI(root, ctl) {
     if (!def || !anchor) return;
     const kind = INFO_TYPES.has(type) ? '정보 구슬' : '전술 구슬';
     el.orbInfo.style.cssText = orbStyle(type);
-    el.orbInfo.innerHTML = `<div class="oi-head"><span class="oi-orb">${CARD_ICON[type]}</span><div><b>${def.name}</b><small>${kind}</small></div></div>
-      <p>${def.desc}</p>${extra ? `<em>${extra}</em>` : ''}`;
-    el.orbInfo.classList.remove('hidden');
+    popInfo(
+      anchor,
+      `<div class="oi-head"><span class="oi-orb">${CARD_ICON[type]}</span><div><b>${def.name}</b><small>${kind}</small></div></div>
+      <p>${def.desc}</p>${extra ? `<em>${extra}</em>` : ''}`,
+    );
+  }
+  /** 주머니를 누르면: 남은 구슬을 종류별로 (나오는 순서는 알려 주지 않는다) */
+  function showBag(anchor) {
+    const s = S_();
+    const vw = viewer();
+    const me = isPlayer(vw) ? vw : meOf(s);
+    const deck = s.phase === 'setup' ? Object.entries(CONFIG.DECK).flatMap(([type, n]) => Array(n).fill({ type })) : s.cards[me]?.deck || [];
+    const n = {};
+    for (const c of deck) n[c.type] = (n[c.type] || 0) + 1;
+    el.orbInfo.style.cssText = '';
+    popInfo(
+      anchor,
+      `<div class="oi-head"><div><b>구슬 주머니</b><small>내가 앞으로 뽑을 수 있는 구슬 ${deck.length}개</small></div></div>
+      <ul class="oi-bag">${Object.keys(CONFIG.DECK)
+        .filter((t) => n[t])
+        .map((t) => `<li style="${orbStyle(t)}"><i></i>${CARD_DEFS[t].name}<b>${n[t]}</b></li>`)
+        .join('')}</ul>${deck.length ? '' : '<p>주머니가 비었습니다.</p>'}`,
+      'bag',
+    );
+  }
+  function popInfo(anchor, html, cls = '') {
+    el.orbInfo.innerHTML = html;
+    el.orbInfo.className = `orb-info ${cls}`;
     // 누른 곳 옆에 띄우되 화면 밖으로 나가지 않게
     const r = anchor.getBoundingClientRect();
     const w = el.orbInfo.offsetWidth;
@@ -2522,10 +2544,16 @@ export function createUI(root, ctl) {
   document.addEventListener(
     'pointerdown',
     (e) => {
-      if (!e.target.closest('#orbInfo, [data-card], .socket, [data-orb]')) hideOrbInfo();
+      if (!e.target.closest('#orbInfo, [data-card], .socket, [data-orb], [data-pouch]')) hideOrbInfo();
     },
     true,
   );
+  el.dock.addEventListener('click', (e) => {
+    const bag = e.target.closest('[data-pouch]');
+    if (!bag) return;
+    if (el.orbInfo.classList.contains('hidden')) showBag(bag);
+    else hideOrbInfo();
+  });
   el.log.addEventListener('click', (e) => {
     const li = e.target.closest('[data-orb]');
     if (li) showOrbInfo(li.dataset.orb, li);
@@ -3027,6 +3055,7 @@ export function createUI(root, ctl) {
 
   // -- 공개 API -------------------------------
   function reset() {
+    pouch.finish();
     ui = freshUI();
     b3?.reset();
     unitEls.forEach((d) => d.remove());

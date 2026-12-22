@@ -217,7 +217,7 @@ void main(){ vec3 sum=vec3(0.); float al=0.; int n=int(uA.x+.5); float h=uA.y;
   if(al<.5){ o=vec4(0.); return; } vec3 c=tone(sum/al*(1.+uA.w)); float a=al/float(n); o=vec4(c*a,a)*uAlpha; }
 )";
 
-/** 유리 구슬. uType = 종류, uTint / uHotC = 색, uTex = 문양 거리장(r, 상자 반쪽 = 1), uA = 걸음 수, 흔들기, 물림쇠, 옥타브 / uB = 화면 어긋남 xy */
+/** 유리 구슬. uType = 종류, uTint / uHotC = 색, uTex = 문양 거리장(r, 상자 반쪽 = 1), uA = 걸음 수, 흔들기, 공의 음영(0..1), 옥타브 / uB = 화면 어긋남 xy */
 static const char FG_ORB[] = NOISE_FN FG_COMMON R"(
 uniform int uType; uniform vec2 uHalf; const float G=.922;
 float h13(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
@@ -271,12 +271,10 @@ void main(){
     float lm=dot(col,vec3(.3,.5,.2)); col=max(mix(vec3(lm),col,1.28),0.); col*=.62+.85*smoothstep(.02,.55,lm); // 어두운 곳은 더 깊게
     vec3 X=N+rd*L, K=normalize(vec3(-.45,.62,.62)); float cz=max(dot(normalize(X),-K),0.); // 뒷벽: 렌즈로 모인 빛
     col+=T*uTint*.03+(uTint*1.05+uHotC*.35)*pow(cz,14.)*(.45+.9*n3(vec3(X.xy*7.,2.)))*.85; float gg=length(g); col*=mix(1.,.26,smoothstep(.45,.97,gg)*smoothstep(-1.1,.5,g.y)); col*=mix(1.,.55,smoothstep(.80,.93,gg));
+    // 작은 그림에서도 공으로 보이게: 왼쪽 위는 밝고, 오른쪽 아래로 갈수록 깊은 그늘
+    float sd2=dot(N,normalize(vec3(-.44,.60,.66))); col*=mix(1.,mix(.26,1.16,smoothstep(-.30,.92,sd2))*mix(1.,.42,smoothstep(.66,1.,gg)),uA.z); col+=mix(uTint,vec3(1.),.45)*pow(max(sd2,0.),7.)*.16*uA.z;
     float rl=exp(-pow((gg-.945)/.022,2.)); col+=(uTint*.9+uHotC*.35)*rl*(.10+1.1*smoothstep(.1,-1.,dot(normalize(g+1e-4),vec2(-.45,.75)))); // 가장자리 안쪽을 따라 도는 빛
     float F=.045+.955*pow(1.-z,5.); c=col*(1.-F)+min(env(reflect(-V,N)),vec3(26.))*min(F,.55); a=1.;
-    if(uA.z<.5) a=1.-smoothstep(1.-2.5*px,1.,gg); }
-  if(uA.z>.5&&r>G-.012){ // 물림쇠: 검은 쇠 홈 + 알갱이를 두른 금테
-    float t=(r-.963)/.036, an=atan(p.y,p.x), hh=sqrt(max(1.-t*t,0.)); vec2 er=p/r; vec3 N=normalize(vec3(er*t,hh+.06)); float k=an/(2.*PI)*44., bx=(fract(k)-.5)/44.*2.*PI*r, by=r-.963, bd=length(vec2(bx,by))/.026; vec3 alb=vec3(1.,.70,.30); float ro=.26, ao=1.;
-    if(bd<1.){ vec2 et=vec2(-er.y,er.x); N=normalize(vec3((et*bx+er*by)/.026,sqrt(1.-bd*bd)+.15)); } else { alb=vec3(.52,.32,.13); ao=mix(1.,.35,smoothstep(1.7,1.,bd)); ro=.4; }
-    vec3 m=metal(N,V,vec3(p*60.,0.),alb,ro)*ao; float cov=smoothstep(G-.012,G+.004,r); m*=smoothstep(1.0,.985,r)*.75+.25; c=mix(c*(1.-.6*smoothstep(G-.03,G,r)),m,cov); a=1.-smoothstep(.992,1.002,r); }
+    a=1.-smoothstep(1.-2.5*px,1.,gg); }
   c=tone(c*1.12); o=vec4(c*a,a)*uAlpha; }
 )";

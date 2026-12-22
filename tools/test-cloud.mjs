@@ -186,7 +186,14 @@ if (!isMainThread) {
     await refused(A.raw([up(`players/${a}`, { open: NIL })]), '결과 없이 경기 지우기');
     await refused(B.raw([up(`players/${b}`, { open: NIL })]), '지고 있을 때 경기 지우기');
     await Promise.all([B.finish(false), A.finish(true)]);
-    await refused(A.raw([up(`players/${a}`, jump)]), '같은 승리 두 번');
+    // 점수 차가 거의 없으면 실제 승리도 +23 이라 같은 요청은 바뀌는 값이 없어 통과된다. 그때도 점수는 그대로여야 하고, 한 번 더 올리는 요청은 막혀야 한다
+    const won = await A.profile();
+    const kept = F && JSON.stringify(F.docs.get(`players/${a}`));
+    const again = await A.raw([up(`players/${a}`, jump)]);
+    if (F) assert.equal(JSON.stringify(F.docs.get(`players/${a}`)), kept, '같은 승리로 점수가 또 바뀌면 안 된다');
+    if (won.points !== p.points + 23) assert.equal(again, 403, '받아들여지면 안 되는 요청: 같은 승리 두 번');
+    await refused(A.raw([up(`players/${a}`, { points: I(won.points + 23), hidden: I(won.points + 23), wins: I(won.wins + 1), streak: I(won.streak + 1), peak: I(Math.max(won.peak, won.points + 23)), open: NIL })]), '한 번 이기고 두 번 올리기');
+    if (process.env.SHOW) console.log('again', again, 'gain', won.points - p.points);
   });
 
   await test('이미 끝난 경기를 다시 열어 또 이길 수 없다', async () => {

@@ -429,12 +429,13 @@ EXPORT(coin_draw) void coin_draw(float t, int n, int texA, int texB, float glow,
   drawPiece(slot, I4, 1);
 }
 
-// ---------------------------------------------------------------- 구슬 굽기 (tools/bake-orbs.html)
-EXPORT(orb_shot) void orb_shot(int type, int tex, float t, float jx, float jy, float jit, int size) {
+// ---------------------------------------------------------------- 구슬 한 알 (굽기: tools/bake-orbs.html, 뽑기 장면: src/pouch.js)
+static void orbAlone(int type, int tex, float t, float jx, float jy, float jit, int size, int steps, float octaves, float hot, float edge, const M4& turn) {
   begin(S_FLAT, (float)size, (float)size, 0);
   Piece q = slot;
-  q.kind = K_ORB, q.type = (float)type, q.tex = (float)tex, q.hw = q.hh = size * .5f;
-  q.a[0] = 64, q.a[1] = jit, q.a[2] = 1, q.a[3] = 5, q.b[0] = jx, q.b[1] = jy, q.c[0] = .018f;
+  q.kind = K_ORB, q.type = (float)type, q.tex = (float)tex, q.hw = q.hh = size * .545f; // 유리 공이 칸을 거의 꽉 채운다
+  q.a[0] = (float)steps, q.a[1] = jit, q.a[2] = 1, q.a[3] = octaves, q.b[0] = jx, q.b[1] = jy, q.c[0] = edge;
+  q.bill = 1, q.hot = hot;
   T = t, sweepNow = 9, keyNow = {-240, 300, 420};
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
   glViewport(size, size);
@@ -443,5 +444,8 @@ EXPORT(orb_shot) void orb_shot(int type, int tex, float t, float jx, float jy, f
   glClear(0, 0, 0, 0, GL_COLOR_BUFFER_BIT);
   glBindVertexArray(emptyVao);
   cur = -1;
-  drawPiece(q, I4, 1);
+  drawPiece(q, turn, 1);
 }
+EXPORT(orb_shot) void orb_shot(int type, int tex, float t, float jx, float jy, float jit, int size) { orbAlone(type, tex, t, jx, jy, jit, size, 64, 5, .7f, .005f, I4); }
+/** 도는 구슬: 속과 문양이 yaw(좌우), tilt(앞뒤) 만큼 돌아간다 */
+EXPORT(orb_spin) void orb_spin(int type, int tex, float t, int size, float yaw, float tilt, float hot) { orbAlone(type, tex, t, 0, 0, .5f, size, 34, 4, hot, 2.6f / size, rigid({0, 0, 0}, tilt, yaw, 1)); }

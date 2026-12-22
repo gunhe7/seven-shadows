@@ -137,7 +137,7 @@ export function recordHTML(s, { me, vw, seen = Infinity, fmt = (t) => t }) {
       case 'draw': {
         const t = mine.length && TYPE_OF[mine[0].text];
         return void (t
-          ? push(e, { pic: orb(t, 'big'), title: CARD_DEFS[t].name, tag: '뽑음', text: `${W} 덱에서 뽑았습니다.${vw === 'all' ? '' : ' 상대는 무엇인지 모릅니다.'}` })
+          ? push(e, { pic: orb(t, 'big'), title: CARD_DEFS[t].name, tag: '뽑음', text: `${W} 주머니에서 뽑았습니다.${vw === 'all' ? '' : ' 상대는 무엇인지 모릅니다.'}` })
           : push(e, { pic: seal('draw'), title: '구슬 1개 뽑음', text: `${W} 뽑은 구슬이 무엇인지는 비밀입니다.`, cls: 'slim' }));
       }
       case 'move':

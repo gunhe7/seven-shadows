@@ -15,7 +15,7 @@ export const ORB_ART = {
   tracker: { tint: [0.85, 0.03, 0.3], hot: [1.0, 0.55, 0.72], s: 'M18.4 12A6.4 6.4 0 1 1 5.6 12A6.4 6.4 0 1 1 18.4 12M12 2.4V7.4M12 16.6V21.6M2.4 12H7.4M16.6 12H21.6', f: 'M13.9 12A1.9 1.9 0 1 1 10.1 12A1.9 1.9 0 1 1 13.9 12' },
   barrier: { tint: [0.1, 0.07, 0.17], hot: [0.62, 0.4, 1.0], s: 'M7 4.6H17A2.4 2.4 0 0 1 19.4 7V17A2.4 2.4 0 0 1 17 19.4H7A2.4 2.4 0 0 1 4.6 17V7A2.4 2.4 0 0 1 7 4.6ZM4.8 9.6H19.2M4.8 14.4H19.2M12 9.8V14.2M9 4.8V9.4M15 14.6V19.2' },
 };
-/** 그림 한 장(assets/orbs-arcane.webp) 안의 순서: 왼쪽 위부터 가로로 5칸씩. C++ 의 uType 번호이기도 하다 */
+/** 그림 한 장(assets/orbs-glass.webp) 안의 순서: 왼쪽 위부터 가로로 5칸씩. C++ 의 uType 번호이기도 하다 */
 export const ORB_ORDER = Object.keys(ORB_ART);
 export const ORB_COLS = 5;
 export const ORB_ROWS = 3;

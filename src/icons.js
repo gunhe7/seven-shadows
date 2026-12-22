@@ -21,7 +21,9 @@ export const ICONS = {
   gear: () =>
     icon(`<path d="M12 2.8l1.6 2.3 2.7-.7.6 2.7 2.6 1-1 2.6 1.8 2.1-2.3 1.6.2 2.8-2.8.2-1.1 2.6-2.5-1.3-2.5 1.3-1.1-2.6-2.8-.2.2-2.8L4 13.8l1.8-2.1-1-2.6 2.6-1 .6-2.7 2.7.7z" fill="currentColor"/><circle cx="12" cy="12" r="3.2" fill="#0d0a18"/>`),
   move: () => icon(`<path d="M12 3v18M3 12h18" ${L}/><path d="M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" ${L}/>`),
-  draw: () => icon(`<rect x="4" y="3.5" width="11" height="15" rx="2" ${L}/><path d="M19 13v7M15.5 16.5h7" ${L}/>`),
+  // 구슬 뽑기: 별이 든 유리 구슬 + 더하기
+  draw: () =>
+    icon(`<path d="M20.2 11.6A8.2 8.2 0 1 0 13 19.4" ${L}/><path d="M6.9 9.6A5.2 5.2 0 0 1 10 6.6" ${L} stroke-width="1.5"/><path d="M12.6 7.6c.4 2.5 1.2 3.3 3.7 3.7-2.5.4-3.3 1.2-3.7 3.7-.4-2.5-1.2-3.3-3.7-3.7 2.5-.4 3.3-1.2 3.7-3.7z" fill="currentColor"/><path d="M18.7 14.6v6.2M15.6 17.7h6.2" ${L} stroke-width="2.1"/>`),
   execute: () => icon(`<path d="M14.5 4.5l5 0 0 5-8.5 8.5-5-5z" ${L}/><path d="M5 14l5 5M4 20l3-3" ${L}/>`),
   end: () => icon(`<circle cx="12" cy="12" r="8.5" ${L}/><path d="M10.5 8.5l3.5 3.5-3.5 3.5" ${L}/>`),
   memo: () => icon(`<path d="M7 3.5h10v17l-5-3.5-5 3.5z" ${L}/>`),
@@ -86,20 +88,23 @@ export const CARD_TINT = {
   barrier: '#48484a',
 };
 
-// 구슬 그림: public/assets/orbs-arcane.webp (5 x 3칸, C++ 유리구 렌더러로 구움 - tools/bake-orbs.html). 순서는 orbart.js 의 ORB_ORDER.
+// 구슬 그림: public/assets/orbs-glass.webp (5 x 3칸, C++ 유리구 렌더러로 구움 - tools/bake-orbs.html). 순서는 orbart.js 의 ORB_ORDER.
 // 절대 주소로 만든다: CSS 변수 안의 상대 주소는 그 변수를 쓰는 스타일시트(assets/) 기준으로 풀려 경로가 틀어진다.
 export const asset = (name) => new URL(`${import.meta.env.BASE_URL}assets/${name}`, document.baseURI).href;
-export const ORB_URL = asset('orbs-arcane.webp');
+export const ORB_URL = asset('orbs-glass.webp');
+/** 화면의 작은 구슬용 (한 칸 128px). 큰 그림을 바로 줄이면 무늬 가장자리가 자글거린다 */
+const ORB_SMALL = asset('orbs-glass-s.webp');
 /** 홈 / 게임 배경 그림 (사용자 제공 그림에서 잘라 낸 달, 성, 두건 인물) */
 export const ART_URL = asset('home-art.webp');
 export const SHADOW_URLS = { blue: asset('shadow-blue.webp'), red: asset('shadow-red.webp') };
 export const GAME_BG_URL = asset('hall-bg.webp');
 export const CELL_URLS = [0, 1, 2, 3].map((i) => asset(`cell-${i}.webp`));
-/** 구슬 그림 스타일 문자열: --tint, --orb-bg(배경), --ic(SVG 아이콘 표시 여부) */
+/** 구슬 그림 스타일 문자열: --tint, --orb-bg(배경), --orb-big(크게 쓸 때의 배경), --ic(SVG 아이콘 표시 여부) */
 export function orbStyle(type) {
   const tint = CARD_TINT[type] || '#666';
   const i = Math.max(0, ORB_ORDER.indexOf(type));
   const x = ((i % ORB_COLS) / (ORB_COLS - 1)) * 100;
   const y = (Math.floor(i / ORB_COLS) / (ORB_ROWS - 1)) * 100;
-  return `--tint:${tint};--orb-bg:url('${ORB_URL}') ${x}% ${y}% / ${ORB_COLS * 100}% ${ORB_ROWS * 100}% no-repeat;--ic:none`;
+  const at = `${x}% ${y}% / ${ORB_COLS * 100}% ${ORB_ROWS * 100}% no-repeat`;
+  return `--tint:${tint};--orb-bg:url('${ORB_SMALL}') ${at};--orb-big:url('${ORB_URL}') ${at};--ic:none`;
 }

@@ -180,7 +180,7 @@ function putOnWheel(s, p, uid, slot, type) {
   s.wheel[slot] = { card, by: p };
   const who = receiverOf(s, slot);
   const verb = old ? '교체' : '장착';
-  const out = old ? ` (빠진 구슬 ${cardName(old.card)} - 덱으로)` : '';
+  const out = old ? ` (빠진 구슬 ${cardName(old.card)} - 주머니로)` : '';
   emit(
     s,
     { type, player: p, slot, card: card.type, replaced: old ? old.card.type : null, delay: fireDelay(slot), to: who },
@@ -206,7 +206,7 @@ function drawOne(s, p) {
   }
   const card = pc.deck.pop();
   pc.hand.push(card);
-  emit(s, { type: 'draw', player: p, reshuffled }, `${playerName(p)} 구슬 1개 뽑기${reshuffled ? ' (덱 다시 섞음)' : ''}`, [
+  emit(s, { type: 'draw', player: p, reshuffled }, `${playerName(p)} 구슬 1개 뽑기${reshuffled ? ' (주머니 다시 섞음)' : ''}`, [
     { player: p, text: cardName(card), kind: 'card' },
   ]);
   return true;
@@ -306,7 +306,7 @@ export function move(s, unitId, r, c) {
 /** 행동: 구슬 1개 뽑기 */
 export function draw(s) {
   if (!canDraw(s))
-    return fail(s.ap < CONFIG.DRAW_AP ? `구슬 뽑기에는 행동력(AP)이 ${CONFIG.DRAW_AP} 필요합니다.` : '더 뽑을 수 없습니다 (보유 한도 또는 덱 비었음).');
+    return fail(s.ap < CONFIG.DRAW_AP ? `구슬 뽑기에는 행동력(AP)이 ${CONFIG.DRAW_AP} 필요합니다.` : '더 뽑을 수 없습니다 (보유 한도이거나 주머니가 비었습니다).');
   drawOne(s, s.current);
   s.ap -= CONFIG.DRAW_AP;
   autoEnd(s);

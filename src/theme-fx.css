@@ -102,7 +102,7 @@
 }
 .cc-orb {
   width: 130px; height: 130px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--orb-bg); filter: drop-shadow(0 0 22px var(--tint)) drop-shadow(0 6px 0 rgba(0, 0, 0, 0.5));
+  background: var(--orb-big); filter: drop-shadow(0 0 22px var(--tint)) drop-shadow(0 6px 0 rgba(0, 0, 0, 0.5));
   animation: orbFloat 1.6s ease-in-out infinite;
 }
 .cc-orb .ic { display: var(--ic, none); width: 50%; height: 50%; color: #fff; }

@@ -48,8 +48,8 @@ const ART = {
   turn: () =>
     [
       shot('guide-step.webp', arrows(480, 920, [186, 352, 262, 262, 324, 392]) + note('말 1칸 이동', '맞닿은 빈칸으로', gems(1))),
-      shot('guide-draw.webp', note('구슬 뽑기', '내 덱에서 하나', gems(CONFIG.DRAW_AP))),
-      shot('guide-load.webp', arrows(480, 920, [356, 232, 414, 330, 350, 448]) + note('원판에 놓기', '원하는 칸에', gems(CONFIG.LOAD_AP))),
+      shot('guide-pouch.webp', note('구슬 뽑기', '내 주머니에서 하나', gems(CONFIG.DRAW_AP))),
+      shot('guide-socket.webp', arrows(480, 920, [356, 232, 414, 330, 350, 448]) + note('원판에 놓기', '원하는 칸에', gems(CONFIG.LOAD_AP))),
     ].join(''),
   scan: () =>
     shot('guide-scan.webp', `<span class="gd-result">${orb('lineScan')}이 줄에 본체 있음</span>` + tag(23.9, 74, '분신 같다', 'dark up') + tag(50, 74, '모르겠다', 'dark up') + tag(76.1, 74, '본체 같다', 'dark up') + note('결과는 쓴 사람만 봅니다', '알아낸 것은 X ? ! 인장으로 남기세요.')),
@@ -100,7 +100,7 @@ const PAGES = [
     lines: [
       ['stronghold', `매 턴 행동력은 <b>${CONFIG.AP_PER_TURN}</b>입니다. 그림의 금빛 보석 수만큼 듭니다.`],
       ['hand', '보유 구슬은 원판의 원하는 칸에 <b>끌어다</b> 놓습니다.'],
-      ['deck', '그 칸에 있던 구슬은 <b>내 덱</b>에 섞여, 나중에 다시 뽑을 수 있습니다.'],
+      ['deck', '그 칸에 있던 구슬은 <b>내 구슬 주머니</b>에 섞여, 나중에 다시 뽑을 수 있습니다.'],
       ['wheel', `원판 하나에 <b>같은 구슬</b>은 <b>${CONFIG.WHEEL_SAME_MAX}개</b>까지만 놓을 수 있습니다.`],
     ],
   },

@@ -226,6 +226,20 @@ async function start() {
     f.set(ORB_ART[type].hot, F.hot2);
   };
 
+  /** 구슬 뽑기 장면용 붓: 한 알을 돌려 그린 캔버스를 준다. 다른 장면이 캔버스를 쓰는 중이면 null */
+  api.orbBrush = (type, n = 216) => {
+    if (step || api.dead) return null;
+    const i = ORB_ORDER.indexOf(type);
+    const tex = api.orbGlyph(type);
+    return (yaw, tilt, t, hot = 0.6) => {
+      if (step || api.dead) return null;
+      if (canvas.width !== n || canvas.height !== n) Object.assign(canvas, { width: n, height: n });
+      api.orbColors(type);
+      x.orb_spin(i, tex, t, n, yaw, tilt, hot);
+      return canvas;
+    };
+  };
+
   // -- 그리기 주기 --
   let raf = 0;
   let last = 0;

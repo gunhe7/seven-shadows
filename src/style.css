@@ -434,15 +434,6 @@ button { font: inherit; color: inherit; }
   border-top: 1px solid var(--edge);
 }
 .tray-empty { color: var(--text-3); margin: 0; align-self: center; font-family: var(--display); letter-spacing: 0.06em; }
-.pile { display: flex; flex-direction: column; align-items: center; width: 60px; padding-bottom: 10px; position: relative; }
-.pile-stack {
-  width: 40px; height: 54px; margin-bottom: 6px;
-  background: linear-gradient(160deg, #2a3e66, #121c32);
-  box-shadow: 3px -3px 0 -1px #1d2b48, 6px -6px 0 -2px #172238, inset 0 0 0 1px var(--edge-2);
-}
-.pile b { font-family: var(--display); font-weight: 800; font-size: 20px; font-style: italic; line-height: 1; }
-.pile b small { font-size: 12px; color: var(--text-3); }
-.pile > small { color: var(--text-3); font-size: 11px; letter-spacing: 0.1em; }
 .hand { display: flex; gap: 10px; }
 .card {
   position: relative; width: 98px; height: 128px; padding: 0;
@@ -695,26 +686,9 @@ button.slot { cursor: default; }
   filter: drop-shadow(0 3px 0 var(--ink));
 }
 .spin-arrow .head { fill: var(--accent); stroke: none; }
-.dock-card {
-  width: 100%; display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 12px;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--tint) 45%, #123a88), #123a88 70%);
-  box-shadow: 0 0 0 3px var(--ink), inset 0 2px 0 rgba(255, 255, 255, 0.2);
-}
-.dock-card.done { opacity: 0.7; }
-.dock-art { width: 46px; height: 46px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--tint); box-shadow: 0 0 0 3px var(--ink), inset 0 -4px 6px rgba(0, 0, 0, 0.3); }
-.dock-art .ic { width: 58%; height: 58%; color: #fff; }
-.dock-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.dock-text small { font-size: 10.5px; color: var(--text-2); letter-spacing: 0.04em; font-weight: 700; }
-.dock-text b { font-family: var(--display); font-weight: 900; font-size: 17px; text-shadow: 0 2px 0 var(--ink); }
-.dock-text p { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-2); }
-.dock-text em { font-style: normal; font-size: 11.5px; color: var(--accent); font-weight: 800; }
-.dock-card.done .dock-text em { color: var(--text-3); }
-.dock-btns { width: 100%; display: grid; grid-template-columns: 2fr 1fr; gap: 10px; }
-.dock-note { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-2); text-align: center; }
 .tray-label { align-self: center; font-family: var(--display); font-weight: 800; font-size: 12px; letter-spacing: 0.1em; color: var(--text-2); writing-mode: vertical-rl; }
 /* 동전 던지기로 블루가 P2가 되면 팀 색을 맞바꾼다 */
 .swap-colors { --p0: #ff4655; --p0-deep: #a8152a; --p1: #3fb4ff; --p1-deep: #1662b8; }
-.pile b.sub { margin-top: 8px; font-size: 16px; }
 
 /* -- 오버레이 ------------------------------- */
 .overlay {
@@ -967,12 +941,6 @@ body { background: var(--bg-0); }
   box-shadow: 0 0 0 3px var(--ink), inset 0 4px 0 var(--tint), 0 6px 0 var(--ink);
 }
 .pop b { font-style: normal; font-weight: 900; text-shadow: var(--outline-s); }
-.pile-stack {
-  border-radius: 8px; background: repeating-linear-gradient(45deg, #2a64c8 0 6px, #1d50ad 6px 12px);
-  box-shadow: 0 0 0 2.5px var(--ink), 4px -4px 0 -1px #1d50ad, 4px -4px 0 1.5px var(--ink);
-}
-.pile b { font-style: normal; font-weight: 900; text-shadow: var(--outline-s); }
-.pile > small, .pile b small { color: var(--text-2); }
 
 /* 오버레이 */
 .overlay { background: rgba(6, 24, 70, 0.62); }
@@ -1010,7 +978,7 @@ body { background: var(--bg-0); }
 }
 #app, #app * { font-synthesis: none; letter-spacing: 0 !important; font-style: normal !important; }
 #app { text-rendering: optimizeLegibility; }
-.uid, .coord, .hud-turn, .pile b, .wheel-hub b, .codex-count { font-variant-numeric: tabular-nums; }
+.uid, .coord, .hud-turn, .wheel-hub b, .codex-count { font-variant-numeric: tabular-nums; }
 
 /* -- 벌집 보드: 칸 폭 --cell, 높이 1.1547배, 행 간격 0.866배, 홀수 행 반 칸 밀림 -- */
 .col-labels { grid-template-columns: repeat(9, var(--cell)); }
@@ -1210,20 +1178,6 @@ body { background: var(--bg-0); }
 .card:disabled .face { filter: grayscale(0.6) brightness(0.65); }
 @keyframes deal { from { opacity: 0; transform: translateY(18px) scale(0.6); } }
 /* 주머니: 끈으로 묶은 둥근 자루 */
-.pile-stack {
-  width: 48px; height: 52px; margin-bottom: 6px; position: relative;
-  border-radius: 42% 42% 48% 48% / 30% 30% 70% 70%;
-  background: radial-gradient(circle at 40% 55%, #6a4a2a, #3d2814 80%);
-  box-shadow: 0 0 0 2.5px var(--ink), 0 4px 0 rgba(4, 10, 28, 0.45);
-}
-.pile-stack::before {
-  content: ''; position: absolute; left: 22%; right: 22%; top: 14%; height: 12%; border-radius: 4px;
-  background: var(--accent); box-shadow: 0 0 0 2px var(--ink);
-}
-.pile-stack::after {
-  content: ''; position: absolute; left: 30%; right: 30%; top: -12%; height: 26%;
-  border-radius: 40% 40% 10% 10%; background: #5a3e22; box-shadow: 0 0 0 2px var(--ink); z-index: -1;
-}
 /* 도감: 상단에 큰 구슬 */
 .codex-art { background: radial-gradient(70% 90% at 50% 40%, color-mix(in srgb, var(--tint) 35%, #143f92), #0e2f70); }
 .codex-art .orb { width: 82px; height: 82px; }
@@ -1235,7 +1189,7 @@ body { background: var(--bg-0); }
 }
 
 /* =========================================================
-   그림 에셋: 원판(public/assets/wheel.webp) + 구슬(public/assets/orbs-arcane.webp)
+   그림 에셋: 원판(public/assets/wheel.webp) + 구슬(public/assets/orbs-glass.webp)
    ========================================================= */
 .wheel.shared.big {
   --rad: calc(var(--size) * 0.2775); /* 그림의 칸 고리 중심 반지름 */
@@ -1260,14 +1214,14 @@ body { background: var(--bg-0); }
 .trigger-plaque { top: calc(var(--size) * -0.06); }
 
 /* 구슬 그림 (스프라이트): 원판 위 / 보유 구슬 / 도감 / 12시 설명 */
-.wtoken .gem, .card .card-art, .codex-art .orb, .dock-art {
+.wtoken .gem, .card .card-art, .codex-art .orb {
   background: var(--orb-bg);
   box-shadow: none; border-radius: 50%;
   filter: drop-shadow(0 4px 0 rgba(4, 10, 28, 0.4));
   display: grid; place-items: center;
 }
 /* 그림 시트 구슬은 아이콘이 그림에 들어 있고, CSS 구슬(처형)만 SVG 아이콘을 얹는다 */
-.wtoken .gem .ic, .card .card-art .ic, .codex-art .orb .ic, .dock-art .ic {
+.wtoken .gem .ic, .card .card-art .ic, .codex-art .orb .ic {
   display: var(--ic, none); width: 50%; height: 50%; color: #fff;
   filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.35));
 }
@@ -1275,7 +1229,6 @@ body { background: var(--bg-0); }
 @keyframes orbGlow { 50% { filter: drop-shadow(0 0 6px #fff3a0) drop-shadow(0 0 16px var(--accent)); } }
 .card .card-art { width: 80px; height: 80px; }
 .card.selected .card-art { box-shadow: none; filter: drop-shadow(0 0 0 var(--accent)) drop-shadow(0 0 6px var(--accent)) drop-shadow(0 0 14px var(--accent)); }
-.dock-art { flex: none; width: 56px; height: 56px; }
 
 /* -- 원판 회전: 그림 + 칸 + 구슬이 한 덩어리로 돈다 -- */
 @property --spin { syntax: '<angle>'; inherits: true; initial-value: 0deg; }
@@ -1436,10 +1389,6 @@ body { background: var(--bg-0); }
     box-shadow: 0 -8px 20px rgba(0, 0, 0, 0.45);
   }
   .tray::-webkit-scrollbar { display: none; }
-  .pile { width: 44px; padding-bottom: 2px; flex: none; }
-  .pile-stack { width: 28px; height: 36px; margin-bottom: 3px; }
-  .pile b { font-size: 15px; }
-  .pile > small { font-size: 9px; letter-spacing: 0; }
   .hand { gap: 6px; flex: none; }
   .card { width: 64px; height: 86px; flex: none; }
   .card-art { height: 48px; }
@@ -1460,11 +1409,6 @@ body { background: var(--bg-0); }
   .tray-label { display: none; }
   .hand-wrap { flex: 1 0 auto; min-width: 0; }
   .tray-empty { font-size: 11.5px; margin: 0; padding: 10px 4px; white-space: normal; max-width: 240px; color: var(--text-3); }
-  .pile { margin-left: auto; flex-direction: row; flex-wrap: wrap; width: 74px; justify-content: center; column-gap: 4px; }
-  .pile-stack { display: none; }
-  .pile b.sub { margin-top: 0; }
-  .pile > small { width: 100%; text-align: center; }
-  .pile > small:nth-of-type(1) { order: 1; }
 }
 
 @media (max-width: 760px) {

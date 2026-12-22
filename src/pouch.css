@@ -1,0 +1,66 @@
+/* ======================================================================
+   구슬 주머니: 보유 구슬 아래 칸. 그림은 tools/bake-scene.html (scene/pouch.glsl), 움직임은 src/pouch.js
+   ====================================================================== */
+.pouch-slot { flex: none; width: 100%; margin-top: 10px; }
+#game .pouch {
+  --ph: clamp(112px, calc(36vh - 138px), 232px);
+  position: relative; display: block; width: 100%; height: var(--ph); padding: 0; border: 0; cursor: pointer; overflow: hidden; border-radius: 14px;
+  /* 돌벽을 파낸 감실: 위에서 드리운 그늘, 뒤쪽의 보랏빛, 금테 */
+  background: radial-gradient(58% 74% at 50% 62%, rgba(122, 70, 220, 0.4), rgba(58, 28, 120, 0.2) 55%, transparent 78%), linear-gradient(180deg, #07040f, #130b26 62%, #1b1036);
+  box-shadow: inset 0 0 0 1px rgba(214, 172, 96, 0.5), inset 0 0 0 3px rgba(8, 4, 16, 0.9), inset 0 0 0 4px rgba(214, 172, 96, 0.17), inset 0 12px 26px rgba(0, 0, 0, 0.75), 0 1px 0 rgba(255, 236, 196, 0.08);
+  transition: box-shadow 0.25s;
+}
+#game .pouch:hover, #game .pouch:focus-visible { outline: none; box-shadow: inset 0 0 0 1px rgba(255, 216, 138, 0.9), inset 0 0 0 3px rgba(8, 4, 16, 0.9), inset 0 0 0 4px rgba(214, 172, 96, 0.35), inset 0 12px 26px rgba(0, 0, 0, 0.6), 0 0 16px rgba(150, 92, 255, 0.35); }
+#game .pouch .tray-label { display: inline-flex; position: absolute; z-index: 2; left: 11px; top: 8px; writing-mode: horizontal-tb; font-size: 14px; color: #f4ead2; pointer-events: none; }
+.pouch-n {
+  position: absolute; z-index: 2; right: 9px; top: 8px; display: flex; align-items: baseline; gap: 3px; padding: 2px 10px 3px; pointer-events: none;
+  background: linear-gradient(180deg, rgba(38, 24, 70, 0.95), rgba(12, 7, 26, 0.95)); box-shadow: 0 0 0 1px #0a0612, 0 0 0 2px rgba(224, 184, 104, 0.6); border-radius: 3px;
+}
+.pouch-n b { display: inline-block; font: 800 17px / 1.1 'Cinzel', serif; color: #ffe7b0; text-shadow: 0 0 8px rgba(255, 190, 90, 0.55); }
+.pouch-n small { font-size: 11px; font-weight: 700; color: #cbbfdc; }
+.pouch-pic { position: absolute; left: 50%; bottom: 1px; height: calc(100% + 2px); aspect-ratio: 480 / 330; transform: translateX(-50%); }
+.pouch-pic canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pouch.empty .pouch-pic canvas { filter: saturate(0.55) brightness(0.72); }
+/* 입구에서 새는 빛이 숨쉬듯 */
+.pouch-glow { position: absolute; left: 50%; top: 16%; width: 76%; aspect-ratio: 1.5; transform: translate(-50%, -50%); background: radial-gradient(closest-side, rgba(255, 190, 96, 0.4), rgba(168, 92, 255, 0.26) 45%, transparent); animation: pouchGlow 3.6s ease-in-out infinite; }
+@keyframes pouchGlow { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
+.pouch-dust i { position: absolute; left: 50%; top: 20%; width: 3px; height: 3px; border-radius: 50%; background: #fff3d2; box-shadow: 0 0 6px 2px rgba(255, 190, 96, 0.75); opacity: 0; animation: pouchDust 4.2s linear infinite; }
+.pouch-dust i:nth-child(2) { margin-left: -13%; animation-delay: -0.8s; box-shadow: 0 0 6px 2px rgba(150, 96, 255, 0.85); }
+.pouch-dust i:nth-child(3) { margin-left: 10%; animation-delay: -1.6s; }
+.pouch-dust i:nth-child(4) { margin-left: -6%; animation-delay: -2.3s; box-shadow: 0 0 6px 2px rgba(90, 160, 255, 0.85); }
+.pouch-dust i:nth-child(5) { margin-left: 15%; animation-delay: -3s; box-shadow: 0 0 6px 2px rgba(150, 96, 255, 0.85); }
+.pouch-dust i:nth-child(6) { margin-left: -16%; animation-delay: -3.6s; }
+@keyframes pouchDust { 0% { transform: translate(0, 6px) scale(0.5); opacity: 0; } 18% { opacity: 0.95; } 60% { opacity: 0.6; } 100% { transform: translate(7px, -44px) scale(0.3); opacity: 0; } }
+
+/* 구슬 뽑기 / 되돌려 넣기 장면 */
+.pouch-fx { position: fixed; z-index: 58; pointer-events: none; }
+/* 날아오는 동안 도착할 칸은 빈 홈으로 보인다 */
+#game .hand .card.arriving { pointer-events: none; }
+#game .hand .card.arriving .face { opacity: 0; }
+#game .hand .card.arriving::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 50% 38%, #05030b 40%, #1c1233); box-shadow: inset 0 2px 5px #000, 0 0 0 1px rgba(214, 172, 96, 0.4); }
+/* 상대가 뽑은, 무엇인지 모르는 구슬 */
+.foe-orb {
+  position: fixed; z-index: 58; width: 52px; height: 52px; border-radius: 50%; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle at 34% 26%, rgba(255, 255, 255, 0.95) 0 5%, rgba(226, 214, 255, 0.35) 13%, transparent 24%), radial-gradient(circle at 62% 78%, rgba(170, 96, 255, 0.75), transparent 42%), radial-gradient(circle at 50% 50%, #2b1550, #0c0619 68%);
+  box-shadow: inset 0 0 12px #000, inset 0 0 0 1.5px rgba(196, 150, 255, 0.55), 0 0 0 3px #1a1026, 0 0 0 4.5px #c4954a, 0 0 26px 6px rgba(140, 72, 255, 0.6);
+}
+
+/* 주머니를 누르면: 남은 구슬 모음 */
+.orb-info.bag { width: 300px; }
+.oi-bag { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px; margin: 0; padding: 0; list-style: none; }
+.oi-bag li { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; font-weight: 700; color: #efe4cc; white-space: nowrap; }
+.oi-bag i { flex: none; width: 27px; height: 27px; border-radius: 50%; background: var(--orb-bg); filter: drop-shadow(0 0 4px var(--tint)); }
+.oi-bag b { margin-left: auto; font: 800 14px / 1 'Cinzel', serif; color: #ffdf9c; }
+.oi-bag b::before { content: 'x'; margin-right: 1px; font-size: 11px; opacity: 0.7; }
+@media (max-height: 820px) { #game .pouch .tray-label { font-size: 12px; left: 10px; } #game .pouch .tray-label::before { display: none; } .pouch-n { padding: 1px 7px 2px; } .pouch-n b { font-size: 15px; } .pouch-slot { margin-top: 7px; } }
+@media (prefers-reduced-motion: reduce) { .pouch-glow, .pouch-dust i { animation: none; } }
+
+/* 보유 구슬: 언제나 한 줄에 여섯 홈. 칸 폭에 맞춰 줄어들 뿐 접히거나 서로 겹치지 않는다 */
+@media (min-width: 761px) {
+  #game .hand-slot .hand { display: grid !important; grid-template-columns: repeat(6, minmax(0, 46px)); gap: 8px; justify-content: center; align-items: center; }
+  #game .hand-slot .hand .card, #game .hand-sock { width: 100% !important; height: auto !important; aspect-ratio: 1; }
+  #game .hand-slot .hand .card .card-art { width: 100%; height: 100%; }
+}
+/* 비용 표시는 버튼 모서리에 걸쳐 아이콘을 가리지 않는다 */
+#game .turn-panel .gbtn:not(.hero) .gb-cost { top: -7px; right: -5px; }@media (max-height: 820px) { #game .turn-panel .gbtn:not(.hero) .gb-cost { transform: scale(0.84); transform-origin: 100% 0; } }
+@media (max-height: 740px) { #game .turn-panel .gbtn.hero .gb-cost { display: none; } }

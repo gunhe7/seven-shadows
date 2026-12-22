@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- 홈 배경 / 모드 그림 / 티어 휘장을 굽는 도구. 게임에는 들어가지 않는다.
+<!-- 홈 배경 / 모드 그림 / 티어 휘장 / 구슬 주머니를 굽는 도구. 게임에는 들어가지 않는다.
      거리장으로 만든 3D 장면(tools/scene/*.glsl)을 WebGL2 경로 추적으로 그린다: 빛이 실제로 튕기고, 안개에 달빛 줄기가 생긴다.
      개발 서버에서 /tools/bake-scene.html 을 열고 콘솔에서 await bake('home', 200) 처럼 부르면 window.shot 캔버스가 생긴다. -->
 <html lang="ko">
@@ -15,6 +15,7 @@ import core from './scene/core.glsl?raw';
 import hood from './scene/hood.glsl?raw';
 import hall from './scene/hall.glsl?raw';
 import rank from './scene/rank.glsl?raw';
+import pouch from './scene/pouch.glsl?raw';
 
 const cv = document.createElement('canvas');
 const gl = cv.getContext('webgl2', { antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
@@ -71,6 +72,8 @@ const scenes = {
   info: () => program(HEAD({ STEPS: 170, BOUNCES: 2, CLEAR: 'false', CLAMP: '14.', INFO: 'true', WHEEL: 0 }) + core + hood + hall),
   wheel: () => program(HEAD({ STEPS: 130, BOUNCES: 5, CLEAR: 'true', CLAMP: '14.', INFO: 'false', WHEEL: 1 }) + core + hood + hall),
   rank: () => program(HEAD({ STEPS: 130, BOUNCES: 5, CLEAR: 'true', CLAMP: '12.', INFO: 'false' }) + core + hood + rank),
+  pouch: () => program(HEAD({ STEPS: 230, BOUNCES: 5, CLEAR: 'true', CLAMP: '9.', INFO: 'false', MASK: 0 }) + core + pouch),
+  pouchMask: () => program(HEAD({ STEPS: 230, BOUNCES: 1, CLEAR: 'true', CLAMP: '9.', INFO: 'true', MASK: 1 }) + core + pouch),
 };
 const SHOTS = {
   home: { scene: 'hall', w: 2560, h: 1410, eye: [0, 1.75, 0], at: [0, 1.75, 10], fov: 0.78, shift: [0, 0.128], lens: [0.012, 11], bloom: 0.5, exp: 1.15 },
@@ -85,7 +88,31 @@ const SHOTS = {
 ['depth', 'normal', 'albedo'].forEach((n, part) => (SHOTS[n] = { ...SHOTS.bare, scene: 'info', w: 1280, h: 705, part, raw: true, denoise: 0 }));
 for (let i = 0; i < 9; i++) SHOTS['rank' + i] = { scene: 'rank', w: 640, h: 640, eye: [0, 0.05, 7.2], at: [0, 0, 0], fov: [0.2, 0.232, 0.255, 0.275, 0.28, 0.282, 0.3, 0.315, 0.2][i], shift: [0, 0], lens: [0, 7], bloom: 0.42, exp: 1.12, tier: i, clear: true };
 
-const LIGHT = { hall: [0.52, 15, 78, 9, 5, 1.8, 0.0022, 0.95], rank: [1, 1, 1, 1, 1, 1, 0, 1] };
+// 구슬 주머니: 벌어지는 동작을 한 장씩 (벌어짐, 키, 비틀림, 속빛). 순서와 뜻은 src/pouch.js 와 같아야 한다
+const POUCH = [
+  [0.3, 1, 0, 0], [0.26, 0.975, -0.03, 0.02], [0.18, 0.935, -0.07, 0.08], [0.16, 0.92, -0.05, 0.2],
+  [0.3, 0.965, 0.01, 0.4], [0.52, 1.03, 0.06, 0.7], [0.76, 1.075, 0.08, 0.95], [0.95, 1.07, 0.06, 1.1],
+  [1.02, 1.03, 0.02, 1.15], [1, 1, -0.01, 1.1], [0.96, 0.99, -0.02, 1], [0.84, 0.985, -0.02, 0.8],
+  [0.68, 0.985, -0.01, 0.55], [0.52, 0.99, 0, 0.32], [0.4, 0.997, 0.01, 0.14], [0.33, 1.002, 0.005, 0.04],
+];
+POUCH.forEach((p, i) => {
+  const s = { w: 640, h: 440, eye: [0, 2.95, 7.6], at: [0, 0.69, 0], fov: 0.343, shift: [0, 0], lens: [0, 7], bloom: 0.34, exp: 1.12, clear: true, p, orbs: true };
+  SHOTS['pouch' + i] = { ...s, scene: 'pouch' };
+  SHOTS['mask' + i] = { ...s, scene: 'pouchMask', part: 2, raw: true, denoise: 0 };
+});
+let orbsTex = null;
+async function orbs() {
+  if (orbsTex) return orbsTex;
+  const i = Object.assign(new Image(), { src: '/assets/orbs-glass.webp' });
+  await i.decode();
+  orbsTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, orbsTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, i);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  return orbsTex;
+}
+
+const LIGHT = { hall: [0.52, 15, 78, 9, 5, 1.8, 0.0022, 0.95], rank: [1, 1, 1, 1, 1, 1, 0, 1], pouch: [1, 1, 1, 1, 1, 1, 0, 1], pouchMask: [1, 1, 1, 1, 1, 1, 0, 1] };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 /** 장면 name 을 픽셀마다 spp 줄씩 그려 window.shot 에 남긴다. k = 크기 배율 (미리보기는 작게) */
 window.bake = async (name, spp = 64, k = 1, over = {}) => {
@@ -110,6 +137,15 @@ window.bake = async (name, spp = 64, k = 1, over = {}) => {
   gl.uniform1fv(u('uE'), s.emit || [0.55, 1, 1, 1, 1]);
   gl.uniform1i(u('uPart'), s.part || 0);
   if (s.tier !== undefined) gl.uniform1i(u('uTier'), s.tier);
+  if (s.p) gl.uniform1fv(u('uP'), s.p);
+  if (s.orbs) {
+    const t = await orbs();
+    gl.useProgram(p);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.uniform1i(u('uOrbs'), 2);
+    gl.activeTexture(gl.TEXTURE0);
+  }
   gl.viewport(0, 0, w, h);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE);
@@ -172,6 +208,34 @@ window.bake = async (name, spp = 64, k = 1, over = {}) => {
   out.style.cssText = `width:min(100vw,${w}px);display:block`;
   window.shot = out;
   return `${name} ${w}x${h} ${spp}spp compile ${(compiled / 1000).toFixed(1)}s total ${((performance.now() - t0) / 1000).toFixed(1)}s err ${gl.getError()}`;
+};
+/** 주머니 16장을 4 x 4 로 모은다: window.sheet = 그림, window.front = 솟는 구슬보다 앞에 있는 곳(알파) */
+window.bakePouch = async (spp = 96, k = 1, from = 0, to = POUCH.length) => {
+  const t0 = performance.now();
+  const [W, H] = [640 * k, 440 * k].map(Math.round);
+  const make = () => Object.assign(document.createElement('canvas'), { width: W * 4, height: H * 4 });
+  window.sheet ||= make();
+  window.front ||= make();
+  for (let i = from; i < to; i++) {
+    const at = [(i % 4) * W, Math.floor(i / 4) * H];
+    await window.bake('pouch' + i, spp, k);
+    window.sheet.getContext('2d').drawImage(window.shot, ...at);
+    await window.bake('mask' + i, 12, k);
+    const c = window.shot.getContext('2d');
+    const d = c.getImageData(0, 0, W, H);
+    for (let j = 0; j < d.data.length; j += 4) (d.data[j + 3] = d.data[j]), (d.data[j] = d.data[j + 1] = d.data[j + 2] = 0);
+    window.front.getContext('2d').putImageData(d, ...at);
+  }
+  for (const [id, c] of [['sheet', window.sheet], ['front', window.front]]) {
+    // 게임에 넣을 크기 (한 장 480 x 330)
+    const o = document.getElementById(id) || document.body.appendChild(Object.assign(document.createElement('canvas'), { id, width: 1920 * k, height: 1320 * k }));
+    const q = o.getContext('2d');
+    q.imageSmoothingQuality = 'high';
+    q.clearRect(0, 0, o.width, o.height);
+    q.drawImage(c, 0, 0, o.width, o.height);
+    o.style.display = 'none';
+  }
+  return `pouch ${from}-${to} ${spp}spp ${((performance.now() - t0) / 1000).toFixed(1)}s`;
 };
 /** 오래 걸리는 굽기: 끝나면 window.res 에 결과가 남는다 */
 window.go = (...a) => {

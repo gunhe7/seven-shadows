@@ -181,6 +181,21 @@ function clink(c, { base = 3800, vol = 0.15, dur = 0.8, at = 0, hit = 0.12 } = {
   if (hit > 0) noise(c, { dur: 0.018, vol: hit, type: 'highpass', freq: 2500, at, attack: 0.001, pan, rev: 0.05 });
 }
 
+/** 벨벳 주머니가 구겨지는 소리: 짧고 부드러운 잡음 몇 번 */
+function rustle(c, at, vol = 0.2, pan = -0.35) {
+  at.forEach((a, i) => noise(c, { dur: 0.09 + Math.random() * 0.06, vol: vol * (0.65 + Math.random() * 0.35), freq: 700 + i * 160, to: 1500 + Math.random() * 900, q: 0.7, at: a, attack: 0.03, pan: pan + (Math.random() - 0.5) * 0.2, rev: 0.08 }));
+}
+/** 유리구슬 여러 개가 서로 부딪히는 또각또각 */
+function marbles(c, n, at, len, vol = 0.1, pan = -0.35) {
+  for (let i = 0; i < n; i++) {
+    const f = 2100 + Math.random() * 1900;
+    const t = at + (i / n) * len + Math.random() * 0.03;
+    const v = vol * (0.5 + Math.random() * 0.5);
+    tone(c, { freq: f, dur: 0.055, type: 'sine', vol: v, at: t, attack: 0.001, pan, rev: 0.12 });
+    tone(c, { freq: f * 2.43, dur: 0.025, type: 'sine', vol: v * 0.5, at: t, attack: 0.001, pan, rev: 0.08 });
+  }
+}
+
 /** 북 / 충격: 급히 떨어지는 저음 + 잡음 터짐 */
 function boom(c, { at = 0, vol = 0.8, low = 38, dur = 0.7, rev = 0.3 } = {}) {
   tone(c, { freq: 150, to: low, dur, type: 'sine', vol, at, attack: 0.003, rev });
@@ -257,11 +272,29 @@ const SFX = {
     bell(c, N.E6, { dur: 0.5, vol: 0.07, at: 0.35 });
     bell(c, N.A6, { dur: 0.5, vol: 0.06, at: 0.45 });
   },
-  // 구슬 뽑기: 카드 뽑듯 촥 + 반짝
+  // 구슬 뽑기 (src/pouch.js 의 장면과 박자가 같다): 천 부스럭 + 유리구슬 부딪힘 -> 입구가 열림 -> 구슬이 앞을 봄 -> 칸에 또각
   draw: (c) => {
-    noise(c, { dur: 0.14, vol: 0.3, type: 'highpass', freq: 2500, to: 6000, q: 0.7, pan: 0.3, panTo: -0.2, rev: 0.1 });
-    bell(c, N.A5, { dur: 0.5, vol: 0.07, at: 0.08 });
-    bell(c, N.E6, { dur: 0.6, vol: 0.06, at: 0.13 });
+    rustle(c, [0, 0.09, 0.2, 0.31], 0.26);
+    marbles(c, 7, 0.04, 0.36);
+    noise(c, { dur: 0.42, vol: 0.2, freq: 420, to: 2600, q: 1.3, at: 0.38, attack: 0.2, pan: -0.3, rev: 0.3 });
+    tone(c, { freq: 220, to: 440, dur: 0.5, type: 'sine', vol: 0.12, at: 0.4, attack: 0.25, pan: -0.3, rev: 0.4 });
+    [N.A5, N.D6, N.Fs4 * 4, N.A6].forEach((f, i) => bell(c, f, { dur: 1.1, vol: 0.055, at: 1.02 + i * 0.045, pan: -0.3, rev: 0.6 }));
+    noise(c, { dur: 0.28, vol: 0.13, freq: 900, to: 3400, q: 1.5, at: 1.5, pan: -0.3, rev: 0.15 });
+    tone(c, { freq: 2300, dur: 0.05, type: 'sine', vol: 0.16, at: 1.84, attack: 0.001, pan: -0.3, rev: 0.15 });
+    tone(c, { freq: 300, to: 150, dur: 0.09, type: 'sine', vol: 0.3, at: 1.84, pan: -0.3, rev: 0.1 });
+    bell(c, N.E6, { dur: 0.7, vol: 0.05, at: 1.85, pan: -0.3 });
+  },
+  // 원판에서 빠진 구슬이 주머니로: 떨어지는 휙 + 구슬 더미에 또르르
+  pouch: (c) => {
+    noise(c, { dur: 0.34, vol: 0.14, freq: 1600, to: 500, q: 1.2, at: 0.1, pan: -0.3, rev: 0.15 });
+    marbles(c, 6, 0.46, 0.26, 0.14);
+    rustle(c, [0.47, 0.6, 0.78], 0.2);
+  },
+  // 상대의 뽑기: 멀리서 들리는 짧은 부스럭
+  drawFoe: (c) => {
+    rustle(c, [0, 0.1], 0.14, 0.45);
+    marbles(c, 3, 0.06, 0.16, 0.06, 0.45);
+    bell(c, N.D5, { dur: 0.8, vol: 0.04, at: 0.3, pan: 0.45, rev: 0.6 });
   },
   // 처형 적중: 거대한 충격 + 쇳소리 + 단조 금관
   hit: (c) => {
