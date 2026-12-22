@@ -31,6 +31,9 @@ const STAR = uri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 30">${
   <path d="M30 0L33 12L44 15L33 18L30 30L27 18L16 15L27 12Z" fill="url(#g)"/>
   <path d="M2 15H22M38 15H58" stroke="url(#g)" stroke-width="1"/></svg>`);
 
+// 거친 돌 / 가죽 결: 잡음에 빛을 비스듬히 비춘 무늬 (이어 붙여도 이음매가 없다)
+const STONE = uri(`<svg xmlns="http://www.w3.org/2000/svg" width="280" height="280"><filter id="s" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".0214 .0286" numOctaves="5" seed="7" stitchTiles="stitch"/><feDiffuseLighting surfaceScale="2.6" diffuseConstant="1" lighting-color="#a995e8"><feDistantLight azimuth="235" elevation="42"/></feDiffuseLighting></filter><rect width="280" height="280" filter="url(#s)" opacity=".2"/></svg>`);
+
 const PANELS = ['#game .team-plate', '#game .wheel-dock', '#game .wheel-panel', '#game .log-panel', '#game .turn-panel'];
 const P = PANELS.join(',\n');
 
@@ -38,6 +41,8 @@ const css = `/* ================================================================
    시안 테마: 금테 모서리 장식 + 반투명 보라 유리 패널 + 금속 광택 (내용은 그대로, 모양만)
    tools/gen-theme-mock.mjs 로 만든 파일 (직접 고치지 말고 생성기를 고친 뒤 다시 만든다)
    ====================================================================== */
+
+:root { --stone: ${STONE}; }
 
 /* -- 배경: 석상과 기둥이 있는 홀. 가장자리만 살짝 어둡게 -- */
 .v-game .v-art { filter: brightness(0.92) saturate(1.08) !important; background-position: 50% 40% !important; }
@@ -51,13 +56,17 @@ ${P} {
     ${BL} left 3px bottom 3px / 46px 46px no-repeat,
     ${BR} right 3px bottom 3px / 46px 46px no-repeat,
     linear-gradient(90deg, transparent 15%, rgba(255, 226, 160, 0.75) 50%, transparent 85%) center top / 100% 1px no-repeat,
-    radial-gradient(120% 70% at 50% 0%, rgba(92, 58, 170, 0.22), transparent 60%),
-    linear-gradient(180deg, rgba(22, 15, 44, 0.86), rgba(9, 6, 20, 0.9)) !important;
+    linear-gradient(118deg, rgba(255, 244, 214, 0.1) 0%, rgba(255, 255, 255, 0.025) 14%, transparent 26%, transparent 72%, rgba(150, 110, 255, 0.07) 100%),
+    radial-gradient(120% 70% at 50% 0%, rgba(92, 58, 170, 0.26), transparent 60%),
+    radial-gradient(140% 120% at 50% 40%, transparent 45%, rgba(0, 0, 0, 0.5)),
+    var(--stone) 0 0 / 280px 280px,
+    linear-gradient(180deg, rgba(20, 13, 40, 0.9), rgba(7, 5, 16, 0.94)) !important;
   border: 1px solid rgba(206, 164, 92, 0.62) !important;
   border-radius: 8px !important;
   box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.7),
-    inset 0 0 0 4px rgba(206, 164, 92, 0.1),
+    inset 1px 1px 0 1px rgba(255, 238, 196, 0.2),
+    inset 0 0 0 2px rgba(0, 0, 0, 0.75),
+    inset 0 0 0 4px rgba(206, 164, 92, 0.12),
     inset 0 0 30px rgba(120, 80, 220, 0.12),
     0 0 0 1px rgba(0, 0, 0, 0.55),
     0 0 26px rgba(120, 70, 230, 0.2),

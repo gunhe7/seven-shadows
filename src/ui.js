@@ -3,6 +3,7 @@
 import { CONFIG, DECK_SIZE } from './config.js';
 import { planCoin, animateCoin } from './coin.js';
 import { guideHTML, bindGuide } from './guide.js';
+import { createBoard3D, FLAG, MARK } from './board3d.js';
 import { sfx, coinSound, isMuted, setMuted, initMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
 import {
   N,
@@ -409,8 +410,15 @@ const TEMPLATE = /* html */ `
           <div class="board-glow"></div>
           <div class="layer" id="overlayLayer"></div>
           <div class="layer" id="scanLayer"></div>
-          <svg class="layer fx" id="fxSvg" viewBox="0 0 ${BOARD_W} ${BOARD_H}" preserveAspectRatio="none"></svg>
+          <div class="layer plane" id="plane">
+            <div class="plane-labels" aria-hidden="true">
+              ${[...COL_LABELS].map((ch, i) => `<span class="pl-c" style="--i:${i}">${ch}</span>`).join('')}
+              ${Array.from({ length: N }, (_, i) => `<span class="pl-r" style="--i:${i}">${i + 1}</span>`).join('')}
+            </div>
+            <svg class="layer fx" id="fxSvg" viewBox="0 0 ${BOARD_W} ${BOARD_H}" preserveAspectRatio="none"></svg>
+          </div>
           <div class="layer" id="unitLayer"></div>
+          <div class="layer" id="tagLayer"></div>
         </div>
       </div>
       </div>
@@ -457,6 +465,7 @@ const TEMPLATE = /* html */ `
     <div class="set-vol"><span><b>효과음</b><small>구슬, 이동, 처형 등의 소리</small></span><input type="range" id="setSfxVol" min="0" max="100" step="1" /><output id="setSfxVal"></output></div>
     <label class="set-row"><span><b>능력 발동 연출</b><small>상대가 구슬을 쓸 때 화면 가운데에 크게 보여 주기</small></span><input type="checkbox" id="setCutin" /><i class="set-sw"></i></label>
     <label class="set-row"><span><b>턴 시작 표시</b><small>내 턴 / 상대 턴 큰 글씨</small></span><input type="checkbox" id="setBanner" /><i class="set-sw"></i></label>
+        <label class="set-row"><span><b>3D 판</b><small>느린 기기에서는 끄면 가벼운 평면 판으로 바뀝니다</small></span><input type="checkbox" id="setBoard3d" /><i class="set-sw"></i></label>
   </div>
 </div></div>
 <div id="matching" class="overlay hidden"><div class="match-box">
@@ -504,6 +513,8 @@ export function createUI(root, ctl) {
     scanLayer: $('#scanLayer'),
     fxSvg: $('#fxSvg'),
     unitLayer: $('#unitLayer'),
+    plane: $('#plane'),
+    tagLayer: $('#tagLayer'),
     hint: $('#hint'),
     log: $('#log'),
     turnLabel: $('#turnLabel'),
@@ -583,6 +594,10 @@ export function createUI(root, ctl) {
   const WHEEL_RATIO = 0.62;
   const fit = () => {
     placeTray();
+    fitCell();
+    if (b3) fit3D();
+  };
+  const fitCell = () => {
     if (MOBILE()) {
       // 모바일(세로): 보드가 화면 폭을 꽉 채우고, 원판은 그 아래
       const w = window.innerWidth - 18 - 5 - 34 - 12; // 행 라벨 + 간격 + 보드 테두리 + 여백
@@ -606,6 +621,125 @@ export function createUI(root, ctl) {
     const wsize = Math.max(120, Math.min(sw, sh, 380));
     el.game.style.setProperty('--wsize', `${Math.round(wsize)}px`);
   };
+
+  // -- 3D 판 (cpp/ 의 C++ 엔진). 쓸 수 없는 기기에서는 b3 가 null 이고 아래 2D 판이 그대로 보인다 --
+  let b3 = null;
+  let b3Starting = false;
+  async function start3D() {
+    if (b3 || b3Starting || !prefOn('board3d')) return;
+    b3Starting = true;
+    try {
+      const b = await createBoard3D(el.board, {
+        phone: window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900,
+        envUrl: GAME_BG_URL,
+        visible: () => !el.game.classList.contains('hidden'),
+        onMove: placeUnitTags,
+        onLost: stop3D,
+      });
+      if (!prefOn('board3d')) b?.destroy();
+      else b3 = b;
+    } catch (err) {
+      console.warn('3D 판을 켤 수 없어 2D 판을 씁니다', err);
+      el.board.querySelector('.board3d-canvas')?.remove();
+    }
+    b3Starting = false;
+    if (import.meta.env.DEV) window.__b3 = b3;
+    if (!b3) return;
+    el.game.classList.add('board-3d');
+    fit();
+    render();
+  }
+  function stop3D() {
+    b3?.destroy();
+    b3 = null;
+    el.game.classList.remove('board-3d');
+    el.tagLayer.innerHTML = '';
+    el.plane.style.transform = '';
+    unitEls.forEach((d) => {
+      ['--ux', '--uy', '--hx', '--hy', '--us'].forEach((k) => d.style.removeProperty(k));
+      delete d.dataset.at;
+    });
+    fit();
+    render();
+    unitEls.forEach((d) => d.getAnimations().forEach((a) => a.finish())); // 왼쪽 위에서 미끄러져 나오지 않고 바로 제자리에
+  }
+  /** 판 상자 크기: 기울어진 판이 가운데 열에 꼭 들어가게 */
+  function fit3D() {
+    const a = b3.aspect();
+    const w = (MOBILE() ? window.innerWidth : el.stage.clientWidth) - 12;
+    const h = MOBILE() ? 1e4 : el.stage.clientHeight - el.hint.offsetHeight - el.turnPanel.offsetHeight - 40;
+    const bw = Math.max(240, Math.floor(Math.min(w, h / a)));
+    const set = (k, v) => el.game.style.setProperty(k, v);
+    set('--bw', `${bw}px`);
+    set('--bh', `${Math.round(bw * a)}px`);
+    set('--cell', `${(bw / 11.1).toFixed(2)}px`);
+    b3.layout();
+    el.plane.style.transform = b3.planeTransform(bw / 11.1);
+    place3DTags();
+  }
+  /** 말 이름표 / 메모를 3D 말의 화면 위치에 붙인다 (말이 뛸 때도 따라간다) */
+  function placeUnitTags(at) {
+    const s = S_();
+    if (!s) return;
+    s.units.forEach((u, i) => {
+      const d = unitEls.get(u.id);
+      if (!d) return;
+      const p = at(i);
+      const k = `${p.x.toFixed(1)},${p.y.toFixed(1)},${p.hy.toFixed(1)},${p.show.toFixed(2)}`;
+      if (d.dataset.at === k) return;
+      d.dataset.at = k;
+      setVars(d, { '--ux': `${p.x.toFixed(1)}px`, '--uy': `${p.y.toFixed(1)}px`, '--hx': `${(p.hx - p.x).toFixed(1)}px`, '--hy': `${(p.hy - p.y).toFixed(1)}px`, '--us': p.show.toFixed(2) });
+    });
+  }
+  const seat = (p) => (el.game.classList.contains('swap-colors') ? 1 - p : p); // 화면에서의 색 (0 파랑, 1 빨강)
+  function sync3D(s) {
+    if (!b3) return;
+    b3.setFlip(el.game.classList.contains('flip-board'));
+    el.plane.style.transform = b3.planeTransform(parseFloat(el.game.style.getPropertyValue('--cell')) || 60);
+    s.units.forEach((u, i) => {
+      const cl = unitElFor(u).classList;
+      let f = u.alive ? FLAG.alive : 0;
+      for (const k of ['real', 'exposed', 'smoked', 'tracked', 'selected', 'pickable', 'targetable']) if (cl.contains(k)) f |= FLAG[k];
+      b3.unit(i, u.r, u.c, seat(u.owner), f);
+    });
+    b3.barriers(activeBarriers(s));
+    syncMarks3D();
+  }
+  /** 칸 강조 / 스캔 표시를 3D 판의 빛나는 문양으로 옮긴다. 글자(이름표)는 따로 띄운다 */
+  function syncMarks3D() {
+    if (!b3) return;
+    const list = [];
+    const seen = new Set(); // 같은 칸에 같은 표시가 겹치면 하얗게 타므로 한 번만
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (cellEl(r, c).classList.contains('target')) list.push({ r, c, kind: MARK.target, team: 0 });
+    for (const m of el.scanLayer.children) {
+      const cl = m.classList;
+      const kind = cl.contains('scan-mark') ? MARK.scan : cl.contains('scan-preview') ? MARK.preview : cl.contains('reveal-mark') ? MARK.reveal : cl.contains('next') ? MARK.next : MARK.ghost;
+      const x = { r: +m.style.getPropertyValue('--r'), c: +m.style.getPropertyValue('--c'), kind, team: seat(cl.contains('p1') ? 1 : 0) };
+      const key = Object.values(x).join();
+      if (!seen.has(key)) list.push(x);
+      seen.add(key);
+    }
+    // 장애물 미리보기가 있는 칸은 금색 칸 표시를 겹쳐 그리지 않는다
+    const ghosts = new Set(list.filter((x) => x.kind === MARK.next || x.kind === MARK.ghost).map((x) => `${x.r},${x.c}`));
+    b3.marks(list.filter((x) => x.kind !== MARK.target || !ghosts.has(`${x.r},${x.c}`)));
+    place3DTags();
+  }
+  function place3DTags() {
+    if (!b3) return;
+    const at = (n, y) => {
+      const [px, py] = b3.point(+n.style.getPropertyValue('--r'), +n.style.getPropertyValue('--c'), y);
+      return `left:${px.toFixed(1)}px;top:${py.toFixed(1)}px`;
+    };
+    el.tagLayer.innerHTML = [...el.scanLayer.children]
+      .filter((m) => m.firstElementChild)
+      .map((m) => `<div class="tag3d ${m.className.replace('hexmark', '')}" style="${at(m, m.classList.contains('reveal-mark') ? 1.62 : 0)}">${m.innerHTML}</div>`)
+      .join('');
+    for (const b of el.overlayLayer.children) {
+      const [px, py] = b3.point(+b.style.getPropertyValue('--r'), +b.style.getPropertyValue('--c'), 0.42);
+      setVars(b, { '--ux': `${px.toFixed(1)}px`, '--uy': `${py.toFixed(1)}px` });
+    }
+  }
+
   /** 보유 구슬 자리: PC는 원판 왼쪽 세로 줄, 휴대폰은 화면 아래 줄 */
   function placeTray() {
     const slot = el.dock.querySelector('.hand-slot');
@@ -669,6 +803,14 @@ export function createUI(root, ctl) {
 
   function cellFromEvent(e) {
     const rect = el.board.getBoundingClientRect();
+    if (b3) {
+      // 3D: 말의 몸통을 누르면 그 말, 아니면 바닥 칸. 말에 반쯤 가린 '갈 수 있는 칸'은 칸을 먼저 본다
+      const p = b3.pick((e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height);
+      const u = p.unit >= 0 ? S_()?.units[p.unit] : null;
+      if (!u || !u.alive) return p.cell;
+      const other = p.cell && (p.cell[0] !== u.r || p.cell[1] !== u.c);
+      return other && p.off < 0.46 && cellEl(...p.cell).classList.contains('target') ? p.cell : [u.r, u.c];
+    }
     let x = ((e.clientX - rect.left) / rect.width) * BOARD_W;
     let y = ((e.clientY - rect.top) / rect.height) * BOARD_H;
     // 판을 돌려 보는 중이면 화면 위치를 판 좌표로 되돌린다
@@ -809,6 +951,7 @@ export function createUI(root, ctl) {
     renderOverlays(s);
     renderUnits(s, vw, h);
     renderScans(s);
+    sync3D(s);
     renderTurnPanel(s, interact);
     renderTray(s, vw, interact);
     renderDock(s, vw, interact);
@@ -962,6 +1105,7 @@ export function createUI(root, ctl) {
       }
     }
     el.scanLayer.innerHTML = html;
+    syncMarks3D();
   }
 
   function renderTurnPanel(s, interact) {
@@ -1063,7 +1207,7 @@ export function createUI(root, ctl) {
       tile('data-act="draw"', 'blue', ICONS.draw(), '구슬 뽑기', s.ap < CONFIG.DRAW_AP ? `AP ${CONFIG.DRAW_AP} 필요` : drawSub, CONFIG.DRAW_AP, interact && canDraw(s)) +
       `</div>` +
       tile('data-act="memo"', 'slate', ICONS.memo(), '메모', '상대 말 표시', null, isPlayer(V_().viewer), ui.memoMode) +
-      `<p class="gb-tip">내 말을 누르고 옆 칸을 누르면 1칸 이동 (1 AP)<br>보유 구슬을 원판 칸에 끌어다 놓기 (${CONFIG.LOAD_AP} AP)</p>` +
+      `<p class="gb-tip"><span>내 말을 누르고 옆 칸을 누르면 1칸 이동 (1 AP)</span> <span>보유 구슬을 원판 칸에 끌어다 놓기 (${CONFIG.LOAD_AP} AP)</span></p>` +
       `<button class="btn primary block" data-act="end" ${interact ? '' : 'disabled'}>턴 종료</button>`;
   }
 
@@ -1547,6 +1691,10 @@ export function createUI(root, ctl) {
                     .map((u) => box(`scan-flash p${ev.player}`, u.r, u.c))
                     .join('');
           for (const node of [...tmp.children]) {
+            if (b3) {
+              b3.burst(+node.style.getPropertyValue('--r'), +node.style.getPropertyValue('--c'), 1, seat(ev.player));
+              continue;
+            }
             el.board.appendChild(node);
             setTimeout(() => node.remove(), 1000);
           }
@@ -1558,6 +1706,7 @@ export function createUI(root, ctl) {
         }
         case 'execute':
           linkFx(ev.attacker, ev.target, 'link strike');
+          burst3D(ev.target, 0, ev.player);
           if (ev.hit) {
             toast(`${ev.target}는 본체였습니다 - 남은 본체 ${ev.left}기`, 'warn');
             pulse(el.plates[1 - ev.player], 'gain', 900);
@@ -1589,6 +1738,8 @@ export function createUI(root, ctl) {
           break;
         case 'swap':
           linkFx(ev.a, ev.b, `link p${ev.player}`);
+          burst3D(ev.a, 2, ev.player);
+          burst3D(ev.b, 2, ev.player);
           if (vw !== ev.player && !big) toast(`${playerName(ev.player)} - ${ev.remote ? '원격 ' : ''}치환 ${ev.a}, ${ev.b}`, 'warn');
           break;
         case 'draw':
@@ -1610,6 +1761,11 @@ export function createUI(root, ctl) {
 
   function cardFx(s, ev, vw) {
     if (ev.player !== vw && CARD_DEFS[ev.card]) toast(`${playerName(ev.player)} - ${CARD_DEFS[ev.card].name}`);
+  }
+
+  function burst3D(id, kind, player) {
+    const u = b3 && getUnit(S_(), id);
+    if (u) b3.burst(u.r, u.c, kind, seat(player));
   }
 
   function linkFx(aId, bId, cls) {
@@ -1833,6 +1989,7 @@ export function createUI(root, ctl) {
   // -- 휴대폰: 판 확대 / 이동 + 판 위 도구(확대 버튼, 라인 방향, 확인) --
   const TOUCH = () => document.documentElement.classList.contains('phone-land');
   const zoom = { z: 1, x: 0, y: 0 };
+  let zoomSharp = 0;
   function applyZoom() {
     const a = el.arena;
     if (!a) return;
@@ -1844,6 +2001,8 @@ export function createUI(root, ctl) {
     zoom.y = Math.max(-my, Math.min(my, zoom.y));
     a.style.transform = zoom.z === 1 ? '' : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.z})`;
     row.classList.toggle('zoomed', zoom.z > 1);
+    clearTimeout(zoomSharp);
+    zoomSharp = setTimeout(() => b3?.setZoom(zoom.z), 260); // 손을 떼면 확대한 크기에 맞춰 선명하게 다시 그린다
     const lab = el.game.querySelector('[data-zoom-label]');
     if (lab) lab.textContent = `${Math.round(zoom.z * 100)}%`;
   }
@@ -2350,7 +2509,7 @@ export function createUI(root, ctl) {
   initMusic(); // 배경음: 첫 입력 때 시작
 
   // -- 설정 (이 기기에 저장) ----------------------
-  const PREF = { cutin: 'fs-cutin', banner: 'fs-banner' };
+  const PREF = { cutin: 'fs-cutin', banner: 'fs-banner', board3d: 'fs-3d' };
   const prefOn = (k) => localStorage.getItem(PREF[k]) !== '0';
   const setPref = (k, on) => localStorage.setItem(PREF[k], on ? '1' : '0');
   /** 소리 버튼 그림을 모든 곳에서 맞춘다 (홈 / 게임 / 설정 창) */
@@ -2366,6 +2525,7 @@ export function createUI(root, ctl) {
     el.settings.querySelector('#setSound').checked = !isMuted();
     el.settings.querySelector('#setCutin').checked = prefOn('cutin');
     el.settings.querySelector('#setBanner').checked = prefOn('banner');
+    el.settings.querySelector('#setBoard3d').checked = prefOn('board3d');
     syncVol();
     el.settings.classList.remove('hidden');
   }
@@ -2398,6 +2558,11 @@ export function createUI(root, ctl) {
     }
     if (t.id === 'setCutin') setPref('cutin', t.checked);
     if (t.id === 'setBanner') setPref('banner', t.checked);
+    if (t.id === 'setBoard3d') {
+      setPref('board3d', t.checked);
+      if (t.checked) start3D();
+      else if (b3) stop3D();
+    }
   });
   el.settings.addEventListener('click', (e) => {
     if (e.target === el.settings) el.settings.classList.add('hidden');
@@ -2783,6 +2948,7 @@ export function createUI(root, ctl) {
   // -- 공개 API -------------------------------
   function reset() {
     ui = freshUI();
+    b3?.reset();
     unitEls.forEach((d) => d.remove());
     unitEls.clear();
     el.scanLayer.innerHTML = '';
@@ -2809,7 +2975,10 @@ export function createUI(root, ctl) {
     el.codex.classList.toggle('hidden', name !== 'codex');
     el.game.classList.toggle('hidden', name !== 'game');
     if (name === 'menu') homeView('main');
-    if (name === 'game') requestAnimationFrame(fit);
+    if (name === 'game') {
+      start3D();
+      requestAnimationFrame(fit);
+    }
   }
 
   return {

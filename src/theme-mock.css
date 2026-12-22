@@ -3,6 +3,8 @@
    tools/gen-theme-mock.mjs 로 만든 파일 (직접 고치지 말고 생성기를 고친 뒤 다시 만든다)
    ====================================================================== */
 
+:root { --stone: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22280%22%20height%3D%22280%22%3E%3Cfilter%20id%3D%22s%22%20x%3D%220%22%20y%3D%220%22%20width%3D%22100%25%22%20height%3D%22100%25%22%20color-interpolation-filters%3D%22sRGB%22%3E%3CfeTurbulence%20type%3D%22fractalNoise%22%20baseFrequency%3D%22.0214%20.0286%22%20numOctaves%3D%225%22%20seed%3D%227%22%20stitchTiles%3D%22stitch%22%2F%3E%3CfeDiffuseLighting%20surfaceScale%3D%222.6%22%20diffuseConstant%3D%221%22%20lighting-color%3D%22%23a995e8%22%3E%3CfeDistantLight%20azimuth%3D%22235%22%20elevation%3D%2242%22%2F%3E%3C%2FfeDiffuseLighting%3E%3C%2Ffilter%3E%3Crect%20width%3D%22280%22%20height%3D%22280%22%20filter%3D%22url(%23s)%22%20opacity%3D%22.2%22%2F%3E%3C%2Fsvg%3E"); }
+
 /* -- 배경: 석상과 기둥이 있는 홀. 가장자리만 살짝 어둡게 -- */
 .v-game .v-art { filter: brightness(0.92) saturate(1.08) !important; background-position: 50% 40% !important; }
 .v-game .v-vignette { background: radial-gradient(120% 90% at 50% 45%, transparent 55%, rgba(4, 2, 10, 0.55) 100%) !important; }
@@ -19,13 +21,17 @@
     url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2056%2056%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23fff3c4%22%2F%3E%3Cstop%20offset%3D%22.35%22%20stop-color%3D%22%23e2b866%22%2F%3E%3Cstop%20offset%3D%22.7%22%20stop-color%3D%22%239a6a24%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23f0cf86%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cg%20transform%3D%22translate(0%2056)%20scale(1%20-1)%22%3E%20%3Cpath%20d%3D%22M2%2054V15Q2%202%2015%202H54%22%20fill%3D%22none%22%20stroke%3D%22url(%23g)%22%20stroke-width%3D%222.2%22%2F%3E%20%3Cpath%20d%3D%22M8%2054V19Q8%208%2019%208H54%22%20fill%3D%22none%22%20stroke%3D%22url(%23g)%22%20stroke-width%3D%221%22%20opacity%3D%22.55%22%2F%3E%20%3Cpath%20d%3D%22M13%2030c0-9%204-15%2012-17M30%2013c-6%201-10%205-11%2010c-1%204%202%206%205%204%22%20fill%3D%22none%22%20stroke%3D%22url(%23g)%22%20stroke-width%3D%221.4%22%20stroke-linecap%3D%22round%22%2F%3E%20%3Cpath%20d%3D%22M8.5%201.5L15.5%208.5L8.5%2015.5L1.5%208.5Z%22%20fill%3D%22url(%23g)%22%20stroke%3D%22%232a1a06%22%20stroke-width%3D%22.8%22%2F%3E%20%3Cpath%20d%3D%22M8.5%205L12%208.5L8.5%2012L5%208.5Z%22%20fill%3D%22%23b48cff%22%20opacity%3D%22.9%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") left 3px bottom 3px / 46px 46px no-repeat,
     url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2056%2056%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23fff3c4%22%2F%3E%3Cstop%20offset%3D%22.35%22%20stop-color%3D%22%23e2b866%22%2F%3E%3Cstop%20offset%3D%22.7%22%20stop-color%3D%22%239a6a24%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23f0cf86%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Cg%20transform%3D%22translate(56%2056)%20scale(-1%20-1)%22%3E%20%3Cpath%20d%3D%22M2%2054V15Q2%202%2015%202H54%22%20fill%3D%22none%22%20stroke%3D%22url(%23g)%22%20stroke-width%3D%222.2%22%2F%3E%20%3Cpath%20d%3D%22M8%2054V19Q8%208%2019%208H54%22%20fill%3D%22none%22%20stroke%3D%22url(%23g)%22%20stroke-width%3D%221%22%20opacity%3D%22.55%22%2F%3E%20%3Cpath%20d%3D%22M13%2030c0-9%204-15%2012-17M30%2013c-6%201-10%205-11%2010c-1%204%202%206%205%204%22%20fill%3D%22none%22%20stroke%3D%22url(%23g)%22%20stroke-width%3D%221.4%22%20stroke-linecap%3D%22round%22%2F%3E%20%3Cpath%20d%3D%22M8.5%201.5L15.5%208.5L8.5%2015.5L1.5%208.5Z%22%20fill%3D%22url(%23g)%22%20stroke%3D%22%232a1a06%22%20stroke-width%3D%22.8%22%2F%3E%20%3Cpath%20d%3D%22M8.5%205L12%208.5L8.5%2012L5%208.5Z%22%20fill%3D%22%23b48cff%22%20opacity%3D%22.9%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") right 3px bottom 3px / 46px 46px no-repeat,
     linear-gradient(90deg, transparent 15%, rgba(255, 226, 160, 0.75) 50%, transparent 85%) center top / 100% 1px no-repeat,
-    radial-gradient(120% 70% at 50% 0%, rgba(92, 58, 170, 0.22), transparent 60%),
-    linear-gradient(180deg, rgba(22, 15, 44, 0.86), rgba(9, 6, 20, 0.9)) !important;
+    linear-gradient(118deg, rgba(255, 244, 214, 0.1) 0%, rgba(255, 255, 255, 0.025) 14%, transparent 26%, transparent 72%, rgba(150, 110, 255, 0.07) 100%),
+    radial-gradient(120% 70% at 50% 0%, rgba(92, 58, 170, 0.26), transparent 60%),
+    radial-gradient(140% 120% at 50% 40%, transparent 45%, rgba(0, 0, 0, 0.5)),
+    var(--stone) 0 0 / 280px 280px,
+    linear-gradient(180deg, rgba(20, 13, 40, 0.9), rgba(7, 5, 16, 0.94)) !important;
   border: 1px solid rgba(206, 164, 92, 0.62) !important;
   border-radius: 8px !important;
   box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.7),
-    inset 0 0 0 4px rgba(206, 164, 92, 0.1),
+    inset 1px 1px 0 1px rgba(255, 238, 196, 0.2),
+    inset 0 0 0 2px rgba(0, 0, 0, 0.75),
+    inset 0 0 0 4px rgba(206, 164, 92, 0.12),
     inset 0 0 30px rgba(120, 80, 220, 0.12),
     0 0 0 1px rgba(0, 0, 0, 0.55),
     0 0 26px rgba(120, 70, 230, 0.2),

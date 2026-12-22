@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:3d": "node tools/build-3d.mjs",
     "preview": "vite preview",
     "deploy": "node tools/deploy.mjs",
     "simulate": "node tools/simulate.mjs 200"

@@ -1,0 +1,68 @@
+/* ======================================================================
+   3D 판 (#game.board-3d): 판 / 말 / 칸 표시는 캔버스가 그리고, 여기서는 글자 이름표만 얹는다.
+   클래스가 없으면(3D를 못 쓰는 기기 / 설정에서 끔) 기존 2D 판 모양이 그대로 쓰인다.
+   ====================================================================== */
+.plane { inset: auto; left: 0; top: 0; width: calc(var(--cell) * 9.5); height: calc(var(--cell) * 8.0829); }
+.plane-labels, #tagLayer { display: none; }
+
+#game.board-3d .arena { display: block; }
+#game.board-3d .col-labels, #game.board-3d .row-labels,
+#game.board-3d .board-frame, #game.board-3d .cells, #game.board-3d .board-glow, #game.board-3d #scanLayer { display: none; }
+#game.board-3d .board { width: var(--bw); height: var(--bh); rotate: none; clip-path: none; overflow: visible; }
+.board3d-canvas { position: absolute; pointer-events: none; display: block; }
+/* 맨 뒷줄 말의 머리는 판 상자 위로 솟는다: 그 자리도 눌리게 */
+#game.board-3d .board::before { display: block !important; content: ''; position: absolute; inset: -8% 0 0; background: none; border: 0; box-shadow: none; clip-path: none; }
+
+/* -- 판에 누운 층: 석판 테두리에 새긴 좌표, 공격 선 -- */
+#game.board-3d .plane { transform-origin: 0 0; }
+#game.board-3d .plane-labels { display: block; }
+.plane-labels span {
+  position: absolute; width: calc(var(--cell) * 0.5); height: calc(var(--cell) * 0.36); margin: calc(var(--cell) * -0.18) 0 0 calc(var(--cell) * -0.25);
+  display: grid; place-items: center; font-family: 'Cinzel', serif; font-weight: 800; font-size: calc(var(--cell) * 0.27); line-height: 1;
+  color: #e2b466; text-shadow: 0 0.04em 0 rgba(255, 236, 190, 0.35), 0 -0.05em 0.02em #000, 0 0 0.5em rgba(150, 90, 255, 0.55);
+}
+.plane-labels .pl-c { left: calc((var(--i) + 0.5) * var(--cell)); top: calc(var(--cell) * -0.35); }
+.plane-labels .pl-r { left: calc(var(--cell) * -0.38); top: calc((var(--i) * 0.866 + 0.577) * var(--cell)); }
+.flip-board .plane-labels span { rotate: 180deg; }
+.flip-board .plane-labels .pl-c { top: calc(var(--cell) * 8.43); }
+.flip-board .plane-labels .pl-r { left: calc(var(--cell) * 9.88); }
+
+/* -- 말에 붙는 이름표 -- */
+#game.board-3d .unit {
+  left: 0; top: 0; width: 0; height: 0; display: block; transition: none; rotate: none; filter: none;
+  transform: translate(var(--ux, -999px), var(--uy, -999px)); opacity: var(--us, 0);
+}
+#game.board-3d .unit .hex, #game.board-3d .unit .aura, #game.board-3d .unit .crown, #game.board-3d .unit .ring-track, #game.board-3d .unit::after { display: none !important; }
+#game.board-3d .unit .uid {
+  left: 0; top: 0; bottom: auto; transform: translate(-50%, -42%); padding: 0.06em 0.5em 0.1em; border-radius: 0.3em;
+  font-size: max(10.5px, calc(var(--cell) * 0.185)); line-height: 1.2; color: #fff;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--pc) 42%, #0b0718), #07040f);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--pc) 65%, #e2b866), 0 0 8px color-mix(in srgb, var(--pc) 60%, transparent), 0 2px 4px rgba(0, 0, 0, 0.7);
+  text-shadow: 0 1px 2px #000;
+}
+#game.board-3d .unit.real .uid { color: #2a1606; text-shadow: none; background: linear-gradient(180deg, #fff2c2, #e9bd5e 55%, #b07a2a); box-shadow: 0 0 0 1px #4a2c08, 0 0 10px rgba(255, 200, 90, 0.8); }
+#game.board-3d .unit .badge-exposed { left: var(--hx, 0); top: var(--hy, 0); bottom: auto; transform: translate(-50%, -70%); font-size: max(9.5px, calc(var(--cell) * 0.16)); }
+#game.board-3d .unit .badge-smoke { left: calc(var(--cell) * 0.24); right: auto; top: calc(var(--hy, 0) * 0.62); width: calc(var(--cell) * 0.28); height: calc(var(--cell) * 0.28); }
+#game.board-3d .unit .memo { left: calc(var(--cell) * -0.42); top: calc(var(--hy, 0) * 0.86); min-width: calc(var(--cell) * 0.27); height: calc(var(--cell) * 0.27); border-radius: 0.3em; box-shadow: 0 0 0 1px #000, 0 2px 6px rgba(0, 0, 0, 0.7); }
+
+/* -- 장애물 남은 턴 / 스캔한 사람 / 드러난 본체 이름표 -- */
+#game.board-3d .barrier { left: 0; top: 0; width: 0; height: 0; display: block; transform: translate(var(--ux, -999px), var(--uy, -999px)); }
+#game.board-3d .barrier::before { display: none; }
+#game.board-3d .barrier > span {
+  position: absolute; transform: translate(-50%, -50%); rotate: none; width: calc(var(--cell) * 0.32); height: calc(var(--cell) * 0.32); display: grid; place-items: center;
+  border-radius: 50%; font-size: calc(var(--cell) * 0.2); color: #f3e6ff; background: radial-gradient(circle at 50% 35%, #4a2a92, #150a2c 75%);
+  box-shadow: 0 0 0 1px #d9a94f, 0 0 12px rgba(150, 90, 255, 0.8);
+}
+#game.board-3d #tagLayer { display: block; }
+.tag3d { position: absolute; background: none !important; animation: none !important; border: 0; width: 0; height: 0; }
+.tag3d > span {
+  position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); white-space: nowrap; display: inline-flex; align-items: center; gap: 3px; border-radius: 999px;
+  padding: 1px 8px; font-weight: 800; font-size: max(10px, calc(var(--cell) * 0.17)); color: #fff;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--pc, #7b4dff) 45%, #0b0718), #07040f); box-shadow: 0 0 0 1px color-mix(in srgb, var(--pc, #7b4dff) 60%, #e2b866), 0 0 8px rgba(0, 0, 0, 0.7);
+}
+.tag3d.scan-mark:not(.unit-mark) > span { top: calc(var(--cell) * -0.3); }
+.tag3d.unit-mark > span { display: none; }
+.tag3d.barrier-ghost > span { width: calc(var(--cell) * 0.34); height: calc(var(--cell) * 0.34); padding: 0; justify-content: center; color: #2a1606; background: radial-gradient(circle at 40% 30%, #fff2c2, #e2b866 55%, #9a6a24); box-shadow: 0 0 12px #ffb73a; }
+.tag3d.barrier-ghost.next > span { color: #ffd36a; background: rgba(20, 12, 40, 0.88); box-shadow: 0 0 0 1.5px #ffd36a; }
+.tag3d.reveal-mark > span { color: #2a1606; background: linear-gradient(180deg, #fff2c2, #e9bd5e 55%, #b07a2a); box-shadow: 0 0 0 1px #4a2c08, 0 0 12px rgba(255, 200, 90, 0.8); }
+.tag3d.reveal-mark > span svg { width: 1.1em; height: 1.1em; }

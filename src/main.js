@@ -10,6 +10,8 @@ import './theme-dark.css';
 import './theme-fx.css';
 import './theme-violet.css';
 import './theme-mock.css';
+import './theme-gloss.css';
+import './board3d.css';
 import { mountRotateNotice } from './mobile.js';
 import { AI_TUNING, CONFIG } from './config.js';
 import { createGame, randomStartUnits } from './state.js';

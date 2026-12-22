@@ -74,10 +74,16 @@ node tools/simulate.mjs 300     # 헤드리스 AI vs AI 회귀/밸런스 테스�
 - 라인 스캔은 가로 줄 또는 사선 두 방향(\ , /) 중 하나. R 키로 방향 전환.
 
 ## 그림 에셋
-- `public/assets/wheel.webp` - 공용 원판 (7칸 고리 + 가운데 버튼). 칸 위치는 CSS의 `--rad`(크기의 27.75%)로 그림 고리에 맞춤.
+- `public/assets/wheel-obsidian.webp` - 공용 원판 (7칸 고리 + 가운데 버튼). `tools/bake-wheel.html`이 돌/금 재질로 구운 그림이고, 구멍 자리는 처음 그림(`wheel.webp`)과 같다. 칸 위치는 CSS의 `--rad`(크기의 27.75%)로 그림 고리에 맞춤.
 - `public/assets/orbs.webp` - 구슬 10개 스프라이트 (2000 x 667, 위 6개 + 아래 4개). 8종이 시트 그림을 쓰고(도약/갈고리 그림은 미사용), 나머지 5종은 CSS 구슬. 중심 좌표는 `src/icons.js`의 `ORB_CENTER`.
   그림을 바꾸면 같은 배치로 저장하거나 `ORB_CENTER` 좌표만 고치면 된다.
 - 그 밖의 아이콘은 모두 코드 안의 SVG.
+
+## 3D 판 (C++ / WebAssembly)
+- 판과 말은 `cpp/`의 C++20 엔진이 그린다. `src/board3d.wasm`으로 미리 컴파일해 넣어 두므로 플레이하는 사람은 아무것도 설치하지 않는다.
+- 고친 뒤에는 `npm run build:3d` (Zig 0.17 필요: `winget install zig.zig`). 게임만 고칠 때는 필요 없다.
+- `cpp/mesh.hpp` 말/판/장애물 모양, `cpp/shaders.hpp` 재질과 빛, `cpp/engine.cpp` 장면/그림자/반사/빛 번짐/움직임, `src/board3d.js` 게임과의 연결.
+- WebGL2가 없거나 설정에서 '3D 판'을 끄면 기존 2D 판이 그대로 나온다. 느린 기기에서는 해상도와 효과를 스스로 낮춘다.
 
 ## 행동 버튼 (오른쪽 패널)
 - 맨 위 금색 큰 버튼 = 12시 구슬 능력 사용. 아래 타일: 처형(빨강) / 구슬 뽑기(파랑), 메모(회색). 원판 배치 바꾸기는 삭제됨.

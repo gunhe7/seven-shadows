@@ -1,0 +1,90 @@
+<!doctype html>
+<!-- 공용 원판 그림(public/assets/wheel-obsidian.webp) 을 굽는 도구. 게임에는 들어가지 않는다.
+     개발 서버에서 /tools/bake-wheel.html 을 열면 그림이 보이고, window.wheelCanvas 를 저장해 쓴다.
+     구멍 위치는 src/ui.js 의 HOLES 와 같아야 한다. 재질은 cpp/shaders.hpp 의 돌 / 금과 맞춘다. -->
+<html lang="ko">
+<meta charset="utf-8" />
+<title>원판 굽기</title>
+<body style="margin: 0; background: #1a1030">
+<script type="module">
+const S = 1254;
+const HOLES = [[622, 280, 265.5], [910.6, 423, 263], [966.8, 723.9, 260], [770, 951.5, 257], [460, 950.5, 255], [271.2, 722.9, 259], [332.4, 421.5, 261]];
+const FS = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o; uniform vec3 H[7]; uniform vec2 uOff;
+const float PI=3.14159265; const vec2 C=vec2(620.5,625.);
+float hash12(vec2 p){ vec3 p3=fract(vec3(p.xyx)*.1031); p3+=dot(p3,p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
+float vnoise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*f*(f*(f*6.-15.)+10.); return mix(mix(hash12(i),hash12(i+vec2(1,0)),f.x),mix(hash12(i+vec2(0,1)),hash12(i+vec2(1,1)),f.x),f.y); }
+float fbm(vec2 p){ float s=0.,a=.5; mat2 m=mat2(.8,.6,-.6,.8); for(int i=0;i<5;i++){ s+=a*vnoise(p); p=m*p*2.03+17.1; a*=.5; } return s/.97; }
+float tor(float d,float w){ d/=w; return sqrt(max(1.-d*d,0.)); }
+float seg(vec2 p,vec2 a,vec2 b){ vec2 pa=p-a,ba=b-a; return length(pa-ba*clamp(dot(pa,ba)/dot(ba,ba),0.,1.)); }
+float rune(vec2 f,float h){ float d=9.; vec2 a=vec2(-.16,-.3),b=vec2(-.16,.3),c=vec2(.16,.3),e=vec2(.16,-.3),m=vec2(0.);
+  d=min(d,seg(f,a,b)); if(h>.3) d=min(d,seg(f,b,m)); if(h>.45) d=min(d,seg(f,m,e)); if(fract(h*7.)>.5) d=min(d,seg(f,c,m)); if(fract(h*13.)>.5) d=min(d,seg(f,a,e)); if(fract(h*23.)>.6) d=min(d,seg(f,c,e)); return 1.-smoothstep(.035,.075,d); }
+struct S{ float h,metal,rough,ao; vec3 alb,em; };
+S surf(vec2 p){
+  S s; s.ao=1.; s.em=vec3(0.); vec2 q=p-C; float r=length(q), an=atan(q.y,q.x); float n=fbm(p*.012), n2=fbm(p*.05);
+  // 흑요석 원반
+  float w1=fbm(p*.008+3.), w=fbm(p*.006+w1*2.2);
+  s.alb=mix(vec3(.010,.007,.020),vec3(.058,.036,.115),smoothstep(.3,.72,w)); float ve=(1.-smoothstep(0.,.02,abs(w-.5)))*smoothstep(.35,.6,w1); s.alb=mix(s.alb,vec3(.36,.27,.58),ve*.7);
+  s.metal=0.; s.rough=.16+.16*n2; s.h=n2*.6+n*1.2-ve*.5;
+  // 칸을 나누는 금 홈
+  float a7=(an+PI*.5)/(2.*PI)*7.+.5; float dl=abs(fract(a7)-.5+0.)*2.*PI/7.*r; dl=abs(fract((an+PI*.5)/(2.*PI)*7.)-.5)*2.*PI/7.*r;
+  float inn=smoothstep(172.,186.,r)*(1.-smoothstep(506.,520.,r)); float gl=(1.-smoothstep(2.2,3.6,dl))*inn; s.h-=(1.-smoothstep(3.,7.,dl))*inn*3.;
+  float rg=(1.-smoothstep(1.6,2.8,abs(r-516.))); gl=max(gl,rg); s.h-=(1.-smoothstep(2.,5.,abs(r-516.)))*2.;
+  s.alb=mix(s.alb,vec3(.86,.58,.24),gl); s.metal=mix(s.metal,1.,gl); s.rough=mix(s.rough,.3,gl);
+  // 바깥 테: 금 고리 - 룬이 새겨진 쇠 - 금 고리
+  if(r>526.){ s.h=mix(s.h,0.,1.); float g1=tor(r-541.,14.), g2=tor(r-601.,9.), g3=tor(r-560.,3.5), iron=step(562.,r)*step(r,593.);
+    float g=step(.01,max(max(g1,g2),g3)); s.h=g1*16.+g2*12.+g3*6.+iron*(3.+n2*1.4);
+    s.alb=mix(mix(vec3(.022,.018,.034),vec3(.070,.058,.100),n2),mix(vec3(.80,.50,.19),vec3(1.,.76,.40),n2),g); s.metal=mix(.4,1.,g); s.rough=mix(.30+.2*n2,.17+.20*n2,g);
+    float k=an/(2.*PI)*84.; vec2 f=vec2(fract(k)-.5,(577.5-r)/34.); float hh=hash12(vec2(floor(k),4.)); float ru=iron*rune(f*vec2(1.25,1.15),hh)*step(.1,hh); s.h-=ru*3.; s.em=vec3(.42,.17,1.25)*ru*1.6; }
+  // 구멍 7개: 금테 + 깊은 그릇
+  for(int i=0;i<7;i++){ float d=length(p-H[i].xy), R=H[i].z*.5; float t=d-(R+7.);
+    if(d<R+17.){ float g=tor(t,10.); if(d>R-3.){ s.h=max(s.h*(1.-step(-10.,t)*step(t,10.)),g*15.); float gg=step(.02,g); s.alb=mix(s.alb,mix(vec3(.82,.52,.20),vec3(1.,.77,.42),n2),gg); s.metal=mix(s.metal,1.,gg); s.rough=mix(s.rough,.16+.18*n2,gg); if(t>9.8) s.ao*=.75; }
+      else { float k=d/R; s.h=-46.*sqrt(max(1.-k*k,0.))+n2*.8; s.alb=mix(vec3(.007,.005,.015),vec3(.034,.021,.072),n); s.metal=0.; s.rough=.22+.1*n2; s.ao=mix(.30,.85,k*k)*(.55+.45*smoothstep(-.9,.6,(p.y-H[i].y)/R)); s.em=vec3(.10,.045,.30)*pow(k,5.)*smoothstep(-.2,1.,(p.y-H[i].y)/R)*.7; } }
+    else s.ao*=mix(.45,1.,smoothstep(17.,44.,d-R)); }
+  // 가운데 축: 금테 + 보랏빛 유리
+  { float R=139.; if(r<R+18.){ float t=r-(R+7.), g=tor(t,11.); if(r>R-4.){ s.h=g*18.; float gg=step(.02,g); s.alb=mix(s.alb,mix(vec3(.82,.52,.20),vec3(1.,.77,.42),n2),gg); s.metal=gg; s.rough=.15+.18*n2; }
+      else { float k=r/R; s.h=26.*sqrt(max(1.-k*k*.9,0.)); s.alb=mix(vec3(.030,.016,.075),vec3(.012,.008,.03),k); s.metal=0.; s.rough=.07; s.em=vec3(.16,.07,.52)*pow(k,4.)*.55; s.ao=.9; } } else s.ao*=mix(.45,1.,smoothstep(18.,46.,r-R)); }
+  return s; }
+float ggx(float nh,float a){ float a2=a*a,d=nh*nh*(a2-1.)+1.; return a2/(PI*d*d); }
+vec3 env(vec3 r,float ro){ float k=mix(260.,3.,sqrt(ro)),n=mix(3.4,.22,sqrt(ro)); vec3 c=vec3(.95,.88,1.2)*n*pow(max(dot(r,normalize(vec3(-.45,-.62,.64))),0.),k);
+  c+=vec3(.6,.4,1.35)*n*.6*pow(max(dot(r,normalize(vec3(.7,-.35,.6))),0.),k*.6); c+=vec3(1.4,.7,.28)*n*.55*pow(max(dot(r,normalize(vec3(.55,.70,.45))),0.),k*.6); return c+mix(vec3(.025,.016,.05),vec3(.14,.11,.24),clamp(-r.y*.5+.5,0.,1.)); }
+vec3 lit(vec3 L,vec3 col,vec3 N,vec3 V,S s,vec3 F0){ float nl=max(dot(N,L),0.); vec3 Hh=normalize(L+V); float nh=max(dot(N,Hh),0.),a=max(s.rough*s.rough,.006),k=(s.rough+1.)*(s.rough+1.)*.125,nv=max(dot(N,V),.03); float G=1./((nl*(1.-k)+k)*(nv*(1.-k)+k)); return col*nl*(s.alb*(1.-s.metal)/PI+F0*min(ggx(nh,a)*G*.25,6.)); }
+void main(){ vec2 p=vec2(vUv.x,1.-vUv.y)*${S}.+uOff; S s=surf(p); float e=.7; float hx=surf(p+vec2(e,0.)).h-surf(p-vec2(e,0.)).h, hy=surf(p+vec2(0.,e)).h-surf(p-vec2(0.,e)).h;
+  vec3 N=normalize(vec3(-hx,-hy,2.*e*1.15)), V=vec3(0.,0.,1.), F0=mix(vec3(.05),s.alb,s.metal); vec3 c=s.alb*(1.-s.metal)*vec3(.16,.13,.28)*s.ao;
+  c+=lit(normalize(vec3(-.45,-.62,.72)),vec3(1.,.92,1.08)*2.5*s.ao,N,V,s,F0); c+=lit(normalize(vec3(.62,.62,.5)),vec3(1.,.50,.2)*1.1*s.ao,N,V,s,F0);
+  vec3 ev=env(reflect(-V,N),s.rough); ev=mix(ev,vec3(1.1,.98,.82)*dot(ev,vec3(.35,.45,.2)),.75*s.metal); c+=ev*(F0+(1.-F0)*pow(1.-max(N.z,0.),5.)*(1.-s.rough))*s.ao*mix(1.,2.1,s.metal); c+=s.em;
+  c=(c*(2.51*c+.03))/(c*(2.43*c+.59)+.14); c=pow(clamp(c,0.,1.),vec3(1./2.2)); float al=1.-smoothstep(609.,610.5,length(p-C)); o=vec4(c*al,al); }`;
+const VS = '#version 300 es\nout vec2 vUv; void main(){ vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2); vUv=p; gl_Position=vec4(p*2.-1.,0,1); }';
+const c = document.createElement('canvas');
+c.width = c.height = S;
+const gl = c.getContext('webgl2', { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true });
+const pr = gl.createProgram();
+for (const [t, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) {
+  const s = gl.createShader(t);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(s));
+  gl.attachShader(pr, s);
+}
+gl.linkProgram(pr);
+gl.useProgram(pr);
+gl.uniform3fv(gl.getUniformLocation(pr, 'H'), new Float32Array(HOLES.flat()));
+// 4x4 번 조금씩 어긋나게 그려 평균 낸다 (매끈한 가장자리)
+const out = document.createElement('canvas');
+out.width = out.height = S;
+const g = out.getContext('2d');
+let n = 0;
+for (let y = 0; y < 4; y++)
+  for (let x = 0; x < 4; x++) {
+    gl.uniform2f(gl.getUniformLocation(pr, 'uOff'), (x + 0.5) / 4 - 0.5, (y + 0.5) / 4 - 0.5);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    g.globalAlpha = 1 / ++n;
+    g.globalCompositeOperation = 'source-over';
+    g.drawImage(c, 0, 0);
+  }
+document.body.append(out);
+window.wheelCanvas = out;
+</script>
+</body>
+</html>
