@@ -203,7 +203,7 @@ export async function createBoard3D(board, opts) {
     if (document.hidden || !opts.visible() || !size.bw) return void (drawn = t);
     watch(gap);
     if (!busy && !dirty && t - drawn < 31) return;
-    const dt = Math.min((t - drawn) / 1000, 0.05);
+    const dt = Math.min((t - drawn) / 1000, 0.25);
     drawn = t;
     clock += dt;
     dirty = false;

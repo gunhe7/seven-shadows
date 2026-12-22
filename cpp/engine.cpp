@@ -540,7 +540,7 @@ static void fullscreen(int fbo, int w, int h) {
 /** 한 장면 그리기. 움직임이 있으면 1 (다음 장면을 바로 그려야 한다) */
 EXPORT(frame) int frame(float t, float dt) {
   now = t;
-  stepScene(clampf(dt, 0, .05f));
+  stepScene(clampf(dt, 0, .25f));
   mPiece.fill(instP, nP), mBarrier.fill(instB, nB), mOrn.fill(instO, 4);
   // 1) 그림자 지도
   glEnable(GL_DEPTH_TEST), glDisable(GL_BLEND), glDepthMask(1), glDisable(GL_CULL_FACE);
