@@ -38,8 +38,7 @@ service cloud.firestore {
         && q.peak == (q.hidden > p.peak ? q.hidden : p.peak);
     }
     function scored(p, q, w, foe) {
-      return q.voids == p.voids
-        && q.wins == p.wins + w
+      return q.wins == p.wins + w
         && q.losses == p.losses + 1 - w
         && q.streak == streakOf(p, w)
         && (p.placed < 5 ? placing(p, q, w, foe) : climbing(p, q, w, foe));
@@ -53,7 +52,8 @@ service cloud.firestore {
     // 승리: 상대가 패배를 인정했거나, 30초 동안 아무 말이 없다(나갔다)
     function won(m, u) { return mine(m, u) == 'win' && (theirs(m, u) == 'loss' || (theirs(m, u) == '' && request.time > since(m, u) + duration.value(30, 's'))); }
     function lost(m, u) { return mine(m, u) == 'loss' || (mine(m, u) == 'win' && theirs(m, u) == 'win'); }
-    // 둘 다 이겼다고 하면 무효. 한 사람이 다섯 번까지만 쓸 수 있다
+    // 둘 다 이겼다고 하면 무효. 다섯 번까지 쌓이고, 패배를 스스로 인정하면 하나씩 줄어든다
+    function voidsAfter(p, m, u) { return mine(m, u) == 'loss' && p.voids > 0 ? p.voids - 1 : p.voids; }
     function voided(p, q) { return q.voids == p.voids + 1 && changed().hasOnly(['open', 'last', 'voids']); }
 
     function renamed() { return changed().hasOnly(['name']) && goodName(request.resource.data.name); }
@@ -64,6 +64,7 @@ service cloud.firestore {
       return changed().hasOnly(['open'])
         && p.open == null
         && q.open is string
+        && (p.last == null || m.at > p.last) // 이미 정산한 경기를 다시 열 수 없다
         && ((m.a == u && m.ok == false && m.at == request.time) || (m.b == u && m.ok == true && request.time < m.at + duration.value(60, 's')));
     }
     // 상대가 들어오지 않은 경기는 없던 일로 한다
@@ -77,7 +78,7 @@ service cloud.firestore {
         && q.open == null
         && q.last == m.at
         && m.ok == true
-        && ((won(m, u) && scored(p, q, 1, rival(m, u))) || (lost(m, u) && scored(p, q, 0, rival(m, u))) || (mine(m, u) == 'win' && theirs(m, u) == 'win' && p.voids < 5 && voided(p, q)));
+        && ((q.voids == voidsAfter(p, m, u) && ((won(m, u) && scored(p, q, 1, rival(m, u))) || (lost(m, u) && scored(p, q, 0, rival(m, u))))) || (mine(m, u) == 'win' && theirs(m, u) == 'win' && p.voids < 5 && voided(p, q)));
     }
 
     match /players/{uid} {

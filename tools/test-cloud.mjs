@@ -29,6 +29,8 @@ if (!isMainThread) {
     raw: async (writes) => (await fetch(`${HOST.db}/${root}:commit`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: await bearer() }, body: JSON.stringify({ writes: writes.map((w) => ({ ...w, update: { ...w.update, name: `${root}/${w.update.name}` } })) }) })).status,
     peek: async (path) => (await fetch(`${HOST.db}/${root}/${path}`, { headers: { Authorization: await bearer() } })).status,
     wipe: () => mem.clear(),
+    /** 시험이 끝난 계정을 지운다 */
+    bye: async () => (await fetch(`${HOST.auth}/accounts:delete?key=${workerData.key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: (await bearer()).slice(7) }) })).status,
     memory: () => [...mem],
   };
   for (const k of ['save', 'start', 'restore', 'prepare', 'open', 'confirm', 'drop', 'finish']) ops[k] = Cloud[k];
@@ -47,6 +49,7 @@ if (!isMainThread) {
   if (real) {
     cloud = (await import('../src/cloud-config.js')).CLOUD;
     if (!cloud) throw new Error('src/cloud-config.js 에 프로젝트가 아직 없습니다');
+    cloud = { ...cloud, pace: 400 };
   } else {
     F = await (await import('./fake-firebase.mjs')).startFake();
     cloud = { ...F.cloud, silence: 300, pace: 60 };
@@ -73,7 +76,8 @@ if (!isMainThread) {
     try {
       await fn();
     } catch (e) {
-      console.error(`실패: ${name}\n`, e, F?.log.slice(-5));
+      console.error(`실패: ${name}\n`, e, F?.log.slice(-5) ?? '');
+      if (real) await Promise.allSettled([A.bye(), B.bye()]); // 시험 계정을 남기지 않는다
       process.exit(1);
     }
     n++;
@@ -127,13 +131,24 @@ if (!isMainThread) {
     if (F) assert.ok(![...F.users.keys(), ...[...F.docs.values()].map((d) => JSON.stringify(d))].some((x) => x.includes(code.replaceAll('-', ''))), '서버에는 코드가 남지 않는다');
   });
 
-  await test(`경쟁전 ${real ? 6 : 40}판: 배치 5판과 그 뒤의 점수가 서버 검사를 통과한다`, async () => {
+  await test(`경쟁전 ${real ? 20 : 40}판: 배치, 연승 추가, 강등 보호, 강등이 서버 검사를 통과한다`, async () => {
+    // 배치 5판, 방장 8연승, 손님 7연승
+    const seen = { bonus: false, guard: false, demoted: false };
     let last;
-    for (let i = 0; i < (real ? 6 : 40); i++) last = await play(real ? i % 3 !== 1 : Math.random() < 0.6);
+    let before;
+    for (let i = 0; i < (real ? 20 : 40); i++) {
+      last = await play(i < 5 ? i % 2 === 0 : i < 13 ? true : i < 20 ? false : Math.random() < 0.6);
+      for (const [k, p] of last.entries()) {
+        if (p.streak >= 3 && p.placed === 5) seen.bonus = true;
+        if (p.guard) seen.guard = true;
+        if (before?.[k].guard && !p.guard && Math.floor(p.points / 100) < Math.floor(before[k].points / 100)) seen.demoted = true;
+      }
+      before = last;
+    }
     assert.equal(last[0].placed, 5);
     assert.ok(Number.isInteger(last[0].points));
+    assert.deepEqual(seen, { bonus: true, guard: true, demoted: true });
   });
-
   await test('점수를 직접 고치거나 남의 기록을 건드릴 수 없다', async () => {
     const [a, b] = [await A.uid(), await B.uid()];
     await refused(A.raw([up(`players/${a}`, { points: I(4000), hidden: I(4000) })]), '점수 올리기');
@@ -174,6 +189,13 @@ if (!isMainThread) {
     await refused(A.raw([up(`players/${a}`, jump)]), '같은 승리 두 번');
   });
 
+  await test('이미 끝난 경기를 다시 열어 또 이길 수 없다', async () => {
+    const m = await begin();
+    await Promise.all([A.finish(false), B.finish(true)]);
+    await refused(B.raw([up(`players/${await B.uid()}`, { open: S(m.id) })]), '참가자가 끝난 경기 다시 열기');
+    await refused(A.raw([up(`players/${await A.uid()}`, { open: S(m.id) })]), '방장이 끝난 경기 다시 열기');
+  });
+
   await test('거짓 점수로 경기를 열 수 없다', async () => {
     const [a, b] = [await A.uid(), await B.uid()];
     const id = 'Z'.repeat(20);
@@ -188,6 +210,14 @@ if (!isMainThread) {
     assert.deepEqual(await Promise.all([A.finish(true), B.finish(true)]), ['void', 'void']);
     const after = await Promise.all([A.profile(), B.profile()]);
     for (const i of [0, 1]) for (const k of ['points', 'wins', 'losses', 'streak']) assert.equal(after[i][k], before[i][k]);
+    if (F) {
+      const voids = async () => F.docs.get(`players/${await A.uid()}`).voids;
+      assert.equal(await voids(), 1);
+      await play(true);
+      assert.equal(await voids(), 1, '이겨서는 줄지 않는다');
+      await play(false);
+      assert.equal(await voids(), 0, '패배를 인정하면 줄어든다');
+    }
   });
 
   await test('상대가 나가 버리면 잠시 뒤 승리, 나간 사람은 다시 켤 때 패배', async () => {
@@ -266,7 +296,7 @@ if (!isMainThread) {
   }
 
   console.log(`\n시험 ${n}개 모두 통과 (${real ? '진짜 Firebase' : '시험용 서버'})`);
-  if (real) console.log(`시험 계정: ${await A.uid()} ${await B.uid()}`);
+  if (real) console.log(`시험 계정 지우기: ${await A.bye()} ${await B.bye()}. 남은 문서는 firebase firestore:delete 로 지운다: ${await A.uid()} ${await B.uid()}`);
   for (const w of devices) w.terminate();
   F?.close();
   process.exit(0);

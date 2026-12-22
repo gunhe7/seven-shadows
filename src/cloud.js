@@ -286,8 +286,11 @@ async function settle(id, win, left) {
   const s = side(m);
   const move = async (w, ...first) => {
     const st = pick(next(w, s.rival, left).state);
-    await commit(...first, put(`players/${me.uid}`, { ...st, open: null, last: m.at }));
-    Object.assign(server, st, { open: null, last: m.at });
+    // 패배를 스스로 인정하면 쌓인 무효가 하나 줄어든다 (규칙의 voidsAfter)
+    const voids = first.length || s.mine === 'loss' ? Math.max(0, server.voids - 1) : server.voids;
+    const done = { ...st, voids, open: null, last: m.at };
+    await commit(...first, put(`players/${me.uid}`, done));
+    Object.assign(server, done);
   };
   if (!s.mine && !win) await move(false, put(`matches/${id}`, { [s.claim]: 'loss' }, { now: [s.time] }));
   else if (s.mine === 'loss') await move(false);
