@@ -28,10 +28,10 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 // -- 모드 카드 ------------------------------
 const MODES = [
-  { mode: 'ranked', art: asset('mode-ranked.webp'), tag: '티어', tint: '#a8551a', x: '50%', name: '경쟁전', text: '이기면 진행도가 오르고, 티어가 올라갑니다.' },
-  { mode: 'match', art: asset('mode-match.webp'), tag: '실시간', tint: '#5b3bb8', x: '46%', name: '빠른 대전', text: '지금 접속한 사람과 바로 겨룹니다. 티어는 그대로입니다.' },
-  { mode: 'ai', art: asset('mode-ai.webp'), tag: '연습', tint: '#9c2430', x: '82%', name: '컴퓨터와 대전', text: '추리 AI를 상대로 규칙을 익힙니다.' },
-  { mode: 'online', art: asset('mode-friend.webp'), tag: '친구', tint: '#1f52b0', x: '20%', name: '친구와 대전', text: '방 코드나 링크를 보내 초대합니다.' },
+  { mode: 'ranked', art: asset('card-ranked.webp'), tag: '티어', tint: '#a8551a', x: '50%', name: '경쟁전', text: '이기면 진행도가 오르고, 티어가 올라갑니다.' },
+  { mode: 'match', art: asset('card-match.webp'), tag: '실시간', tint: '#5b3bb8', x: '46%', name: '빠른 대전', text: '지금 접속한 사람과 바로 겨룹니다. 티어는 그대로입니다.' },
+  { mode: 'ai', art: asset('card-ai.webp'), tag: '연습', tint: '#9c2430', x: '82%', name: '컴퓨터와 대전', text: '추리 AI를 상대로 규칙을 익힙니다.' },
+  { mode: 'online', art: asset('card-friend.webp'), tag: '친구', tint: '#1f52b0', x: '20%', name: '친구와 대전', text: '방 코드나 링크를 보내 초대합니다.' },
 ];
 const modeCard = (m, big) => /* html */ `
 <button class="mode-card fp ${big ? 'big' : ''}" data-mode="${m.mode}" style="--tag:${m.tint}">
@@ -43,7 +43,7 @@ const modeCard = (m, big) => /* html */ `
 /** 배경: 직접 만든 달의 성소 (tools/bake-scene.html). hall.js 가 그 위에 움직이는 그림을 덮는다 */
 const HALL = /* html */ `
 <div class="v-scene v-home-hall" aria-hidden="true">
-  <div class="hall" style="background-image:url('${asset('home-hall.webp')}')"><i class="hall-wheel" style="background-image:url('${asset('home-wheel.webp')}')"></i></div>
+  <div class="hall" style="background-image:url('${asset('home-nave.webp')}')"><i class="hall-wheel" style="background-image:url('${asset('home-wheel.webp')}')"></i></div>
   <div class="v-embers">${Array.from({ length: 16 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--d:${6 + (i % 5)}s;--dl:${-(i * 0.7).toFixed(1)}s;--s:${2 + (i % 3)}px"></i>`).join('')}</div>
   <div class="hall-shade"></div>
 </div>`;

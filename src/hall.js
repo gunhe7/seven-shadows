@@ -421,7 +421,7 @@ export function liveHall(hall, visible) {
   const buf = gl.createBuffer();
   let ray;
   let fb;
-  const names = ['home-hall.webp', 'home-depth.webp', 'home-normal.webp', 'home-albedo.webp', 'home-wheel.webp'];
+  const names = ['home-nave.webp', 'home-depth.webp', 'home-normal.webp', 'home-albedo.webp', 'home-wheel.webp'];
   const par = gl.getExtension('KHR_parallel_shader_compile');
   const nap = (ms) => new Promise((r) => setTimeout(r, ms));
   const start = async () => {
