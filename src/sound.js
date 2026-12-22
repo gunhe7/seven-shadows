@@ -6,6 +6,7 @@ const KEY = 'fs-muted';
 let ctx = null;
 let bus = null; // 마른 소리
 let wet = null; // 잔향으로 보내는 소리
+let lane = null; // 스킬 장면의 소리 길 { dry, wet }: 장면을 넘기면 이 길만 잦아든다
 let muted = false;
 let out = null; // 효과음 최종 음량
 const load = (k, d) => {
@@ -70,11 +71,11 @@ function route(c, node, { pan = 0, rev = 0.25 } = {}) {
     p.pan.value = pan;
     n = n.connect(p);
   }
-  n.connect(bus);
+  n.connect(lane ? lane.dry : bus);
   if (rev > 0) {
     const s = c.createGain();
     s.gain.value = rev;
-    n.connect(s).connect(wet);
+    n.connect(s).connect(lane ? lane.wet : wet);
   }
 }
 
@@ -334,6 +335,153 @@ const SFX = {
     boom(c, { at: 1.14, vol: 0.8, low: 30, dur: 1.4, rev: 0.5 });
   },
 };
+
+// -- 구슬 스킬 장면 -------------------------------------
+// 시각은 모두 장면이 시작한 때부터의 초. 0.95 = 구슬이 터지는 순간, BEAT = 결과가 드러나는 순간 (cpp/cine.hpp 의 C_ORB, CBEAT 와 같은 값)
+const ORB_AT = 0.95;
+const BEAT = { scan: 2.25, lineScan: 2.45, zoneScan: 2.2, sonar: 2.5, compare: 2.15, chain: 2.15, pinpoint: 2.35, swap: 2.45, remoteSwap: 2.8, shockwave: 2.15, smoke: 1.95, tracker: 1.45, barrier: 1.6 };
+/** 결과: 찾음 = 금빛 화음, 없음 = 식은 두 음, 모름 = 구슬 하나의 맑은 울림 */
+function verdictSound(c, at, res) {
+  if (res > 0) {
+    boom(c, { at, vol: 0.45, low: 55, dur: 0.6 });
+    brass(c, [N.D4, N.Fs4, N.A4, N.D5], { dur: 1.1, vol: 0.055, at, bright: 3600, rev: 0.45 });
+    [N.D6, N.Fs4 * 4, N.A6].forEach((f, i) => bell(c, f, { dur: 1.3, vol: 0.055, at: at + 0.03 + i * 0.06, rev: 0.6 }));
+  } else if (res === 0) {
+    tone(c, { freq: 196, to: 185, dur: 0.4, type: 'triangle', vol: 0.24, at, attack: 0.01, rev: 0.4 });
+    tone(c, { freq: 147, to: 131, dur: 0.75, type: 'triangle', vol: 0.26, at: at + 0.2, attack: 0.01, rev: 0.45 });
+    noise(c, { dur: 0.6, vol: 0.08, type: 'lowpass', freq: 900, to: 200, at, rev: 0.4 });
+  } else {
+    bell(c, N.A5, { dur: 1.1, vol: 0.075, at, rev: 0.6 });
+    bell(c, N.D6, { dur: 1.2, vol: 0.05, at: at + 0.07, rev: 0.6 });
+  }
+}
+/** 찌릿한 불꽃 하나 */
+function zap(c, at, vol = 0.2, pan = 0) {
+  noise(c, { dur: 0.09, vol, type: 'highpass', freq: 3200, to: 1500, at, attack: 0.001, pan, rev: 0.25 });
+  tone(c, { freq: 1900 + Math.random() * 900, to: 160, dur: 0.11, type: 'sawtooth', vol: vol * 0.45, at, attack: 0.001, pan, rev: 0.2 });
+}
+const SKILL = {
+  scan: (c, B) => {
+    for (let i = 0; i < 3; i++) {
+      const at = ORB_AT + i * 0.33;
+      tone(c, { freq: 700 + i * 90, to: 1500 + i * 90, dur: 0.5, vol: 0.13, at, attack: 0.02, pan: (i - 1) * 0.4, rev: 0.6 });
+      bell(c, N.E6, { dur: 0.6, vol: 0.05, at: at + 0.4, pan: (i - 1) * 0.4 });
+    }
+    riser(c, { dur: 0.35, vol: 0.1, at: B - 0.35, from: 500, to: 4000 });
+  },
+  lineScan: (c, B) => {
+    noise(c, { dur: B - 0.85, vol: 0.26, freq: 500, to: 3800, q: 5, at: 0.85, attack: 0.15, pan: -0.8, panTo: 0.8, rev: 0.4 });
+    tone(c, { freq: 180, to: 460, dur: B - 0.85, type: 'sawtooth', vol: 0.05, at: 0.85, attack: 0.2, rev: 0.4 });
+    for (let i = 0; i < 6; i++) tone(c, { freq: 1300 + i * 110, dur: 0.12, vol: 0.05, at: 1.05 + i * 0.22, pan: -0.7 + i * 0.28, rev: 0.6 });
+  },
+  zoneScan: (c, B) => {
+    boom(c, { at: ORB_AT, vol: 0.6, low: 42, dur: 0.9, rev: 0.5 });
+    [N.D4, N.A4, N.D5, N.F5, N.A5].forEach((f, i) => bell(c, f, { dur: 1.1, vol: 0.055, at: ORB_AT + 0.08 + i * 0.17, pan: i % 2 ? 0.4 : -0.4 }));
+    noise(c, { dur: B - ORB_AT, vol: 0.13, freq: 300, to: 1800, q: 3, at: ORB_AT, attack: 0.3, rev: 0.6 });
+  },
+  sonar: (c) => {
+    for (let i = 0; i < 4; i++) {
+      tone(c, { freq: 1180, to: 1120, dur: 0.8, vol: 0.17 / (1 + i * 0.35), at: ORB_AT + i * 0.28, attack: 0.004, rev: 0.8, pan: i % 2 ? 0.35 : -0.35 });
+      tone(c, { freq: 95, to: 50, dur: 0.3, vol: 0.3 / (1 + i * 0.4), at: ORB_AT + i * 0.28, rev: 0.3 });
+    }
+  },
+  compare: (c, B) => {
+    for (let t = ORB_AT; t < B - 0.05; t += 0.07 + Math.random() * 0.1) zap(c, t, 0.05 + 0.07 * ((t - ORB_AT) / (B - ORB_AT)), Math.random() - 0.5);
+    tone(c, { freq: 90, to: 210, dur: B - ORB_AT, type: 'sawtooth', vol: 0.06, at: ORB_AT, attack: 0.4, rev: 0.3 });
+  },
+  chain: (c, B) => {
+    for (let i = 0; i < 5; i++) zap(c, 1.05 + i * 0.13, 0.2, i % 2 ? 0.45 : -0.45);
+    for (let t = 1.75; t < B; t += 0.11) zap(c, t, 0.06, Math.random() - 0.5);
+  },
+  pinpoint: (c, B) => {
+    tone(c, { freq: 620, to: 1900, dur: B - 1, type: 'sine', vol: 0.09, at: 1, attack: 0.3, rev: 0.4 });
+    for (let i = 0; i < 3; i++) clink(c, { base: 2300 + i * 260, vol: 0.05, dur: 0.4, at: 1.75 + i * 0.2, hit: 0.05 });
+    for (const t of [1.1, 1.34, 1.75, 1.99]) tone(c, { freq: 78, to: 44, dur: 0.2, vol: 0.42, at: t, rev: 0.15 });
+  },
+  swap: (c, B) => {
+    // 서로를 도는 소리: 점점 빨라졌다가 멎는다
+    let t = 1;
+    for (let i = 0; t < B - 0.1; i++) {
+      const u = (t - 1) / (B - 1);
+      const d = 0.34 - 0.17 * Math.sin(Math.PI * u);
+      noise(c, { dur: d * 1.5, vol: 0.12 + 0.16 * Math.sin(Math.PI * u), freq: 420 + 300 * u, to: 1500 + 900 * Math.sin(Math.PI * u), q: 1.8, at: t, attack: d * 0.6, pan: i % 2 ? 0.8 : -0.8, panTo: i % 2 ? -0.8 : 0.8, rev: 0.35 });
+      t += d;
+    }
+    tone(c, { freq: 150, to: 330, dur: 0.8, vol: 0.12, at: 1, attack: 0.3, rev: 0.5 });
+    for (const d of [0, 0.03]) tone(c, { freq: 130, to: 55, dur: 0.3, vol: 0.5, at: B + d, pan: d ? 0.4 : -0.4, rev: 0.2 });
+  },
+  remoteSwap: (c, B) => {
+    tone(c, { freq: 330, to: 60, dur: 0.7, vol: 0.28, at: 0.95, attack: 0.05, rev: 0.6 });
+    noise(c, { dur: 0.7, vol: 0.2, type: 'lowpass', freq: 1600, to: 150, at: 0.95, attack: 0.05, rev: 0.6 });
+    noise(c, { dur: 0.95, vol: 0.24, freq: 500, to: 2600, q: 2.2, at: 1.42, attack: 0.4, pan: -0.9, panTo: 0.9, rev: 0.45 });
+    noise(c, { dur: 0.95, vol: 0.24, freq: 2600, to: 600, q: 2.2, at: 1.46, attack: 0.4, pan: 0.9, panTo: -0.9, rev: 0.45 });
+    tone(c, { freq: 60, to: 240, dur: 0.5, vol: 0.28, at: B - 0.45, attack: 0.3, rev: 0.5 });
+    boom(c, { at: B, vol: 0.5, low: 48, dur: 0.6, rev: 0.45 });
+  },
+  shockwave: (c, B) => {
+    riser(c, { dur: 0.5, vol: 0.22, at: 0.72, from: 200, to: 2600 });
+    boom(c, { at: 1.23, vol: 1, low: 30, dur: 1, rev: 0.45 });
+    noise(c, { dur: 0.25, vol: 0.4, type: 'highpass', freq: 1800, at: 1.23, attack: 0.001, rev: 0.4 });
+    noise(c, { dur: B - 1.3, vol: 0.2, freq: 1700, to: 420, q: 1.6, at: 1.28, attack: 0.2, pan: -0.4, panTo: 0.5, rev: 0.3 });
+    tone(c, { freq: 760, to: 260, dur: B - 1.3, vol: 0.06, at: 1.28, attack: 0.1, rev: 0.4 });
+    boom(c, { at: B, vol: 0.95, low: 36, dur: 0.7, rev: 0.35 });
+    noise(c, { dur: 0.5, vol: 0.2, type: 'lowpass', freq: 1200, to: 200, at: B + 0.03, rev: 0.3 });
+  },
+  smoke: (c, B) => {
+    noise(c, { dur: 1.9, vol: 0.34, type: 'lowpass', freq: 500, to: 1500, at: 0.85, attack: 0.7, pan: -0.4, panTo: 0.4, rev: 0.6 });
+    noise(c, { dur: 1.5, vol: 0.12, type: 'highpass', freq: 5200, to: 2600, at: 0.9, attack: 0.3, rev: 0.6 });
+    tone(c, { freq: 110, to: 62, dur: 1.4, vol: 0.22, at: B - 0.4, attack: 0.3, rev: 0.6 });
+  },
+  tracker: (c, B) => {
+    tone(c, { freq: 1700, to: 300, dur: B - 0.65, vol: 0.13, at: 0.65, attack: 0.1, rev: 0.4 });
+    boom(c, { at: B, vol: 0.6, low: 52, dur: 0.45 });
+    clink(c, { base: 1500, vol: 0.2, dur: 1.1, at: B, hit: 0.3 });
+    for (const d of [0.32, 0.62]) tone(c, { freq: 1320, dur: 0.12, vol: 0.09, at: B + d, rev: 0.4 }); // 신호가 켜졌다
+  },
+  barrier: (c) => {
+    for (const [i, at] of [1.05, 1.39].entries()) {
+      boom(c, { at, vol: 0.75, low: 38, dur: 0.6, rev: 0.35 });
+      noise(c, { dur: 0.5, vol: 0.34, type: 'lowpass', freq: 700, to: 180, at, attack: 0.02, pan: i ? 0.35 : -0.35, rev: 0.3 });
+      [N.D6, N.A6].forEach((f, k) => bell(c, f * (i ? 1.06 : 1), { dur: 1, vol: 0.055, at: at + 0.08 + k * 0.05, pan: i ? 0.4 : -0.4 }));
+    }
+  },
+};
+/** 장면 하나의 소리를 한꺼번에 예약한다. 돌려주는 함수를 부르면 잦아든다 (장면을 넘겼을 때) */
+export function skillSound(type, res = -1) {
+  if (muted || !SKILL[type]) return () => {};
+  try {
+    const c = ac();
+    if (!c) return () => {};
+    const my = { dry: c.createGain(), wet: c.createGain() };
+    my.dry.connect(bus);
+    my.wet.connect(wet);
+    lane = my;
+    const B = BEAT[type];
+    // 카메라가 날아드는 바람, 떠오르는 구슬, 구슬이 터지는 순간
+    noise(c, { dur: 0.85, vol: 0.24, freq: 180, to: 1500, q: 1.1, attack: 0.5, rev: 0.35 });
+    tone(c, { freq: 65, to: 130, dur: 0.9, vol: 0.24, attack: 0.5, rev: 0.3 });
+    [N.A5, N.D6, N.E6].forEach((f, i) => bell(c, f, { dur: 0.7, vol: 0.035, at: 0.28 + i * 0.09, pan: (i - 1) * 0.3 }));
+    noise(c, { dur: 0.5, vol: 0.16, type: 'highpass', freq: 5200, at: ORB_AT, attack: 0.002, rev: 0.6 });
+    if (type !== 'zoneScan' && type !== 'sonar') tone(c, { freq: 180, to: 70, dur: 0.35, vol: 0.32, at: ORB_AT, rev: 0.3 });
+    SKILL[type](c, B);
+    if (type === 'compare' && res === 0) {
+      zap(c, B, 0.3);
+      clink(c, { base: 2600, vol: 0.12, dur: 0.7, at: B + 0.02, hit: 0.15 });
+    }
+    if (!['shockwave', 'smoke', 'tracker', 'barrier'].includes(type)) verdictSound(c, B, res);
+    return () => {
+      const t = c.currentTime;
+      for (const g of [my.dry, my.wet]) {
+        g.gain.setValueAtTime(1, t);
+        g.gain.linearRampToValueAtTime(0, t + 0.18);
+      }
+    };
+  } catch {
+    return () => {}; // 소리 실패는 게임 진행에 영향 없음
+  } finally {
+    lane = null;
+  }
+}
 
 /** 효과음 재생. 같은 소리가 너무 촘촘히 겹치지 않도록 40ms 간격 제한 */
 const last = {};

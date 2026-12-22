@@ -143,7 +143,7 @@ export function guideHTML() {
       <div class="gd-text"><h4>${p.title}</h4><p>${p.lead}</p><ul>${p.lines.map(([ic, l]) => `<li><i>${ICONS[ic]()}</i><span>${l}</span></li>`).join('')}</ul></div>
     </section>`,
   ).join('');
-  const keys = [['E', '턴 종료'], ['M', '메모'], ['R', '라인 방향'], ['Esc', '취소']];
+  const keys = [['E', '턴 종료'], ['M', '메모'], ['R', '라인 방향'], ['휠', '판 확대'], ['오른쪽 끌기', '판 기울이기'], ['Esc', '구슬 사용 취소']];
   return `<div class="guide">
     <nav class="gd-tabs">${tabs}</nav>
     <div class="gd-pages">${pages}</div>

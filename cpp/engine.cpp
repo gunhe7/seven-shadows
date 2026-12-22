@@ -59,7 +59,7 @@ static struct {
 } rt;
 static int quality = 2; // 2 = PC, 1 = 휴대폰, 0 = 느린 기기
 static Tex shadowTex, texA, texB;
-static int shadowFbo = 0, envTex = 0, tagTex = 0, emptyVao = 0;
+static int shadowFbo = 0, envTex = 0, tagTex = 0, orbTex = 0, emptyVao = 0;
 static bool envReady = false;
 
 // ---------------------------------------------------------------- 도형 버퍼
@@ -123,13 +123,13 @@ static Quads qDecal, qPart;
 struct Quad { float pos[4], col[4], s[4]; };
 
 // ---------------------------------------------------------------- 장면 상태
-constexpr int MAXU = 32, MAXB = 24, MAXMARK = 200, MAXP = 420, MAXD = 420;
+constexpr int MAXU = 32, MAXB = 24, MAXMARK = 200, MAXP = 700, MAXQ = 1400, MAXD = 420, MAXA = 64;
 enum { F_ALIVE = 1, F_REAL = 2, F_EXPOSED = 4, F_SMOKED = 8, F_TRACKED = 16, F_SELECTED = 32, F_PICK = 64, F_TARGET = 128, F_MEMO = 256 /* 비트 8, 9 = 메모 0..3 */ };
 struct Unit {
   bool used = false, gone = false;
   int r = 0, c = 0, team = 0, flags = 0;
   V3 from{}, to{}, pos{};
-  float t = 1, dur = .4f, hop = 0, land = 9, wait = 0;
+  float t = 1, dur = .4f, hop = 0, land = 9, wait = 0, hide = 0; // hide = 스킬 장면에서 카메라를 가려 잠시 사라진 정도
   float sel = 0, pick = 0, targ = 0, ghost = 0, real = 0, dis = 1, leanX = 0, leanZ = 0, phase = 0, smokeT = 0;
   int memo = 0;                               // 지금 보이는 메모 글자
   float memoK = 0, memoTurn = 1, memoLit = 0; // 크기, 뒤집힌 정도, 번쩍임
@@ -149,8 +149,11 @@ static float now = 0, flip = 1;
 static M4 VP, lightVP;
 static V3 eye, camRight, camUp;
 static const V3 KEY = {-4.6f, 9.2f, -6.9f};
-static float camElev = 52.f * PI / 180, camFov = 24.f * PI / 180, camDist = 25.f;
+constexpr float ELEV = 52.f * PI / 180, camFov = 24.f * PI / 180, camDist = 25.f;
 static float boxRatio = .75f;
+/** 사람이 고른 시점: 기울기, 좌우 돌림, 확대, 옮김(상자 크기에 대한 비율). seen 이 want 를 부드럽게 따라간다 */
+struct View { float el = ELEV, az = 0, zoom = 1, px = 0, py = 0; };
+static View seen, want;
 static float outBuf[16], unitOut[MAXU * 6];
 static struct { int w = 1, h = 1; float bx = 0, by = 0, bw = 1, bh = 1; } view;
 
@@ -187,19 +190,31 @@ static void sparks(V3 p, V3 col, int n, float sp, float up, float size) {
   }
 }
 
+static Inst instP[MAXU], instB[MAXB], instO[4], instS[MAXU], instT[MAXU];
+static Quad decals[MAXD], quads[MAXQ], airs[MAXA]; // 바닥 문양, 떠 있는 빛과 연기, 말을 감싸는 고리
+static int nP = 0, nB = 0, nD = 0, nQ = 0, nS = 0, nA = 0;
+static bool busy = false;
+static void decal(V3 p, float size, V3 col, float alpha, int kind, float born = 1, float seed = 0) {
+  if (nD < MAXD) decals[nD++] = {{p.x, p.y, p.z, size}, {col.x, col.y, col.z, alpha}, {(float)kind, born, seed, 0}};
+}
+
+#include "cine.hpp"
+
 // ---------------------------------------------------------------- 카메라: 석판의 화면 크기가 지정한 상자에 꼭 맞게
 static struct { V3 eye, at; float fov = 0; } freeCam; // fov = 0 이면 쓰지 않는다
+static M4 baseVP; // 사람이 고른 시점 그대로의 투영. 스킬 장면으로 카메라가 떠나 있어도 클릭과 이름표는 이것을 쓴다
+static V3 around(V3 at, float dist, float az, float el) { return at + V3{sinf(az) * cosf(el), sinf(el), cosf(az) * cosf(el)} * dist; }
 static void updateCamera() {
   M4 LV = lookAt(KEY, {0, 0, .2f}, {0, 0, -1});
   lightVP = perspective(66.f * PI / 180, 1.12f, 5, 21) * LV;
   if (freeCam.fov > 0) {
     M4 V = lookAt(eye = freeCam.eye, freeCam.at, {0, 1, 0});
     camRight = {V.m[0], V.m[4], V.m[8]}, camUp = {V.m[1], V.m[5], V.m[9]};
-    VP = perspective(freeCam.fov, (float)view.w / view.h, .8f, 60) * V;
+    VP = baseVP = perspective(freeCam.fov, (float)view.w / view.h, .8f, 60) * V;
     return;
   }
   V3 at = {0, 0, .1f};
-  eye = at + V3{0, sinf(camElev), cosf(camElev)} * camDist;
+  eye = around(at, camDist, seen.az, seen.el);
   M4 V = lookAt(eye, at, {0, 1, 0}), P = perspective(camFov, 1, 8, 60), B = P * V;
   camRight = {V.m[0], V.m[4], V.m[8]}, camUp = {V.m[1], V.m[5], V.m[9]};
   float x0 = 9, x1 = -9, y0 = 9, y1 = -9;
@@ -213,16 +228,27 @@ static void updateCamera() {
     add({sx * SLAB_X, SLAB_Y, sz * (SLAB_Z - SLAB_CUT)}), add({sx * (SLAB_X - SLAB_CUT), SLAB_Y, sz * SLAB_Z});
     add({sx * (SLAB_X - SLAB_CUT), SLAB_Y - SLAB_H, sz * SLAB_Z});
   }
-  add({0, .98f, cellZ(0)}); // 맨 뒷줄 말의 머리
-  boxRatio = (y1 - y0) / (x1 - x0);
+  float side = fabsf(seen.az) > .001f ? 4.2f : 0; // 맨 뒷줄 말의 머리
+  add({side, .98f, cellZ(0)}), add({-side, .98f, cellZ(0)});
+  if (seen.el == ELEV && seen.az == 0) boxRatio = (y1 - y0) / (x1 - x0);
   float k = fminf(view.bw / (x1 - x0), view.bh / (y1 - y0));
   float W = (float)view.w, H = (float)view.h;
-  float sx = 2 * k / W, sy = 2 * k / H;
-  float tx = ((view.bx + view.bw * .5f) / W * 2 - 1) - (x0 + x1) * .5f * sx;
-  float ty = (1 - (view.by + view.bh * .5f) / H * 2) - (y0 + y1) * .5f * sy;
+  float sx = 2 * k / W * seen.zoom, sy = 2 * k / H * seen.zoom;
+  float tx = ((view.bx + view.bw * .5f) / W * 2 - 1) - (x0 + x1) * .5f * sx + seen.px * 2 * view.bw / W;
+  float ty = (1 - (view.by + view.bh * .5f) / H * 2) - (y0 + y1) * .5f * sy - seen.py * 2 * view.bh / H;
   M4 F = M4::zero();
   F.m[0] = sx, F.m[5] = sy, F.m[10] = 1, F.m[15] = 1, F.m[12] = tx, F.m[13] = ty;
-  VP = F * B;
+  VP = baseVP = F * B;
+  if (cine.k <= 0) return;
+  // 스킬 장면: 지금 시점에서 장면의 시점까지 거리(로그), 각도, 화각을 함께 옮긴다
+  float q = cine.k, jx = cine.shake * sinf(now * 61), jy = cine.shake * sinf(now * 73 + 1);
+  V3 to = mix3(at, cine.shot.at, q) + V3{jx, jy, 0};
+  eye = around(to, expf(mixf(logf(camDist), logf(cine.shot.dist), q)), mixf(seen.az, cine.shot.az, q), mixf(seen.el, cine.shot.el, q));
+  if (eye.y < .35f) eye.y = .35f;
+  V = lookAt(eye, to, {0, 1, 0});
+  camRight = {V.m[0], V.m[4], V.m[8]}, camUp = {V.m[1], V.m[5], V.m[9]};
+  F.m[0] = mixf(sx, H / W, q), F.m[5] = mixf(sy, 1, q), F.m[12] = mixf(tx, 0, q), F.m[13] = mixf(ty, .07f, q);
+  VP = F * perspective(mixf(camFov, 36.f * PI / 180, q), 1, .5f, 60) * V;
 }
 
 static void freeTargets() {
@@ -299,7 +325,7 @@ EXPORT(init) void init(int q, int hasFloat) {
   b = Builder(), buildOrnament(b), mOrn.upload(b, 4);
   b = Builder(), buildSeal(b), mSeal.upload(b, MAXU);
   b = Builder(), buildTag(b), mTag.upload(b, MAXU);
-  qDecal.make(MAXD), qPart.make(MAXP);
+  qDecal.make(MAXD), qPart.make(MAXQ);
   pBoard.make(BOARD_VS, BOARD_FS), pPiece.make(PIECE_VS, PIECE_FS), pDepth.make(PIECE_VS, DEPTH_FS);
   pDecal.make(DECAL_VS, DECAL_FS), pPart.make(PART_VS, PART_FS);
   pDown.make(BAKE_VS, DOWN_FS), pUp.make(BAKE_VS, UP_FS), pFinal.make(BAKE_VS, FINAL_FS);
@@ -320,6 +346,8 @@ EXPORT(init) void init(int q, int hasFloat) {
 EXPORT(set_env) void set_env(int tex) { envTex = tex, envReady = true; }
 /** 번호 명패의 글자 그림 (8 x 4 칸, i번째 말 = i번째 칸. R = 글자, G = 번진 높이) */
 EXPORT(set_tags) void set_tags(int tex) { tagTex = tex; }
+/** 구슬 13종 그림 (5 x 3 칸, 순서는 orbart.js 의 ORB_ORDER) */
+EXPORT(set_orbs) void set_orbs(int tex) { orbTex = tex; }
 /** 낮출 때만 부른다: 그림자 표본 수와 반사를 줄인다 */
 EXPORT(set_quality) void set_quality(int q) {
   quality = q;
@@ -336,6 +364,11 @@ EXPORT(look) void look(float ex, float ey, float ez, float ax, float ay, float a
   freeCam.eye = {ex, ey, ez}, freeCam.at = {ax, ay, az}, freeCam.fov = fov * PI / 180;
   updateCamera();
 }
+/** 사람이 고른 시점. 각도는 도, px / py 는 상자 크기에 대한 비율. snap = 1 이면 바로 옮긴다 */
+EXPORT(view) void set_view(float el, float az, float zoom, float px, float py, int snap) {
+  want.el = fabsf(el - 52) < .05f ? ELEV : el * PI / 180, want.az = az * PI / 180, want.zoom = zoom, want.px = px, want.py = py;
+  if (snap) seen = want, updateCamera();
+}
 EXPORT(aspect) float aspect() { return boxRatio; }
 EXPORT(set_flip) void set_flip(int f) {
   float n = f ? -1.f : 1.f;
@@ -351,6 +384,7 @@ EXPORT(reset) void reset() {
   for (Barrier& b : bars) b.used = false;
   for (Part& p : parts) p.life = 0;
   nMarks = 0;
+  cine = Cine();
 }
 EXPORT(set_unit) void set_unit(int i, int r, int c, int team, int flags) {
   if (i < 0 || i >= MAXU) return;
@@ -395,9 +429,10 @@ EXPORT(barrier) void barrier(int r, int c) {
     if (b.used && b.r == r && b.c == c) return void(b.keep = true);
     if (!b.used && !slot) slot = &b;
   }
-  if (!slot) return;
-  *slot = {true, true, r, c, 0, rnd()};
-  V3 p = cellPos(r, c);
+  if (slot) *slot = {true, true, r, c, 0, rnd()};
+}
+/** 장애물이 솟는 순간의 빛과 먼지 */
+static void raised(V3 p) {
   wave(p, {.55f, .25f, 1.f}, .7f, 1.3f);
   sparks(p, {.55f, .3f, 1.f}, 16, 1.6f, 2.2f, .045f);
   for (int k = 0; k < 6; k++) smoke(p + V3{rnd(-.3f, .3f), .08f, rnd(-.3f, .3f)}, {rnd(-.5f, .5f), .25f, rnd(-.5f, .5f)}, {.10f, .08f, .15f}, .2f, .45f, rnd(.6f, 1.1f), .5f);
@@ -411,21 +446,14 @@ EXPORT(burst) void burst(int r, int c, int kind, int team) {
 }
 
 // ---------------------------------------------------------------- 매 장면 계산
-static Inst instP[MAXU], instB[MAXB], instO[4], instS[MAXU], instT[MAXU];
-static Quad decals[MAXD], quads[MAXP];
-static int nP = 0, nB = 0, nD = 0, nQ = 0, nS = 0;
-static bool busy = false;
 
-static void decal(V3 p, float size, V3 col, float alpha, int kind, float born = 1, float seed = 0) {
-  if (nD < MAXD) decals[nD++] = {{p.x, p.y, p.z, size}, {col.x, col.y, col.z, alpha}, {(float)kind, born, seed, 0}};
-}
 static float toward(float v, float goal, float dt, float speed) {
   float k = 1 - expf(-dt * speed), n = v + (goal - v) * k;
   if (fabsf(goal - n) > .01f) busy = true;
   return fabsf(goal - n) < .002f ? goal : n;
 }
 /** 메모 인장: 찍으면 튀어나오고, 바꾸면 동전처럼 뒤집히며 글자가 바뀌고, 지우면 줄어든다 */
-static void stepSeal(Unit& u, V3 at, float dt) {
+static void stepSeal(Unit& u, V3 at, float dt, float shown) {
   int want = u.flags & F_ALIVE ? u.flags / F_MEMO & 3 : 0;
   V3 p = at + SEAL_AT + V3{0, .010f * sinf(now * 1.9f + u.phase * 17), 0};
   auto flash = [&](int n) { u.memoLit = 1, sparks(p, MEMOC[u.memo], n, .7f, 1.3f, .026f); };
@@ -440,11 +468,11 @@ static void stepSeal(Unit& u, V3 at, float dt) {
   u.memoK = toward(u.memoK, want ? 1.f : 0.f, dt, want ? 9.f : 13.f), u.memoLit = toward(u.memoLit, 0, dt, 5);
   if (!want && u.memoK < .02f) u.memo = 0, u.memoK = 0;
   if (!u.memo) return;
-  float e = u.memoTurn * u.memoTurn * (3 - 2 * u.memoTurn), k = 1.15f * u.memoK * (1 + .45f * sinf(PI * u.memoK)) * (1 - .12f * sinf(PI * e));
+  float e = u.memoTurn * u.memoTurn * (3 - 2 * u.memoTurn), k = 1.15f * shown * u.memoK * (1 + .45f * sinf(PI * u.memoK)) * (1 - .12f * sinf(PI * e));
   instS[nS++] = {{p.x, p.y, p.z, 1}, {0, 0, 0, u.phase}, {(float)u.memo, u.memoLit, 0, 0}, {e < .5f ? e * PI : (e - 1) * PI, k, 0, 0}};
   // 인장 뒤로 번지는 빛 (인장보다 살짝 뒤라 앞면을 덮지 않는다)
   V3 back = p - V3{0, .62f, .78f} * .09f, col = MEMOC[u.memo];
-  if (nQ < MAXP) quads[nQ++] = {{back.x, back.y, back.z, .55f * k}, {col.x, col.y, col.z, (u.memo == 1 ? .30f : .55f) + .5f * u.memoLit}, {0, 0, 0, 0}};
+  if (nQ < MAXQ) quads[nQ++] = {{back.x, back.y, back.z, .55f * k}, {col.x, col.y, col.z, (u.memo == 1 ? .30f : .55f) + .5f * u.memoLit}, {0, 0, 0, 0}};
 }
 static void stepUnits(float dt) {
   nP = nS = 0;
@@ -465,7 +493,10 @@ static void stepUnits(float dt) {
     }
     V3 prev = u.pos;
     float air = 0;
-    if (u.t < 1) {
+    const Act& play = act[i];
+    bool mine = held() && starring(i) && cine.kind != C_LINE && cine.kind != C_ZONE; // 이 말의 변화는 장면이 보여 줄 때까지 붙잡아 둔다
+    if (mine && cine.kind == C_SHOCK && i == cine.id[0]) u.pos = u.from;
+    else if (u.t < 1) {
       busy = true;
       u.t = fminf(1, u.t + dt / u.dur);
       float e = u.t * u.t * (3 - 2 * u.t);
@@ -484,24 +515,29 @@ static void stepUnits(float dt) {
     V3 vel = (u.pos - prev) * (1 / fmaxf(dt, .001f));
     u.leanX = toward(u.leanX, clampf(vel.z * .09f, -.4f, .4f), dt, 12), u.leanZ = toward(u.leanZ, clampf(-vel.x * .09f, -.4f, .4f), dt, 12);
     u.sel = toward(u.sel, u.flags & F_SELECTED ? 1.f : 0.f, dt, 10), u.pick = toward(u.pick, u.flags & F_PICK ? 1.f : 0.f, dt, 8);
-    u.targ = toward(u.targ, u.flags & F_TARGET ? 1.f : 0.f, dt, 10), u.real = toward(u.real, u.flags & F_REAL ? 1.f : 0.f, dt, 7);
-    u.ghost = toward(u.ghost, u.flags & F_SMOKED ? 1.f : u.flags & F_EXPOSED ? .55f : 0.f, dt, 6);
+    u.targ = toward(u.targ, u.flags & F_TARGET ? 1.f : 0.f, dt, 10), u.real = mine && (cine.kind == C_SWAP || cine.kind == C_REMOTE) ? u.real : toward(u.real, u.flags & F_REAL ? 1.f : 0.f, dt, 7);
+    bool smoked = u.flags & F_SMOKED && !(mine && cine.kind == C_SMOKE), tracked = u.flags & F_TRACKED && !(mine && cine.kind == C_TRACK);
+    u.ghost = toward(u.ghost, smoked ? 1.f : u.flags & F_EXPOSED ? .55f : 0.f, dt, 6);
+    u.hide = toward(u.hide, blocking(i) ? 1.12f : 0.f, dt, 9);
     float squash = 1 - .20f * sinf(clampf(u.land * 3.2f, 0, 1) * PI) * expf(-u.land * 2.f);
-    float y = air + u.sel * (.17f + .022f * sinf(now * 3.1f)), dis = clampf(u.dis, 0, 1.2f);
+    float y = air + u.sel * (.17f + .022f * sinf(now * 3.1f)), dis = clampf(fmaxf(fmaxf(u.dis, play.dis), u.hide), 0, 1.2f);
+    V3 at = {u.pos.x + play.off.x, y + play.off.y, u.pos.z + play.off.z};
+    y = fmaxf(at.y, 0);
+    float real = play.gold < 0 ? u.real : fmaxf(u.real, play.gold), ghost = play.ghost < 0 ? u.ghost : fmaxf(u.ghost, play.ghost);
     Inst& q = instP[nP++];
-    q = {{u.pos.x, y, u.pos.z, 1.f}, {(float)(u.team & 1), u.real, dis, u.phase}, {u.sel, u.pick, u.targ, u.ghost}, {0, squash, u.leanX, u.leanZ}};
-    instT[nP - 1] = {{q.pos[0], q.pos[1], q.pos[2], 1}, {q.a[0], q.a[1], q.a[2], q.a[3]}, {q.b[0], q.b[1], q.b[2], q.b[3]}, {(float)i, 0, 0, 0}};
-    stepSeal(u, {u.pos.x, y, u.pos.z}, dt);
+    q = {{at.x, at.y, at.z, play.size}, {(float)(u.team & 1), real, dis, u.phase}, {u.sel + play.glow, u.pick, u.targ, ghost}, {play.yaw, squash, u.leanX + play.leanX, u.leanZ + play.leanZ}};
+    instT[nP - 1] = {{q.pos[0], q.pos[1], q.pos[2], 1}, {q.a[0], q.a[1], fmaxf(q.a[2], 1.2f * (1 - play.tag)), q.a[3]}, {q.b[0], q.b[1], q.b[2], q.b[3]}, {(float)i, 0, 0, 0}};
+    stepSeal(u, at, dt, play.tag * (1 - clampf(u.hide, 0, 1)));
     // 바닥: 닿은 그림자 + 팀 색 빛 웅덩이
     float vis = 1 - clampf(dis, 0, 1), up = 1 / (1 + y * 2.2f);
-    V3 foot = {u.pos.x, .004f, u.pos.z};
+    V3 foot = {at.x, .004f, at.z};
     decal(foot, .66f, {0, 0, 0}, .85f * vis * up, 9);
-    V3 glow = mix3(TEAM[u.team & 1], GOLDC, u.real * .8f);
-    decal({foot.x, .006f, foot.z}, .92f + .25f * u.sel, glow, (.20f + .26f * u.sel + .12f * u.real) * vis, 8);
+    V3 pool = mix3(TEAM[u.team & 1], GOLDC, real * .8f);
+    decal({foot.x, .006f, foot.z}, .92f + .25f * u.sel, pool, (.20f + .26f * u.sel + .12f * real) * vis, 8);
     if (u.sel > .02f) decal({foot.x, .012f, foot.z}, .62f, {1.f, .84f, .5f}, u.sel, 6, 1, u.phase * 9);
     if (u.targ > .02f) decal({foot.x, .013f, foot.z}, .64f, {1.f, .16f, .10f}, u.targ, 7, 1, u.phase * 9);
-    if (u.flags & F_TRACKED && alive) decal({foot.x, .010f, foot.z}, .62f, {.35f, 1.f, .62f}, .8f, 10, 1, u.phase * 9);
-    if (u.flags & F_SMOKED && alive) {
+    if (tracked && alive) decal({foot.x, .010f, foot.z}, .62f, {.35f, 1.f, .62f}, .8f, 10, 1, u.phase * 9);
+    if (smoked && alive) {
       u.smokeT -= dt;
       if (u.smokeT <= 0) {
         u.smokeT = .16f;
@@ -512,11 +548,16 @@ static void stepUnits(float dt) {
   }
 }
 static void stepScene(float dt) {
-  nD = nQ = nB = 0;
+  nD = nQ = nB = nA = 0;
   busy = false;
+  stepCine(dt);
   stepUnits(dt);
   for (Barrier& b : bars) {
     if (!b.used) continue;
+    if (b.keep && b.k == 0) {
+      if (!barReady(cellPos(b.r, b.c))) continue;
+      if (!cine.play) raised(cellPos(b.r, b.c)); // 장면 안에서는 장면이 직접 터뜨린다
+    }
     b.k = toward(b.k, b.keep ? 1.f : 0.f, dt, b.keep ? 7.f : 9.f);
     if (!b.keep && b.k < .02f) { b.used = false; continue; }
     V3 p = cellPos(b.r, b.c);
@@ -525,8 +566,9 @@ static void stepScene(float dt) {
   }
   for (int i = 0; i < nMarks; i++) {
     Mark& m = marks[i];
-    if (m.born < 1) busy = true, m.born = fminf(1, m.born + dt * 3.2f);
     V3 p = cellPos(m.r, m.c), col = GOLDC;
+    if (m.kind == 1 && m.born == 0 && !markReady(p)) continue;
+    if (m.born < 1) busy = true, m.born = fminf(1, m.born + dt * 3.2f);
     if (m.kind == 1 || m.kind == 2) col = TEAM[m.team & 1];
     if (m.kind == 3) col = {.75f, .55f, 1.f};
     p.y = .008f + m.kind * .0004f;
@@ -553,7 +595,7 @@ static void stepScene(float dt) {
     if (p.grav < 0 && p.p.y < .02f) p.p.y = .02f, p.v = {p.v.x * .5f, -p.v.y * .35f, p.v.z * .5f};
     float k = p.life / p.max, a = p.alpha * smooth(0, .35f, k) * smooth(1, .85f, k);
     if (p.grav < 0) a = p.alpha * smooth(0, .5f, k), busy = true;
-    if (nQ < MAXP) quads[nQ++] = {{p.p.x, p.p.y, p.p.z, p.size}, {p.col.x, p.col.y, p.col.z, a}, {(float)p.kind, p.rot, p.seed, 0}};
+    if (nQ < MAXQ) quads[nQ++] = {{p.p.x, p.p.y, p.p.z, p.size}, {p.col.x, p.col.y, p.col.z, a}, {(float)p.kind, p.rot, p.seed, 0}};
   }
   for (int i = 0; i < 4; i++) {
     float sx = i & 1 ? 1.f : -1.f, sz = i & 2 ? 1.f : -1.f;
@@ -582,10 +624,22 @@ static void fullscreen(int fbo, int w, int h) {
   glDrawArraysInstanced(GL_TRIANGLES, 0, 3, 1);
 }
 
-/** 한 장면 그리기. 움직임이 있으면 1 (다음 장면을 바로 그려야 한다) */
+/** 고른 시점을 부드럽게 따라간다. 움직였으면 true */
+static bool stepView(float dt) {
+  float k = 1 - expf(-dt * 16), far = 0;
+  float *a = &seen.el, *b = &want.el;
+  for (int i = 0; i < 5; i++) far = fmaxf(far, fabsf(b[i] - a[i]));
+  if (far == 0) return false;
+  for (int i = 0; i < 5; i++) a[i] = far < .0006f ? b[i] : a[i] + (b[i] - a[i]) * k;
+  return true;
+}
+/** 한 장면 그리기. 비트 0 = 움직임이 있어 다음 장면을 바로 그려야 한다, 비트 1 = 시점이 바뀌었다(이름표를 다시 놓는다) */
 EXPORT(frame) int frame(float t, float dt) {
   now = t;
-  stepScene(clampf(dt, 0, .25f));
+  dt = clampf(dt, 0, .25f);
+  bool moved = stepView(dt), was = cine.k > 0;
+  stepScene(dt);
+  if (moved || was || cine.k > 0) updateCamera();
   mPiece.fill(instP, nP), mBarrier.fill(instB, nB), mOrn.fill(instO, 4), mSeal.fill(instS, nS), mTag.fill(instT, nP);
   // 1) 그림자 지도
   glEnable(GL_DEPTH_TEST), glDisable(GL_BLEND), glDepthMask(1), glDisable(GL_CULL_FACE);
@@ -627,7 +681,12 @@ EXPORT(frame) int frame(float t, float dt) {
   pPiece.use(), lightUniforms(pPiece, true);
   drawPieces(pPiece, VP, 0);
   glEnable(GL_BLEND), glDepthMask(0);
+  if (nA) {
+    pDecal.use();
+    qDecal.draw(&airs[0].pos[0], nA);
+  }
   pPart.use();
+  glActiveTexture(7), glBindTexture(GL_TEXTURE_2D, orbTex), glUniform1i(pPart.u[U_T], 7);
   glUniformMatrix(pPart.u[U_VP], VP.m);
   glUniform3f(pPart.u[U_Right], camRight.x, camRight.y, camRight.z), glUniform3f(pPart.u[U_Up], camUp.x, camUp.y, camUp.z);
   qPart.draw(&quads[0].pos[0], nQ);
@@ -658,13 +717,13 @@ EXPORT(frame) int frame(float t, float dt) {
   glActiveTexture(5), glBindTexture(GL_TEXTURE_2D, rt.bloom[0].id);
   fullscreen(0, rt.w, rt.h);
   glBindVertexArray(0);
-  return busy;
+  return (busy || moved) | moved << 1;
 }
 
 // ---------------------------------------------------------------- 화면 위치 계산 (글자 / 클릭)
 /** 판 좌표(칸 폭 1, 왼쪽 위 0) -> 캔버스 비율(0..1) 투영 행렬 3x3 (행 우선) */
 EXPORT(homography) float* homography() {
-  const float* m = VP.m;
+  const float* m = baseVP.m;
   const float ox = 4.75f, oz = 4.f * ROW + .57735f;
   auto row = [&](int i, float* q) {
     q[0] = flip * m[i], q[1] = flip * m[8 + i], q[2] = m[12 + i] - flip * (ox * m[i] + oz * m[8 + i]);
@@ -681,7 +740,7 @@ EXPORT(unit_screen) float* unit_screen() {
     float* o = &unitOut[i * 6];
     o[5] = u.used && !u.gone && (u.flags & F_ALIVE) ? 1.f - clampf(u.dis, 0, 1) : 0.f;
     float lift = u.sel * .17f + (u.t < 1 ? sinf(PI * u.t) * u.hop : 0);
-    V4 a = mul(VP, {u.pos.x, lift, u.pos.z + .34f}), b = mul(VP, {u.pos.x, lift + 1.19f, u.pos.z - .18f}), c = mul(VP, {u.pos.x + 1, lift, u.pos.z + .34f});
+    V4 a = mul(baseVP, {u.pos.x, lift, u.pos.z + .34f}), b = mul(baseVP, {u.pos.x, lift + 1.19f, u.pos.z - .18f}), c = mul(baseVP, {u.pos.x + 1, lift, u.pos.z + .34f});
     o[0] = a.x / a.w * .5f + .5f, o[1] = .5f - a.y / a.w * .5f;
     o[2] = b.x / b.w * .5f + .5f, o[3] = .5f - b.y / b.w * .5f;
     o[4] = (c.x / c.w - a.x / a.w) * .5f;
@@ -692,7 +751,7 @@ EXPORT(unit_screen) float* unit_screen() {
 EXPORT(point) float* point(int r, int c, float y) {
   V3 p = cellPos(r, c);
   p.y = y;
-  V4 q = mul(VP, p);
+  V4 q = mul(baseVP, p);
   outBuf[0] = q.x / q.w * .5f + .5f, outBuf[1] = .5f - q.y / q.w * .5f;
   return outBuf;
 }

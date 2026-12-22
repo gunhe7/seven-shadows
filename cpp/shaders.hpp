@@ -347,7 +347,7 @@ layout(location=4) in vec4 iPos; layout(location=5) in vec4 iCol; layout(locatio
 out vec2 vUv; out vec3 vP; flat out vec4 vC,vS;
 void main(){ vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; vUv=q; vC=iCol; vS=iS; vP=iPos.xyz+vec3(q.x,0.,q.y)*iPos.w; gl_Position=uVP*vec4(vP,1.); }
 )";
-// 종류(vS.x): 0 이동 가능, 1 스캔 흔적, 2 스캔 미리보기, 3 장애물 1칸, 4 장애물 후보, 5 본체 공개, 6 선택, 7 처형 대상, 8 바닥 빛, 9 닿은 그림자, 10 추적, 11 퍼지는 파동, 12 석판 그림자
+// 종류(vS.x): 0 이동 가능, 1 스캔 흔적, 2 스캔 미리보기, 3 장애물 1칸, 4 장애물 후보, 5 본체 공개, 6 선택, 7 처형 대상, 8 바닥 빛, 9 닿은 그림자, 10 추적, 11 퍼지는 파동, 12 석판 그림자, 13 조준 고리, 14 마법진, 15 가는 물결
 static const char DECAL_FS[] = NOISE_FN R"(
 in vec2 vUv; in vec3 vP; flat in vec4 vC,vS; out vec4 o; uniform float uTime;
 float hexSd(vec2 d){ d=abs(d); return max(d.x,d.x*.5+d.y*.8660254)-.5; }
@@ -359,6 +359,14 @@ void main(){
   if(k==9){ a=exp(-r*r*3.6)*(1.-smoothstep(.75,1.,r))*vC.a; o=vec4(0.,0.,0.,a); return; }
   if(k==12){ vec2 q=abs(p*6.4); float d=length(max(q-vec2(5.2,4.5),0.)); a=exp(-d*d*2.2); float gl=exp(-d*2.4)*.16*(1.-smoothstep(5.5,6.35,max(q.x,q.y))); o=vec4(vec3(.30,.13,.85)*gl*(1.-a*.7),a*.72); return; }
   if(k==11){ float w=born*1.; a=ln(r-w,.07+.05*born)*(1.-born); o=vec4(c*a*vC.a*4.,0.); return; }
+  if(k==13){ float an=atan(p.y,p.x)+vS.z; a=ln(r-.86,.024)*1.7+ln(r-.73,.011)*.8+step(.5,fract(an*20./6.2831+t*.35))*ln(r-.795,.022)+exp(-abs(r-.86)*13.)*.30; a*=1.-smoothstep(.93,1.,r); o=vec4(c*a*vC.a*1.15,0.); return; }
+  if(k==14){ // 마법진: 두 겹 고리 사이의 눈금과 육망성
+    float g=max(born,.02), q=r/(.95*g), an=atan(p.y,p.x)+vS.z; vec2 d=vec2(cos(an),sin(an))*q; const vec2 e=vec2(.8660254,.5);
+    float t1=max(max(dot(d,vec2(0.,-1.)),dot(d,e)),dot(d,vec2(-e.x,e.y))), t2=max(max(dot(d,vec2(0.,1.)),dot(d,-e)),dot(d,vec2(e.x,-e.y)));
+    float tick=step(.72,fract(an*48./6.2831))*smoothstep(.84,.86,q)*(1.-smoothstep(.91,.93,q)), dots=0.; for(int i=0;i<6;i++){ float w=float(i)*1.0472+.5236; dots+=exp(-pow(length(d-vec2(cos(w),sin(w))*.80),2.)*420.); }
+    a=ln(q-.97,.016)*1.3+ln(q-.80,.011)+ln(t1-.40,.011)*step(q,.80)+ln(t2-.40,.011)*step(q,.80)+ln(q-.30,.012)*.9+tick*.55+dots*.9+exp(-q*q*3.4)*.20; a*=(1.-smoothstep(.99,1.05,q));
+    a*=vC.a; o=vec4(c*a*.95,min(a*.18,.3)); return; }
+  if(k==15){ a=ln(r-.93,.013)*2.0+exp(-max(.93-r,0.)*16.)*step(r,.93)*.42; a*=1.-smoothstep(.96,1.,r); o=vec4(c*a*vC.a*1.6,0.); return; }
   float edge=ln(h+.045,.016), glow=exp(-abs(h+.045)*22.), inside=1.-smoothstep(-.05,-.03,h);
   float pulse=.5+.5*sin(t*3.2+vS.z);
   if(k==0){ // 금빛 문양 고리
@@ -383,12 +391,15 @@ void main(){
 static const char PART_VS[] = R"(
 layout(location=4) in vec4 iPos; layout(location=5) in vec4 iCol; layout(location=6) in vec4 iS; uniform mat4 uVP; uniform vec3 uRight,uUp;
 out vec2 vUv; flat out vec4 vC,vS;
-void main(){ vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; vUv=q; float a=iS.y; vec2 r=vec2(q.x*cos(a)-q.y*sin(a),q.x*sin(a)+q.y*cos(a)); vC=iCol; vS=iS;
+void main(){ vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; vUv=q; float a=iS.y; if(iS.w>0.) q.y*=iS.w; vec2 r=vec2(q.x*cos(a)-q.y*sin(a),q.x*sin(a)+q.y*cos(a)); vC=iCol; vS=iS;
   gl_Position=uVP*vec4(iPos.xyz+(uRight*r.x+uUp*r.y)*iPos.w,1.); }
 )";
 static const char PART_FS[] = NOISE_FN R"(
-in vec2 vUv; flat in vec4 vC,vS; out vec4 o;
-void main(){ float r=length(vUv); if(r>1.) discard;
+in vec2 vUv; flat in vec4 vC,vS; out vec4 o; uniform sampler2D uT;
+void main(){
+  if(vS.x>2.5){ float y=vUv.y*vUv.y, a=(exp(-y*6.)*.55+exp(-y*60.)*1.9)*smoothstep(1.,1.-min(.6,vS.w*1.5+.02),abs(vUv.x))*(1.-y)*vC.a; o=vec4(vC.rgb*a,0.); return; } // 빛줄기
+  float r=length(vUv); if(r>1.) discard;
+  if(vS.x>1.5){ float i=vS.z; vec2 c=vec2(mod(i,5.),floor(i/5.)); vec4 q=texture(uT,(c+vec2(vUv.x*.5+.5,.5-vUv.y*.5))/vec2(5.,3.)); vec3 k=pow(q.rgb,vec3(2.2)); o=vec4(k*q.a*1.5+k*k*q.a*1.6,q.a)*vC.a; return; } // 구슬 그림
   if(vS.x>.5){ float n=fbm(vUv*1.6+vS.z*19.), a=smoothstep(1.,.15,r)*smoothstep(.28,.75,n+.25*(1.-r))*vC.a; o=vec4(vC.rgb*(.55+.8*n)*a,a); return; }
   float a=(exp(-r*r*9.)*1.2+exp(-r*r*60.)*2.)*(1.-r)*vC.a; o=vec4(vC.rgb*a,0.); }
 )";

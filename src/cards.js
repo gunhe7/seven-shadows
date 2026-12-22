@@ -36,7 +36,7 @@ export const CARD_DEFS = Object.freeze({
   },
   lineScan: {
     name: '라인 스캔',
-    desc: '가로 한 줄 또는 사선(/, \\) 한 줄 전체에 본체가 있는지 없는지 판독합니다.',
+    desc: '가로 한 줄이나 비스듬한 한 줄을 골라, 그 줄 전체에 본체가 있는지 없는지 판독합니다.',
     steps: ['스캔할 줄 선택 (R 키로 방향 전환)'],
   },
   zoneScan: {

@@ -15,7 +15,7 @@ export const MARK = { target: 0, scan: 1, preview: 2, ghost: 3, next: 4, reveal:
 
 /**
  * board 안에 3D 캔버스를 만든다.
- * opts: { phone, envUrl, visible(): boolean, onMove(units): void, onLost(): void }
+ * opts: { phone, envUrl, orbsUrl, visible(): boolean, onMove(units): void, onView(): void, onLost(): void }
  */
 export async function createBoard3D(board, opts) {
   if (typeof WebAssembly === 'undefined') return null;
@@ -51,6 +51,19 @@ export async function createBoard3D(board, opts) {
     x.set_env(put(t));
   };
   img.src = opts.envUrl;
+  // 스킬 장면에 떠오르는 구슬 그림
+  const orbs = new Image();
+  orbs.onload = () => {
+    if (!alive) return;
+    const t = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, orbs);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    x.set_orbs(put(t));
+  };
+  if (opts.orbsUrl) orbs.src = opts.orbsUrl;
 
   board.prepend(canvas);
   const size = { bw: 0, bh: 0, l: 0, t: 0, cw: 0, ch: 0 }; // CSS px: 상자, 캔버스 여백, 캔버스 크기
@@ -58,16 +71,24 @@ export async function createBoard3D(board, opts) {
   let Hinv = null;
   let zoom = 1;
   let detail = 1; // 느린 기기에서 해상도를 낮추는 배율
+  let show = null; // 진행 중인 스킬 장면 { done, onBeat, beat, guard }
 
   function layout() {
     const bw = board.clientWidth;
     const bh = board.clientHeight;
     if (!bw || !bh) return;
-    Object.assign(size, { bw, bh, l: bw * PAD.l, t: bh * PAD.t, cw: bw * (1 + PAD.l + PAD.r), ch: bh * (1 + PAD.t + PAD.b) });
-    canvas.style.cssText = `left:${-size.l}px;top:${-size.t}px;width:${size.cw}px;height:${size.ch}px`;
+    if (show) {
+      // 스킬 장면: 캔버스가 화면 전체를 덮고, 판은 원래 있던 그 자리에서 시작한다
+      const r = board.getBoundingClientRect();
+      Object.assign(size, { bw, bh, l: r.left, t: r.top, cw: window.innerWidth, ch: window.innerHeight });
+      canvas.style.cssText = 'left:0;top:0;width:100%;height:100%';
+    } else {
+      Object.assign(size, { bw, bh, l: bw * PAD.l, t: bh * PAD.t, cw: bw * (1 + PAD.l + PAD.r), ch: bh * (1 + PAD.t + PAD.b) });
+      canvas.style.cssText = `left:${-size.l}px;top:${-size.t}px;width:${size.cw}px;height:${size.ch}px`;
+    }
     // PC 는 1.5배 이상으로 그려 줄여 보여 준다 (가는 금선이 자글거리지 않게)
     let k = Math.min(Math.max(window.devicePixelRatio || 1, opts.phone ? 1 : 1.5), 2) * Math.min(Math.max(zoom, 1), 2) * detail;
-    const cap = opts.phone ? 1.5e6 : 3.4e6;
+    const cap = opts.phone ? 1.5e6 : show ? 2.8e6 : 3.4e6;
     k = Math.min(k, Math.sqrt(cap / (size.cw * size.ch)));
     const w = Math.max(2, Math.round(size.cw * k));
     const h = Math.max(2, Math.round(size.ch * k));
@@ -115,12 +136,42 @@ export async function createBoard3D(board, opts) {
     drawn = t;
     clock += dt;
     dirty = false;
-    busy = !!x.frame(clock, dt);
+    draw(dt);
     screens.set(new Float32Array(memory(), x.unit_screen(), screens.length));
     opts.onMove(unitAt);
   }
+  function draw(dt) {
+    const f = x.frame(clock, dt);
+    busy = !!(f & 1);
+    if (f & 2) {
+      readH();
+      opts.onView?.();
+    }
+    if (!show) return;
+    const at = x.cine_state();
+    if (at >= 3 && !show.beat) {
+      show.beat = true;
+      show.onBeat?.();
+    }
+    if (at === 4 && !show.leaving) {
+      show.leaving = true;
+      show.onLeave?.();
+    }
+    if (!at) endShow();
+  }
+  /** 장면 끝: 캔버스를 판으로 돌려놓고 그 자리에서 바로 한 장 그린다 (빈 화면이 끼지 않게) */
+  function endShow() {
+    const { done, guard } = show;
+    clearTimeout(guard);
+    show = null;
+    board.prepend(canvas);
+    layout();
+    x.frame(clock, 0);
+    done();
+  }
   /** 계속 느리면 해상도 -> 반사 / 그림자 순서로 낮춘다 */
   function watch(gap) {
+    if (show) return void (slow = { n: 0, sum: 0 });
     if (gap > 250) return void (slow = { n: 0, sum: 0 });
     slow.n++;
     slow.sum += gap;
@@ -220,6 +271,48 @@ export async function createBoard3D(board, opts) {
       dirty = true;
     },
     burst: (r, c, kind, team) => x.burst(r, c, kind, team),
+    /** 사람이 고른 시점: el = 기울기(도), az = 좌우 돌림(도), zoom, px / py = 옮김(상자 크기에 대한 비율) */
+    view(v, snap = false) {
+      x.view(v.el, v.az, v.zoom, v.px, v.py, snap ? 1 : 0);
+      if (snap && size.bw) {
+        readH();
+        opts.onView?.();
+      }
+      dirty = true;
+    },
+    /** 스킬 장면 준비: 이때부터 판의 변화(옮겨진 말, 장애물, 연막 등)를 장면이 보여 줄 때까지 붙잡아 둔다 */
+    armScene({ kind, team, res = -1, real = -1, units = [], cells = [] }) {
+      x.cine_arm(kind, team, res, real);
+      for (const i of units) x.cine_unit(i);
+      for (const [r, c] of cells) x.cine_cell(r, c);
+    },
+    /** 준비한 장면을 stage 안에서 화면 전체로 보여 준다. 끝나면 풀리는 Promise */
+    playScene(stage, on = {}) {
+      if (show || !size.bw || !x.cine_play()) return Promise.resolve(false);
+      return new Promise((resolve) => {
+        const done = () => resolve(true);
+        // 화면이 가려져 그리기가 멈춰도 게임이 붙잡히지 않도록
+        const guard = setTimeout(() => {
+          if (!show) return;
+          x.cine_skip();
+          x.frame(clock, 0.25);
+          for (let i = 0; i < 6 && x.cine_state(); i++) x.frame((clock += 0.25), 0.25);
+          if (!show.beat) show.onBeat?.();
+          endShow();
+        }, 8000);
+        show = { done, guard, ...on };
+        stage.prepend(canvas);
+        layout();
+        draw(0);
+      });
+    },
+    skipScene: () => x.cine_skip(),
+    dropScene: () => x.cine_arm(-1, 0, -1, -1),
+    /** 돌아오는 움직임 없이 그 자리에서 끝낸다 */
+    endScene() {
+      x.cine_arm(-1, 0, -1, -1);
+      if (show) endShow();
+    },
     /** 판에 딱 붙는 평면 층의 CSS 변환 (층의 크기는 칸 폭 cell px 기준의 납작한 판) */
     planeTransform(cell) {
       if (!H) return 'none';
@@ -276,6 +369,11 @@ export async function createBoard3D(board, opts) {
       alive = false;
       cancelAnimationFrame(raf);
       canvas.remove();
+      if (show) {
+        clearTimeout(show.guard);
+        show.done();
+        show = null;
+      }
     },
   };
   layout();

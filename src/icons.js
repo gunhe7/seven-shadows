@@ -12,6 +12,10 @@ export const ICONS = {
     icon(`<path d="M6.5 4h11a2 2 0 0 1 2 2v1.5h-3M6.5 4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V6a2 2 0 0 1 2-2" ${L}/><path d="M8 9h6.5M8 12.5h6.5M8 16h4" ${L}/>`),
   zoomIn: () => icon(`<circle cx="10.5" cy="10.5" r="6.5" ${L}/><path d="M15.5 15.5L20.5 20.5M10.5 7.5v6M7.5 10.5h6" ${L}/>`),
   zoomOut: () => icon(`<circle cx="10.5" cy="10.5" r="6.5" ${L}/><path d="M15.5 15.5L20.5 20.5M7.5 10.5h6" ${L}/>`),
+  tiltUp: () => icon(`<path d="M5 20.5h14l-2-9H7z" ${L}/><path d="M12 8.5v-6M9 5.2l3-3 3 3" ${L}/>`),
+  tiltDown: () => icon(`<path d="M3.5 20.5h17l-3-5.5h-11z" ${L}/><path d="M12 3v8M9 8.2l3 3 3-3" ${L}/>`),
+  viewHome: () => icon(`<path d="M5.2 9.2A7.5 7.5 0 1 1 4.5 13" ${L}/><path d="M4.6 4.5v5h5" ${L}/>`),
+  close: () => icon(`<path d="M6 6l12 12M18 6L6 18" ${L} stroke-width="2.4"/>`),
   download: () => icon(`<path d="M12 3.5v11M7.5 10l4.5 4.5 4.5-4.5" ${L}/><path d="M4.5 15.5v2.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-2.5" ${L}/>`),
   gear: () =>
     icon(`<path d="M12 2.8l1.6 2.3 2.7-.7.6 2.7 2.6 1-1 2.6 1.8 2.1-2.3 1.6.2 2.8-2.8.2-1.1 2.6-2.5-1.3-2.5 1.3-1.1-2.6-2.8-.2.2-2.8L4 13.8l1.8-2.1-1-2.6 2.6-1 .6-2.7 2.7.7z" fill="currentColor"/><circle cx="12" cy="12" r="3.2" fill="#0d0a18"/>`),
@@ -84,7 +88,7 @@ export const CARD_TINT = {
 // 구슬 그림: public/assets/orbs-arcane.webp (5 x 3칸, C++ 유리구 렌더러로 구움 - tools/bake-orbs.html). 순서는 orbart.js 의 ORB_ORDER.
 // 절대 주소로 만든다: CSS 변수 안의 상대 주소는 그 변수를 쓰는 스타일시트(assets/) 기준으로 풀려 경로가 틀어진다.
 export const asset = (name) => new URL(`${import.meta.env.BASE_URL}assets/${name}`, document.baseURI).href;
-const ORB_URL = asset('orbs-arcane.webp');
+export const ORB_URL = asset('orbs-arcane.webp');
 /** 홈 / 게임 배경 그림 (사용자 제공 그림에서 잘라 낸 달, 성, 두건 인물) */
 export const ART_URL = asset('home-art.webp');
 export const SHADOW_URLS = { blue: asset('shadow-blue.webp'), red: asset('shadow-red.webp') };

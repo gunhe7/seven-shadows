@@ -4,12 +4,14 @@ import { CONFIG, DECK_SIZE } from './config.js';
 import { planCoin, animateCoin } from './coin.js';
 import { guideHTML, bindGuide } from './guide.js';
 import { createBoard3D, FLAG, MARK } from './board3d.js';
+import { createBoardCam } from './boardcam.js';
+import { isSkill, sceneSpec, sceneText } from './cine.js';
 import { loadForge } from './forge.js';
 import { playIntro } from './intro.js';
 import * as Cloud from './cloud.js';
 import { HOME_HTML, bindHome, emblem, vsHTML, resultHTML, playResult } from './home.js';
 import { rankOf } from './rank.js';
-import { sfx, coinSound, isMuted, setMuted, initMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
+import { sfx, skillSound, coinSound, isMuted, setMuted, initMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
 import {
   N,
   COL_LABELS,
@@ -54,7 +56,7 @@ import {
   cardPlayable,
   scanCount,
 } from './cards.js';
-import { ICONS, CARD_ICON, CARD_TINT, logIcon, orbStyle, ART_URL, GAME_BG_URL, CELL_URLS, SHADOW_URLS } from './icons.js';
+import { ICONS, CARD_ICON, CARD_TINT, logIcon, orbStyle, ART_URL, ORB_URL, GAME_BG_URL, CELL_URLS, SHADOW_URLS } from './icons.js';
 
 const MEMO = ['', 'X', '?', '!'];
 const MEMO_CLASS = ['', 'memo-x', 'memo-q', 'memo-e'];
@@ -171,10 +173,11 @@ const BOARD_FRAME = (() => {
 })();
 /** 칸 위치 CSS 변수 */
 const hp = (r, c) => `--r:${r};--c:${c};--o:${r & 1}`;
+const axisMark = (d) => `<svg class="ax" viewBox="0 0 16 16" aria-hidden="true"><path d="${d}"/></svg>`;
 const AXES = [
-  ['row', '가로'],
-  ['q', '사선 \\'],
-  ['s', '사선 /'],
+  ['row', `가로${axisMark('M1.5 8h13')}`],
+  ['q', `사선${axisMark('M4.4 1.8l7.2 12.4')}`],
+  ['s', `사선${axisMark('M11.6 1.8L4.4 14.2')}`],
 ];
 
 // 그림자 말: 보내 준 두건 망토 그림(청/적) + 두건 속 빛나는 눈(깜빡임) + 가슴 보석 반짝임
@@ -246,18 +249,20 @@ const GOTHIC_BG = (cls, p) => /* html */ `
 
 // -- 홈 배경: 네 개의 그림자 실루엣 ------------
 const FIG ='M60 0C86 0 102 22 102 50c0 18-8 31-17 39l37 22 14 300H-14L0 111l37-22c-9-8-17-21-17-39C20 22 34 0 60 0z';
-/** 구슬 도감 카드 목록 (홈 도감 화면 / 게임 안 도감 창 공용) */
+/** 능력 카드의 앞면: 발동 장면의 큰 카드와 도감이 함께 쓴다 */
+const cardFace = (type, tail = '') => {
+  const d = CARD_DEFS[type];
+  return `
+    <div class="cc-name">${d.name}</div>
+    <div class="cc-art"><span class="cc-orb">${CARD_ICON[type]}</span></div>
+    <div class="cc-type">${INFO_TYPES.has(type) ? '정보 구슬' : '전술 구슬'}${tail}</div>
+    <div class="cc-desc"><span>${d.desc}</span></div>`;
+};
+/** 구슬 도감 카드 목록 (홈 도감 화면 / 게임 안 도감 창 공용). 누르면 발동 장면처럼 크게 나온다 */
 const CODEX_CARDS = () =>
-  Object.entries(CARD_DEFS)
-    .map(
-      ([t, d]) => `
-    <article class="codex-card" style="${orbStyle(t)}">
-      <div class="codex-art"><span class="orb">${CARD_ICON[t]}</span><span class="codex-count">x${CONFIG.DECK[t]}</span></div>
-      <div class="codex-body"><b>${d.name}</b><p>${d.desc}</p></div>
-    </article>`,
-    )
+  Object.keys(CARD_DEFS)
+    .map((t) => `<article class="cutin-card cx-card" data-codex="${t}" style="${orbStyle(t)}" tabindex="0" role="button" aria-label="${CARD_DEFS[t].name} 크게 보기">${cardFace(t, ` ${CONFIG.DECK[t]}개`)}</article>`)
     .join('');
-
 // -- 보랏빛 달밤 테마 (참고 그림 기반) --------------------------
 /** 8방향 별 (긴 가지 4 + 짧은 가지 4) 경로, 중심 (0,0) */
 function starPath(long, short, inner) {
@@ -337,7 +342,8 @@ ${HOME_HTML(isMuted() ? ICONS.soundOff() : ICONS.soundOn())}
     <section class="stage" id="stage">
       <p class="hint" id="hint"></p>
       <div class="stage-row">
-      <div class="board-tools" id="boardTools"></div>
+      <div class="scan-tools" id="scanTools"></div>
+      <div class="board-cam" id="boardCam"></div>
       <div class="arena" id="arena">
         <div class="col-labels">${[...COL_LABELS].map((ch) => `<span>${ch}</span>`).join('')}</div>
         <div class="row-labels">${Array.from({ length: N }, (_, i) => `<span>${i + 1}</span>`).join('')}</div>
@@ -379,6 +385,7 @@ ${HOME_HTML(isMuted() ? ICONS.soundOff() : ICONS.soundOn())}
 </section>
 
 <div id="curtain" class="overlay curtain hidden"><div class="curtain-inner"><span class="curtain-bar"></span><h2></h2><p></p><span class="btn primary">준비 완료</span></div></div>
+<div id="cine" class="cine hidden" aria-live="polite"></div>
 <div id="cutin" class="cutin hidden" aria-live="polite"></div>
 <div id="turnBanner" class="turn-banner hidden" aria-live="polite"></div>
 <div id="modal" class="overlay hidden"><div class="alert"><h3></h3><p></p><div class="alert-btns"></div></div></div>
@@ -400,7 +407,7 @@ ${HOME_HTML(isMuted() ? ICONS.soundOff() : ICONS.soundOn())}
     <label class="set-row"><span><b>소리</b><small>끄면 배경음과 효과음이 모두 꺼집니다</small></span><input type="checkbox" id="setSound" /><i class="set-sw"></i></label>
     <div class="set-vol"><span><b>배경음</b><small>Shadow Stalker</small></span><input type="range" id="setBgmVol" min="0" max="100" step="1" /><output id="setBgmVal"></output></div>
     <div class="set-vol"><span><b>효과음</b><small>구슬, 이동, 처형 등의 소리</small></span><input type="range" id="setSfxVol" min="0" max="100" step="1" /><output id="setSfxVal"></output></div>
-    <label class="set-row"><span><b>능력 발동 연출</b><small>상대가 구슬을 쓸 때 화면 가운데에 크게 보여 주기</small></span><input type="checkbox" id="setCutin" /><i class="set-sw"></i></label>
+    <label class="set-row"><span><b>능력 발동 연출</b><small>나와 상대가 구슬을 쓸 때 카메라가 판으로 날아가 보여 주기</small></span><input type="checkbox" id="setCutin" /><i class="set-sw"></i></label>
     <label class="set-row"><span><b>턴 시작 표시</b><small>내 턴 / 상대 턴 큰 글씨</small></span><input type="checkbox" id="setBanner" /><i class="set-sw"></i></label>
         <label class="set-row"><span><b>3D 판</b><small>느린 기기에서는 끄면 가벼운 평면 판으로 바뀝니다</small></span><input type="checkbox" id="setBoard3d" /><i class="set-sw"></i></label>
     <section class="set-code hidden" id="setCode">
@@ -467,6 +474,7 @@ export function createUI(root, ctl) {
     hudClock: $('#hudClock'),
     turnClock: $('#turnClock'),
     cutin: $('#cutin'),
+    cine: $('#cine'),
     turnBanner: $('#turnBanner'),
     codexSheet: $('#codexSheet'),
 
@@ -479,7 +487,8 @@ export function createUI(root, ctl) {
     tray: $('#tray'),
     dock: $('#wheelDock'),
     arena: $('#arena'),
-    boardTools: $('#boardTools'),
+    scanTools: $('#scanTools'),
+    boardCam: $('#boardCam'),
     oppWheel: $('#oppWheel'),
     oppWheelLabel: $('#oppWheelLabel'),
     oppNext: $('#oppNext'),
@@ -577,6 +586,7 @@ export function createUI(root, ctl) {
   });
   let b3 = null;
   let b3Starting = false;
+  const cam = createBoardCam({ area: el.arena.parentElement, board: el.board, box: el.boardCam, icons: ICONS, b3: () => b3 });
   async function start3D() {
     if (b3 || b3Starting || !prefOn('board3d')) return;
     b3Starting = true;
@@ -584,8 +594,13 @@ export function createUI(root, ctl) {
       const b = await createBoard3D(el.board, {
         phone: window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900,
         envUrl: GAME_BG_URL,
+        orbsUrl: ORB_URL,
         visible: () => !el.game.classList.contains('hidden'),
         onMove: placeUnitTags,
+        onView() {
+          el.plane.style.transform = b3 ? b3.planeTransform(parseFloat(el.game.style.getPropertyValue('--cell')) || 60) : '';
+          place3DTags();
+        },
         onLost: stop3D,
       });
       if (!prefOn('board3d')) b?.destroy();
@@ -599,6 +614,7 @@ export function createUI(root, ctl) {
     if (!b3) return;
     el.game.classList.add('board-3d');
     fit();
+    cam.apply(true);
     render();
   }
   function stop3D() {
@@ -1147,8 +1163,14 @@ export function createUI(root, ctl) {
         ${n === null ? '' : cost(n)}<span class="gb-ic">${icon}</span><b>${label}</b><small>${sub}</small>
       </button>`;
     const playable = armed && cardPlayable(s, me, armed.type);
-    const hero = armed
-      ? `<button class="gbtn hero ${playable ? 'live' : ''} ${ui.tool === 'card' ? 'active' : ''}" data-act="use" style="${orbStyle(armed.type)}">
+    const hero = armed && ui.tool === 'card'
+      ? `<button class="gbtn hero cancel" data-act="cancel" style="${orbStyle(armed.type)}">
+          <span class="gb-orb">${CARD_ICON[armed.type]}<i>${ICONS.close()}</i></span>
+          <span class="gb-hero-text"><small>${CARD_DEFS[armed.type].name}</small><b>사용 취소</b><em>구슬은 남습니다</em></span>
+          <kbd>Esc</kbd>
+        </button>`
+      : armed
+      ? `<button class="gbtn hero ${playable ? 'live' : ''}" data-act="use" style="${orbStyle(armed.type)}">
           <span class="gb-orb">${CARD_ICON[armed.type]}</span>
           <span class="gb-hero-text"><small>12시 구슬</small><b>${CARD_DEFS[armed.type].name}</b><em>${playable ? '눌러서 사용' : '쓸 대상 없음'}</em></span>
           ${cost(0)}
@@ -1401,6 +1423,8 @@ export function createUI(root, ctl) {
     el.oppNext.textContent = s.phase === 'placement' ? '배치 중' : '턴 뒤 / 구슬 / 사용자';
   }
 
+  /** 고르는 중에는 언제나 보이는 취소 단추 (Esc, 판에서 오른쪽 누르기와 같다) */
+  const CANCEL = `<button class="hint-x" data-act="cancel" title="취소 (Esc 또는 오른쪽 누르기)">${ICONS.close()}<span>취소</span></button>`;
   function renderHint(s, interact) {
     let h = '';
     if (s.phase === 'setup') {
@@ -1422,12 +1446,12 @@ export function createUI(root, ctl) {
       h = `<b>배치 순서</b>아래 패널에서 누가 먼저 원판에 구슬을 놓을지 고르세요.`;
     } else if (s.phase === 'placement') {
       h = ui.pending
-        ? `<b>${CARD_DEFS[ui.pending.type].name}</b>놓을 원판 빈 칸을 고르세요.<span class="esc">Esc 취소</span>`
+        ? `<b>${CARD_DEFS[ui.pending.type].name}</b>놓을 원판 빈 칸을 고르세요.${CANCEL}`
         : '<b>배치</b>보유 구슬 1개를 원판 빈 칸에 끌어다 놓으세요. 칸 색 = 그 구슬을 쓸 사람.';
     } else if (ui.memoMode) {
       h = '메모 모드 - 상대 말을 누를 때마다 X, ?, ! 순으로 바뀝니다.';
     } else if (ui.tool === 'slot') {
-      h = `<b>${CARD_DEFS[ui.pending.type].name}</b>놓을 원판 칸을 고르세요. 구슬이 있는 칸이면 교체되고 빠진 구슬은 내 덱으로 들어갑니다 (12시 칸 제외).<span class="esc">Esc 취소</span>`;
+      h = `<b>${CARD_DEFS[ui.pending.type].name}</b>놓을 원판 칸을 고르세요. 구슬이 있는 칸이면 교체되고 빠진 구슬은 내 덱으로 들어갑니다 (12시 칸 제외).${CANCEL}`;
     } else if (ui.tool === 'card') {
       const def = CARD_DEFS[ui.card.type];
       const d = ui.card.data;
@@ -1436,10 +1460,10 @@ export function createUI(root, ctl) {
       if (ui.card.type === 'scan') h += ` (${(d.ids || []).length}/${scanCount(s, s.current)})`;
       if (ui.card.type === 'lineScan')
         h += `<span class="seg">${AXES.map(([a, label]) => `<button class="${ui.lineAxis === a ? 'on' : ''}" data-axis="${a}">${label}</button>`).join('')}</span>`;
-      h += '<span class="esc">Esc 취소</span>';
+      h += CANCEL;
     } else if (ui.tool === 'execute') {
       h = ui.selected ? `<b>처형</b>${ui.selected}가 공격할 상대 말을 고르세요.` : '<b>처형</b>공격할 내 말을 고르세요.';
-      h += '<span class="esc">Esc 취소</span>';
+      h += CANCEL;
     } else if (s.armed && !ui.selected) {
       h = `<b>${CARD_DEFS[s.armed.type].name}</b>12시 구슬의 능력을 쓸 수 있습니다. 아래 금색 버튼을 누르세요. 구슬은 원판에 남습니다.`;
     } else if (s.ap <= 0) {
@@ -1635,9 +1659,18 @@ export function createUI(root, ctl) {
   function playFxEvents(evs, vw, s, markSpun) {
     let spun = false;
     for (const ev of evs) {
-      // 상대(로컬 대전은 누구든)가 구슬 능력을 쓰면 큰 컷인으로 보여 준다
-      const big = prefOn('cutin') && ['scan', 'card', 'swap'].includes(ev.type) && ev.card && (s.mode === 'hotseat' || ev.player !== vw);
-      if (big) cutin(ev);
+      // 구슬 능력: 3D 판에서는 누가 쓰든 카메라가 날아가는 장면으로, 상대가 쓰면 그 앞에 큰 카드를 먼저
+      const skill = prefOn('cutin') && isSkill(ev);
+      const foe = s.mode === 'hotseat' || ev.player !== vw;
+      const spec = skill && sceneReady() ? sceneSpec(s, ev, vw, seat(ev.player)) : null;
+      const big = skill && (foe || !!spec);
+      if (big) {
+        const name = CARD_DEFS[ev.card].name;
+        const job = { ev, spec, card: foe, text: spec && sceneText(s, ev, vw, s.mode === 'ai' ? '컴퓨터' : '상대', josa) };
+        if (spec && vw === ev.player && ev.type === 'scan') job.after = () => toast(`${name} - ${infoText(ev.card, ev.result)}`, 'good');
+        cutin(job);
+        if (spec) continue; // 결과와 빛은 장면이 보여 준다
+      }
       if (ev.type === 'execute') sfx(ev.hit ? 'hit' : 'miss');
       else if (ev.type === 'load') sfx(ev.replaced ? 'replace' : 'place');
       else if (EVENT_SFX[ev.type] && !big) sfx(EVENT_SFX[ev.type]); // 컷인이 뜨면 컷인 소리로 대신한다
@@ -1969,53 +2002,22 @@ export function createUI(root, ctl) {
     if (ui.card.type === 'zoneScan') return playSelected({ r, c });
   }
 
-  // -- 휴대폰: 판 확대 / 이동 + 판 위 도구(확대 버튼, 라인 방향, 확인) --
+  // -- 손가락 화면: 스캔 방향과 확인 단추 --
   const TOUCH = () => document.documentElement.classList.contains('phone-land');
-  const zoom = { z: 1, x: 0, y: 0 };
-  let zoomSharp = 0;
-  function applyZoom() {
-    const a = el.arena;
-    if (!a) return;
-    const row = a.parentElement;
-    // 확대한 만큼만 옆으로 움직일 수 있게 묶는다
-    const mx = ((zoom.z - 1) * a.offsetWidth) / 2;
-    const my = ((zoom.z - 1) * a.offsetHeight) / 2;
-    zoom.x = Math.max(-mx, Math.min(mx, zoom.x));
-    zoom.y = Math.max(-my, Math.min(my, zoom.y));
-    a.style.transform = zoom.z === 1 ? '' : `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.z})`;
-    row.classList.toggle('zoomed', zoom.z > 1);
-    clearTimeout(zoomSharp);
-    zoomSharp = setTimeout(() => b3?.setZoom(zoom.z), 260); // 손을 떼면 확대한 크기에 맞춰 선명하게 다시 그린다
-    const lab = el.game.querySelector('[data-zoom-label]');
-    if (lab) lab.textContent = `${Math.round(zoom.z * 100)}%`;
-  }
-  function setZoom(z) {
-    zoom.z = Math.max(1, Math.min(3, Math.round(z * 100) / 100));
-    if (zoom.z === 1) zoom.x = zoom.y = 0;
-    applyZoom();
-  }
   function renderBoardTools(s) {
-    const box = el.boardTools;
+    const box = el.scanTools;
     if (!box) return;
     const line = s && ui.tool === 'card' && ui.card && canInteract() && ['lineScan', 'zoneScan'].includes(ui.card.type);
     const axis = line && ui.card.type === 'lineScan' ? AXES.find(([a]) => a === ui.lineAxis) : null;
     const sig = `${line}|${axis ? axis[0] : ''}|${!!ui.hover}`;
     if (box.dataset.sig === sig) return;
     box.dataset.sig = sig;
-    box.innerHTML = `
-      <div class="bt-zoom">
-        <button class="bt-btn" data-zoom="out" title="축소">${ICONS.zoomOut()}</button>
-        <button class="bt-btn bt-pct" data-zoom="reset" data-zoom-label title="원래 크기">${Math.round(zoom.z * 100)}%</button>
-        <button class="bt-btn" data-zoom="in" title="확대">${ICONS.zoomIn()}</button>
-      </div>
-      ${
-        line
-          ? `<div class="bt-scan">
+    box.innerHTML = line
+      ? `<div class="bt-scan">
         ${axis ? `<button class="bt-btn bt-axis" data-axis-next>방향 바꾸기<b>${axis[1]}</b></button>` : ''}
         <button class="bt-btn bt-ok" data-scan-ok ${ui.hover ? '' : 'disabled'}>${ui.hover ? '여기에 사용' : '판을 눌러 위치 고르기'}</button>
       </div>`
-          : ''
-      }`;
+      : '';
   }
 
   function cardClick(s, r, c, u) {
@@ -2104,66 +2106,6 @@ export function createUI(root, ctl) {
         if (u && !own) playSelected({ target: u.id });
         return;
     }
-  }
-
-  // 휴대폰 판 확대: 두 손가락으로 벌리고 오므리기, 확대된 상태에서 한 손가락으로 끌어 옮기기
-  {
-    const row = el.arena.parentElement;
-    let g = null; // 진행 중인 손짓
-    let panned = 0; // 끌기 직후의 '누르기'는 무시한다
-    const dist = (a, b) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
-    row.addEventListener(
-      'touchstart',
-      (e) => {
-        if (!TOUCH()) return;
-        const t = e.touches;
-        if (t.length === 2) g = { kind: 'pinch', d0: dist(t[0], t[1]), z0: zoom.z, x0: zoom.x, y0: zoom.y };
-        else if (t.length === 1 && zoom.z > 1) g = { kind: 'pan', sx: t[0].clientX, sy: t[0].clientY, x0: zoom.x, y0: zoom.y, moved: false };
-      },
-      { passive: true },
-    );
-    row.addEventListener(
-      'touchmove',
-      (e) => {
-        if (!g || !TOUCH()) return;
-        const t = e.touches;
-        if (g.kind === 'pinch' && t.length === 2) {
-          e.preventDefault();
-          const z = Math.max(1, Math.min(3, (g.z0 * dist(t[0], t[1])) / g.d0));
-          zoom.z = z;
-          zoom.x = (g.x0 * z) / g.z0;
-          zoom.y = (g.y0 * z) / g.z0;
-          if (z === 1) zoom.x = zoom.y = 0;
-          applyZoom();
-        } else if (g.kind === 'pan' && t.length === 1) {
-          const dx = t[0].clientX - g.sx;
-          const dy = t[0].clientY - g.sy;
-          if (!g.moved && Math.hypot(dx, dy) < 10) return;
-          e.preventDefault();
-          g.moved = true;
-          zoom.x = g.x0 + dx;
-          zoom.y = g.y0 + dy;
-          applyZoom();
-        }
-      },
-      { passive: false },
-    );
-    const end = (e) => {
-      if (!g) return;
-      if (g.kind === 'pinch' || g.moved) panned = performance.now();
-      if (g.kind === 'pinch') zoom.z = Math.round(zoom.z * 100) / 100;
-      if (!e.touches.length) g = null;
-      applyZoom();
-    };
-    row.addEventListener('touchend', end);
-    row.addEventListener('touchcancel', end);
-    el.board.addEventListener(
-      'click',
-      (e) => {
-        if (performance.now() - panned < 350) e.stopImmediatePropagation();
-      },
-      true,
-    );
   }
 
   el.board.addEventListener('click', (e) => {
@@ -2436,7 +2378,7 @@ export function createUI(root, ctl) {
       guide.reset();
       return el.rules.classList.remove('hidden');
     }
-    if (t.hasAttribute('data-open-codex')) return el.codexSheet.classList.remove('hidden');
+    if (t.hasAttribute('data-open-codex')) return openCodex();
 
     if (t.hasAttribute('data-close-codex')) return el.codexSheet.classList.add('hidden');
     if (t.hasAttribute('data-close-rules')) return el.rules.classList.add('hidden');
@@ -2457,10 +2399,7 @@ export function createUI(root, ctl) {
       return render();
     }
     if (t.hasAttribute('data-scan-ok')) return confirmPreview();
-    if (t.dataset.zoom) {
-      const z = t.dataset.zoom;
-      return setZoom(z === 'in' ? zoom.z + 0.5 : z === 'out' ? zoom.z - 0.5 : 1);
-    }
+    if (t.dataset.cam) return cam.press(t.dataset.cam);
     if (t.id === 'menuBtn') {
       plainAlert();
       const ranked = ctl.match()?.kind === 'ranked' && S_().phase !== 'over';
@@ -2487,6 +2426,8 @@ export function createUI(root, ctl) {
         return ctl.act({ type: 'end' });
       case 'use':
         return startUse();
+      case 'cancel':
+        return cancelSelection();
       case 'skip':
         ui.card = null;
         ui.tool = 'move';
@@ -2512,6 +2453,50 @@ export function createUI(root, ctl) {
   el.codexSheet.addEventListener('click', (e) => {
     if (e.target === el.codexSheet) el.codexSheet.classList.add('hidden');
   });
+
+  // -- 구슬 도감: 발동 장면의 카드를 C++ 렌더러로 한 장씩 찍어 붙인다. 안 되는 기기는 CSS 카드 그대로 --
+  const faces = new Map(); // 구슬 종류와 크기 -> 그림 주소
+  async function castCodex(box) {
+    const grid = box.querySelector('.codex-grid');
+    grid.classList.add('casting'); // 그리는 동안은 자리를 비워 두고, 한 장씩 뒤집혀 나온다
+    await cast(box).catch(() => {});
+    grid.classList.remove('casting');
+  }
+  async function cast(box) {
+    const f = await forgeReady;
+    if (!f || f.dead) return;
+    for (const card of box.querySelectorAll('.cx-card:not(.cast)')) {
+      const type = card.dataset.codex;
+      const id = `${type}|${card.offsetWidth}x${card.offsetHeight}`;
+      if (!card.offsetWidth) return; // 그사이 닫혔다
+      if (!faces.has(id)) {
+        const url = await f.face(card, type).catch(() => null);
+        if (!url) return;
+        faces.set(id, url);
+      }
+      card.style.setProperty('--face', `url('${faces.get(id)}')`);
+      card.classList.add('cast');
+    }
+  }
+  function openCodex() {
+    el.codexSheet.classList.remove('hidden');
+    castCodex(el.codexSheet);
+  }
+  for (const box of [el.codex, el.codexSheet]) {
+    const pick = (e) => {
+      const card = e.target.closest('.cx-card');
+      if (card && !cutinRunning) cutin({ view: card.dataset.codex });
+    };
+    box.addEventListener('click', pick);
+    box.addEventListener('keydown', (e) => ['Enter', ' '].includes(e.key) && e.target.closest('.cx-card') && (e.preventDefault(), e.stopPropagation(), pick(e)));
+    // 마우스를 따라 기울어지고 빛이 흐른다
+    box.addEventListener('pointermove', (e) => {
+      const card = e.target.closest('.cx-card');
+      if (!card || e.pointerType !== 'mouse') return;
+      const r = card.getBoundingClientRect();
+      setVars(card, { '--mx': ((e.clientX - r.left) / r.width).toFixed(3), '--my': ((e.clientY - r.top) / r.height).toFixed(3) });
+    });
+  }
 
   initMusic(); // 배경음: 첫 입력 때 시작
 
@@ -2686,13 +2671,21 @@ export function createUI(root, ctl) {
 
   const guide = bindGuide(el.rules, () => {
     el.rules.classList.add('hidden');
-    el.codexSheet.classList.remove('hidden');
+    openCodex();
   });
   el.rules.addEventListener('click', (e) => {
     if (e.target === el.rules) el.rules.classList.add('hidden');
   });
 
   document.addEventListener('keydown', (e) => {
+    if (cutinRunning) {
+      // 카드나 장면이 나오는 동안 단축키는 넘기기만 한다
+      if (['Escape', 'Enter', ' '].includes(e.key)) {
+        e.preventDefault();
+        cutinSkip?.();
+      }
+      return;
+    }
     if (e.key === 'Escape') {
       el.modal.classList.add('hidden');
       if (coinPending) coinPending();
@@ -2704,6 +2697,12 @@ export function createUI(root, ctl) {
       return cancelSelection();
     }
     const k = e.key.toLowerCase();
+    if (e.target.closest?.('input, textarea')) return;
+    if (!el.game.classList.contains('hidden') && !root.querySelector('.overlay:not(.hidden)')) {
+      if (k === '+' || k === '=') return cam.press('in');
+      if (k === '-') return cam.press('out');
+      if (k === '0') return cam.press('home');
+    }
     if (k === 'm' && isPlayer(V_().viewer)) {
       ui.memoMode = !ui.memoMode;
       return render();
@@ -2971,12 +2970,54 @@ export function createUI(root, ctl) {
   const cutinQueue = [];
   let cutinRunning = null; // 진행 중이면 끝날 때 풀리는 Promise
   let cutinSkip = null;
-  if (import.meta.env.DEV) Object.assign(window, { __cutin: cutin, __banner: turnBanner });
-  function cutin(ev) {
-    cutinQueue.push(ev);
+  let sceneHeld = false; // 엔진이 판의 변화를 붙잡아 두고 장면을 기다리는 중
+  const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /** 지금 3D 장면을 보여 줄 수 있는지 */
+  const sceneReady = () => !!b3 && !calm() && !document.hidden && !el.game.classList.contains('hidden');
+  if (import.meta.env.DEV) Object.assign(window, { __cutin: (ev) => cutin({ ev, card: true }), __banner: turnBanner });
+  /** job = { ev, card(큰 카드), spec(3D 장면), text, after } 또는 { view(도감에서 고른 구슬) } */
+  function cutin(job) {
+    if (cutinQueue.viewing) cutinSkip?.(); // 도감 카드를 보고 있었으면 닫는다
+    if (job.spec && !sceneHeld) {
+      b3.armScene(job.spec); // 판이 먼저 바뀌어 보이지 않게 바로 붙잡는다
+      job.armed = sceneHeld = true;
+    }
+    cutinQueue.push(job);
     if (!cutinRunning) cutinRunning = runCutins();
   }
-  /** 치환 장면: 고른 두 말이 화면 가운데에서 크게 엇갈려 자리를 바꾼다 + 보드의 두 말 강조 */
+  /** 3D 스킬 장면: 캔버스가 화면을 덮고, 카메라가 판 위로 날아갔다가 돌아온다 */
+  async function playScene({ ev, spec, text, armed }) {
+    if (!sceneReady()) {
+      b3?.dropScene();
+      sceneHeld = false;
+      return;
+    }
+    if (!armed) b3.armScene(spec);
+    sceneHeld = true;
+    const def = CARD_DEFS[ev.card];
+    el.cine.className = `cine t${teamSide(ev.player)}`;
+    el.cine.innerHTML = `
+      <i class="cn-bar top"></i><i class="cn-bar bottom"></i>
+      <div class="cn-cap" style="${orbStyle(ev.card)}">
+        <span class="cn-orb">${CARD_ICON[ev.card]}</span>
+        <span class="cn-name"><small>${whoName(S_(), ev.player)}의 구슬</small><b>${def.name}</b></span>
+      </div>
+      ${text ? `<p class="cn-result ${text.tone}"><b>${text.main}</b><span>${text.sub}</span></p>` : ''}
+      <span class="cn-skip">누르면 넘어갑니다</span>`;
+    const hush = skillSound(ev.card, spec.res);
+    const done = b3.playScene(el.cine, { onBeat: () => el.cine.classList.add('beat'), onLeave: () => el.cine.classList.add('leave') });
+    cutinSkip = () => {
+      cutinSkip = null;
+      hush();
+      el.cine.classList.add('leave');
+      b3?.skipScene();
+    };
+    await done;
+    cutinSkip = null;
+    sceneHeld = false;
+    el.cine.className = 'cine hidden';
+    el.cine.innerHTML = '';
+  }  /** 치환 장면: 고른 두 말이 화면 가운데에서 크게 엇갈려 자리를 바꾼다 + 보드의 두 말 강조 */
   async function swapScene(ev) {
     const s = S_();
     const mine = meOf(s);
@@ -3014,26 +3055,28 @@ export function createUI(root, ctl) {
   const cutinIdle = () => cutinRunning || Promise.resolve();
   async function runCutins() {
     while (cutinQueue.length) {
-      const ev = cutinQueue.shift();
-      const def = CARD_DEFS[ev.card];
+      const job = cutinQueue.shift();
+      const { ev, spec, view } = job;
+      const type = view || ev.card;
+      const def = CARD_DEFS[type];
       if (!def) continue;
-      const kind = INFO_TYPES.has(ev.card) ? '정보 구슬' : '전술 구슬';
+      if (!view && !job.card) {
+        await playScene(job);
+        job.after?.();
+        continue;
+      }
+      cutinQueue.viewing = !!view;
       const live = !!forge && !forge.dead; // 금속 / 유리 카드 (C++). 안 되는 기기는 기존 카드
-      el.cutin.className = `cutin p${ev.player}${live ? ' fg' : ''}`;
-      sfx('cutin');
+      el.cutin.className = `cutin ${view ? 'view' : `p${ev.player}`}${live ? ' fg' : ''}`;
+      sfx(view ? 'draw' : 'cutin');
       el.cutin.innerHTML = `
         <div class="cutin-band"></div>
-        <div class="cutin-who"><small>${playerName(ev.player)}</small><b>발동</b></div>
-        <div class="cutin-card" style="${orbStyle(ev.card)}">
-          <div class="cc-name">${def.name}</div>
-          <div class="cc-art"><span class="cc-orb">${CARD_ICON[ev.card]}</span></div>
-          <div class="cc-type">${kind}</div>
-          <div class="cc-desc">${def.desc}</div>
-        </div>
-        <div class="cutin-skip">누르면 넘어갑니다</div>`;
-      if (live) await forge.card(el.cutin, { type: ev.card, side: teamSide(ev.player) }).catch(() => el.cutin.classList.remove('fg'));
+        ${view ? '' : `<div class="cutin-who"><small>${playerName(ev.player)}</small><b>발동</b></div>`}
+        <div class="cutin-card" style="${orbStyle(type)}">${cardFace(type)}</div>
+        <div class="cutin-skip">${view ? '누르면 닫힙니다' : '누르면 넘어갑니다'}</div>`;
+      if (live) await forge.card(el.cutin, { type, side: view ? 2 : teamSide(ev.player) }).catch(() => el.cutin.classList.remove('fg'));
       await new Promise((done) => {
-        const t = setTimeout(done, ev.type === 'swap' ? 1700 : 2600);
+        const t = view ? 0 : setTimeout(done, spec ? 1450 : ev.type === 'swap' ? 1700 : 2600);
         cutinSkip = () => {
           clearTimeout(t);
           done();
@@ -3041,17 +3084,22 @@ export function createUI(root, ctl) {
       });
       cutinSkip = null;
       // 치환: 카드 뒤에 두 말이 자리를 맞바꾸는 장면 (진짜든 가짜든 똑같이 보여 준다)
-      if (ev.type === 'swap') await swapScene(ev);
+      const flat = !spec && !view && ev.type === 'swap';
+      if (flat) await swapScene(ev);
       el.cutin.classList.add('out');
-      if (live && ev.type !== 'swap') forge.cardLeave();
+      if (live && !flat) forge.cardLeave();
+      const scene = spec && playScene(job); // 카드가 흩어지는 동안 카메라는 이미 움직인다
       await new Promise((r) => setTimeout(r, 260));
       if (live) forge.cardEnd();
+      el.cutin.className = 'cutin hidden';
+      el.cutin.innerHTML = '';
+      cutinQueue.viewing = false;
+      await scene;
+      job.after?.();
     }
-    el.cutin.className = 'cutin hidden';
-    el.cutin.innerHTML = '';
     cutinRunning = null;
   }
-  el.cutin.addEventListener('click', () => cutinSkip && cutinSkip());
+  for (const node of [el.cutin, el.cine]) node.addEventListener('click', () => cutinSkip && cutinSkip());
 
   // -- 공개 API -------------------------------
   function reset() {
@@ -3064,12 +3112,21 @@ export function createUI(root, ctl) {
     el.fxSvg.innerHTML = '';
     el.log.innerHTML = '';
     el.dock.innerHTML = '';
-    cutinQueue.length = 0;
-    if (cutinSkip) cutinSkip();
+    stopShow();
+    cam.fresh();
     setClock(0);
     closeOverlays();
   }
+  /** 카드와 장면을 그 자리에서 끝낸다 (홈으로 나가거나 새 판을 시작할 때) */
+  function stopShow() {
+    cutinQueue.length = 0;
+    if (cutinSkip) cutinSkip();
+    b3?.endScene();
+    sceneHeld = false;
+    el.cine.classList.add('hidden');
+  }
   function closeOverlays() {
+    stopShow();
     el.modal.classList.add('hidden');
 
     el.curtain.classList.add('hidden');
@@ -3085,6 +3142,7 @@ export function createUI(root, ctl) {
     if (name === 'menu') homeView('main');
     if (name === 'menu') forgeReady.then((f) => f && !f.dead && !el.menu.classList.contains('hidden') && f.home(el.menu));
     else forge?.homeEnd();
+    if (name === 'codex') castCodex(el.codex);
     if (name === 'game') {
       start3D();
       requestAnimationFrame(fit);

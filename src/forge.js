@@ -16,6 +16,7 @@ const VIOLET_HOT = [0.78, 0.6, 1.0];
 const TEAM = [
   { tint: [0.05, 0.26, 1.0], hot: [0.5, 0.82, 1.0] },
   { tint: [1.0, 0.05, 0.08], hot: [1.0, 0.58, 0.36] },
+  { tint: [0.3, 0.07, 1.0], hot: [0.8, 0.62, 1.0] }, // 도감: 어느 편도 아닌 보랏빛
 ];
 const phone = () => window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900;
 const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -556,6 +557,78 @@ async function start() {
   // ================================================================ 능력 발동 카드
   /** 카드 모서리 덩굴무늬 (왼쪽 위 하나, 72 x 72) */
   const VINE = 'M4 70V22C4 11 11 4 22 4H70M12 60C12 44 17 40 26 41C34 42 34 54 26 53C21 52 22 46 26 47M60 12C44 12 40 17 41 26C42 34 54 34 53 26C52 21 46 22 47 26M14 32C15 21 21 15 32 14M20 40C22 28 28 22 40 20';
+  /** 카드 앞면: 금테, 구슬, 이름표, 설명. r = 카드 상자 (화면 px), front = 조각마다 붙일 묶음 */
+  function cardFront(cardEl, type, r, { u, small, mob, cut, front }) {
+    const { tint, hot } = ORB_ART[type];
+    const mid = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    // 앞면: 금테 + 흑요석 바탕 + 덩굴무늬
+    plate(r, { u, fill: FILL.obsidian, beads: 1, cut, ...front, seed: 0.35, shadow: 0 });
+    const inset = u * 11.6 + 1;
+    const vr = { left: r.left + inset, top: r.top + inset, width: r.width - inset * 2, height: r.height - inset * 2 };
+    const vs = small ? 0.62 : 0.86;
+    const at = (sel) => cardEl.querySelector(sel).getBoundingClientRect();
+    const grow = (b, d, e = d) => ({ left: b.left - d, top: b.top - e, width: b.width + d * 2, height: b.height + e * 2 });
+    const name = at('.cc-name');
+    const art = at('.cc-art');
+    const kind = at('.cc-type');
+    const desc = at('.cc-desc');
+    plate(name, { u: small ? 0.5 : 0.62, fill: FILL.enamel, cut: [name.height * 0.32, name.height / 2], tint: tint.map((v) => 0.03 + v * 0.8), hot2: hot, ...front, z: 3, seed: 0.8 });
+    plate(art, { u: small ? 0.56 : 0.7, fill: FILL.sanctum, cut: [18, 18], tint, hot2: hot, circle: Math.min(art.width, art.height) * 0.445, ...front, z: 2, seed: 0.1, shadow: 0.9 });
+    plate(desc, { u: small ? 0.46 : 0.58, fill: FILL.parchment, cut: [10, 10], ...front, z: 3, seed: (type.length * 0.37) % 1, shadow: 0.9 });
+    plate(kind, { u: small ? 0.32 : 0.4, fill: FILL.enamel, cut: [kind.height * 0.4, kind.height / 2], tint: tint.map((v) => 0.02 + v * 0.35), hot2: hot, ...front, z: 5, seed: 0.9, shadow: 1 });
+    carve(`vines${Math.round(vr.height)}`, vr, (c) => {
+      c.lineWidth = 2.1;
+      for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+        c.save();
+        c.translate(sx > 0 ? 0 : vr.width, sy > 0 ? 0 : vr.height);
+        c.scale(sx * vs * (sy > 0 ? 1 : 0.62), sy * vs * (sy > 0 ? 1 : 0.62)); // 아래쪽은 글을 가리지 않게 작게
+        c.stroke(new Path2D(VINE));
+        STAR4(c, 9, 9, 9, 3.4);
+        c.restore();
+      }
+    }, { bevel: 2.2, rim: 0.8, shadow: 0.9, ...front, z: 6 });
+    // 옆구리와 위아래 보석
+    const gem = small ? 7 : 9.5;
+    for (const [gx, gy] of [[r.left + inset * 0.5, mid.y], [r.right - inset * 0.5, mid.y], [mid.x, r.top + inset * 0.5], [mid.x, r.bottom - inset * 0.5]])
+      plate({ left: gx - gem, top: gy - gem, width: gem * 2, height: gem * 2 }, { u: 0.27, fill: FILL.enamel, cut: [gem, gem], tint, hot2: hot, glow: [...tint.map((v) => v * 0.6), 7], ...front, z: 8, pad: 22 });
+    const R = Math.min(art.width, art.height) * (small ? 0.35 : 0.345);
+    add({ kind: KIND.glow, ...front, bill: 1, x: px(art.left + art.width / 2), y: py(art.top + art.height / 2), z: 14, hw: R * 2.1, hh: R * 2.1, a: [4], tint: tint.map((v) => v * 0.55), hot2: tint });
+    add({ kind: KIND.orb, tex: api.orbGlyph(type), type: ORB_ORDER.indexOf(type), ...front, bill: 1, x: px(art.left + art.width / 2), y: py(art.top + art.height / 2), z: 34, hw: R * 1.1, hh: R * 1.1, a: [mob ? 16 : 30, 0.5, 0, mob ? 2 : 4], c: [1.3 / (R * K)], tint, hot2: hot, hot: 0.75, hotT: 0.75 });
+    text(cardEl.querySelector('.cc-name'), { mat: MAT.ivory, bevel: 0.09, rim: 0.05, ...front, z: 6 });
+    text(cardEl.querySelector('.cc-type'), { bevel: 0.09, rim: 0.04, ...front, z: 7 });
+    text(cardEl.querySelector('.cc-desc'), { mat: MAT.ink, bevel: 0, soft: 0, rim: 0, shadow: 0, pad: 3, ...front, z: 4, k: Math.max(texK(), 2.4) });
+  }
+  /** 도감용: 카드 앞면을 그림 한 장으로 찍는다. 화면 장면이 그려지는 동안에는 기다린다. 돌려주는 값은 그림 주소 */
+  api.face = async (cardEl, type) => {
+    await fonts([...cardEl.querySelectorAll('.cc-name, .cc-type, .cc-desc')], 500);
+    for (const k of ['relief', 'plate', 'glow', 'orb']) x.warm(KIND[k]);
+    await new Promise((r) => setTimeout(r, 0)); // 한 장 찍을 때마다 화면에 숨 쉴 틈을 준다
+    for (let i = 0; step && i < 200; i++) await new Promise((r) => setTimeout(r, 100));
+    if (step || api.dead || !cardEl.offsetWidth) return null;
+    const r = cardEl.getBoundingClientRect();
+    const own = new Set(cache.keys());
+    const pad = 26;
+    const k = Math.min(2, Math.max(1.5, window.devicePixelRatio || 1));
+    center = null;
+    O = { left: r.left - pad, top: r.top - pad, w: r.width + pad * 2, h: r.height + pad * 2 };
+    K = k;
+    Object.assign(canvas, { width: Math.round(O.w * k), height: Math.round(O.h * k) });
+    x.begin(SCENE.flat, O.w, O.h, 0);
+    const opt = { u: 0.92, small: r.width < 300, mob: false, cut: [14, 14], front: { group: GROUP.fix } };
+    plate(r, { u: opt.u, edge: 1, cut: opt.cut, shadow: 0.9, pad: 24 });
+    cardFront(cardEl, type, r, opt);
+    x.frame(4, canvas.width, canvas.height);
+    const out = Object.assign(document.createElement('canvas'), { width: canvas.width, height: canvas.height });
+    out.getContext('2d').drawImage(canvas, 0, 0);
+    // 이 카드만 쓴 글자 텍스처는 바로 버린다
+    for (const [id, c] of cache)
+      if (!own.has(id) && !id.startsWith('keep:')) {
+        x.drop(c.tex);
+        cache.delete(id);
+      }
+    const blob = await new Promise((done) => out.toBlob(done, 'image/webp', 0.94));
+    return blob && URL.createObjectURL(blob);
+  };
   api.card = async (host, { type, side }) => {
     const cardEl = host.querySelector('.cutin-card');
     x.warm(KIND.glow);
@@ -594,42 +667,7 @@ async function start() {
         c.lineWidth = s * 0.022;
         for (const q of [0.3, 0.42]) c.beginPath(), c.arc(s / 2, s / 2, s * q, 0, 7), c.stroke();
       }, { bevel: s * 0.05, soft: 2, rim: 1.2, group: GROUP.back });
-      // 앞면: 금테 + 흑요석 바탕 + 덩굴무늬
-      plate(r, { u, fill: FILL.obsidian, beads: 1, cut, ...front, seed: 0.35, shadow: 0 });
-      const inset = u * 11.6 + 1;
-      const vr = { left: r.left + inset, top: r.top + inset, width: r.width - inset * 2, height: r.height - inset * 2 };
-      const vs = small ? 0.62 : 0.86;
-      const at = (sel) => cardEl.querySelector(sel).getBoundingClientRect();
-      const grow = (b, d, e = d) => ({ left: b.left - d, top: b.top - e, width: b.width + d * 2, height: b.height + e * 2 });
-      const name = at('.cc-name');
-      const art = at('.cc-art');
-      const kind = at('.cc-type');
-      const desc = at('.cc-desc');
-      plate(name, { u: small ? 0.5 : 0.62, fill: FILL.enamel, cut: [name.height * 0.32, name.height / 2], tint: tint.map((v) => 0.03 + v * 0.8), hot2: hot, ...front, z: 3, seed: 0.8 });
-      plate(art, { u: small ? 0.56 : 0.7, fill: FILL.sanctum, cut: [18, 18], tint, hot2: hot, circle: Math.min(art.width, art.height) * 0.445, ...front, z: 2, seed: 0.1, shadow: 0.9 });
-      plate(desc, { u: small ? 0.46 : 0.58, fill: FILL.parchment, cut: [10, 10], ...front, z: 3, seed: (type.length * 0.37) % 1, shadow: 0.9 });
-      plate(kind, { u: small ? 0.32 : 0.4, fill: FILL.enamel, cut: [kind.height * 0.4, kind.height / 2], tint: tint.map((v) => 0.02 + v * 0.35), hot2: hot, ...front, z: 5, seed: 0.9, shadow: 1 });
-      carve(`vines${Math.round(vr.height)}`, vr, (c) => {
-        c.lineWidth = 2.1;
-        for (const [sx, sy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
-          c.save();
-          c.translate(sx > 0 ? 0 : vr.width, sy > 0 ? 0 : vr.height);
-          c.scale(sx * vs * (sy > 0 ? 1 : 0.62), sy * vs * (sy > 0 ? 1 : 0.62)); // 아래쪽은 글을 가리지 않게 작게
-          c.stroke(new Path2D(VINE));
-          STAR4(c, 9, 9, 9, 3.4);
-          c.restore();
-        }
-      }, { bevel: 2.2, rim: 0.8, shadow: 0.9, ...front, z: 6 });
-      // 옆구리와 위아래 보석
-      const gem = small ? 7 : 9.5;
-      for (const [gx, gy] of [[r.left + inset * 0.5, mid.y], [r.right - inset * 0.5, mid.y], [mid.x, r.top + inset * 0.5], [mid.x, r.bottom - inset * 0.5]])
-        plate({ left: gx - gem, top: gy - gem, width: gem * 2, height: gem * 2 }, { u: 0.27, fill: FILL.enamel, cut: [gem, gem], tint, hot2: hot, glow: [...tint.map((v) => v * 0.6), 7], ...front, z: 8, pad: 22 });
-      const R = Math.min(art.width, art.height) * (small ? 0.35 : 0.345);
-      add({ kind: KIND.glow, ...front, bill: 1, x: px(art.left + art.width / 2), y: py(art.top + art.height / 2), z: 14, hw: R * 2.1, hh: R * 2.1, a: [4], tint: tint.map((v) => v * 0.55), hot2: tint });
-      add({ kind: KIND.orb, tex: api.orbGlyph(type), type: ORB_ORDER.indexOf(type), ...front, bill: 1, x: px(art.left + art.width / 2), y: py(art.top + art.height / 2), z: 34, hw: R * 1.1, hh: R * 1.1, a: [mob ? 16 : 30, 0.5, 0, mob ? 2 : 4], c: [1.3 / (R * K)], tint, hot2: hot, hot: 0.75, hotT: 0.75 });
-      text(cardEl.querySelector('.cc-name'), { mat: MAT.ivory, bevel: 0.09, rim: 0.05, ...front, z: 6 });
-      text(cardEl.querySelector('.cc-type'), { bevel: 0.09, rim: 0.04, ...front, z: 7 });
-      text(cardEl.querySelector('.cc-desc'), { mat: MAT.ink, bevel: 0, soft: 0, rim: 0, shadow: 0, pad: 3, ...front, z: 4, k: Math.max(texK(), 2.4) });
+      cardFront(cardEl, type, r, { u, small, mob, cut, front });
       center = null;
       for (const el of host.querySelectorAll('.cutin-who small')) text(el, { mat: MAT.ivory, bevel: 0.08, rim: 0.05, group: GROUP.slide, delay: 0.18, shadow: 0.9 });
       for (const el of host.querySelectorAll('.cutin-who b')) text(el, { bevel: 0.085, rim: 0.035, soft: 2, slope: 1.1, group: GROUP.slide, delay: 0.1, blur: 7, shadow: 1, glow: [0.13, 0.07, 0.02, 12], pad: 34 });

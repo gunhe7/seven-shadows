@@ -15,6 +15,8 @@ import './board3d.css';
 import './forge.css';
 import './home.css';
 import './guide.css';
+import './cine.css';
+import { isSkill, SCENE_MS, CARD_MS } from './cine.js';
 import { mountRotateNotice } from './mobile.js';
 import { AI_TUNING, CONFIG } from './config.js';
 import { createGame, randomStartUnits } from './state.js';
@@ -196,15 +198,25 @@ function timeoutAction(s) {
   return { type: 'end' };
 }
 
-function startClock() {
+function startClock(extra = 0) {
   if (!state || !ACTIVE.includes(state.phase)) return stopClock();
   if (state.mode === 'ai' && state.current === AI_PLAYER) return stopClock();
   clock.key = seatKey();
-  const grace = net && state.phase === 'play' ? BANNER_MS : 0; // 온라인은 턴 표시가 나오는 동안 시간을 더 준다
+  const grace = net && state.phase === 'play' ? BANNER_MS + extra : 0; // 온라인은 턴 표시(와 앞선 스킬 장면)가 나오는 동안 시간을 더 준다
   const ms = state.phase === 'play' ? TURN_MS : CONFIG.QUICK_SECONDS * 1000; // 구슬 배치는 짧게
   clock.deadline = Date.now() + ms + grace;
   ui.setClock(clock.deadline);
   if (net && net.role === 'host') net.link.send({ t: 'clock', ms: ms + grace, key: clock.key });
+}
+
+/** 구슬 스킬 장면이 나오는 동안은 턴 시간을 쓰지 않는다. 장면은 두 사람 모두 보므로 방장이 똑같이 늘려 준다 */
+const sceneTime = (evs) => evs.filter(isSkill).length * SCENE_MS;
+function extendClock(evs) {
+  const more = sceneTime(evs);
+  if (!more || !clock.key || clock.key !== seatKey()) return;
+  clock.deadline += more;
+  ui.setClock(clock.deadline);
+  if (net && net.role === 'host') net.link.send({ t: 'clock', ms: clock.deadline - Date.now(), key: clock.key });
 }
 
 function stopClock() {
@@ -279,7 +291,9 @@ async function act(action, force = false) {
   if (turnChanged || state.phase === 'over') view.locked = true;
   ui.render();
   ui.playFx(evs);
+  extendClock(evs);
   if (state.phase === 'over') {
+    await ui.cutinIdle();
     await delay(1000);
     if (my === session) finishGame();
     return;
@@ -587,7 +601,8 @@ async function afterOnlineChange(evs) {
   ui.render();
   ui.playFx(evs);
   push(evs);
-  if (ACTIVE.includes(state.phase) && seatKey() !== clock.key) startClock();
+  if (ACTIVE.includes(state.phase) && seatKey() !== clock.key) startClock(evs.some(isSkill) ? SCENE_MS + CARD_MS : 0);
+  else extendClock(evs);
   if (state.phase === 'over') {
     await delay(1000);
     if (my === session) finishGame();

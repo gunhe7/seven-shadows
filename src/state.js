@@ -139,8 +139,7 @@ export const coord = (u) => `[${coordLabel(u.r, u.c)}]`;
 export function lineLabel(axis, index) {
   if (axis === 'row') return `가로 ${index + 1}줄`;
   const cells = lineCells(axis, index);
-  const [r, c] = cells[0] || [0, 0];
-  return `사선 ${axis === 'q' ? '\\' : '/'} ${coordLabel(r, c)}부터 ${cells.length}칸`;
+  return `사선 ${coordLabel(...cells[0])}-${coordLabel(...cells[cells.length - 1])} (${cells.length}칸)`; // 양 끝 칸으로 적으면 판을 돌려 봐도 같은 줄이다
 }
 export const cloneState = (s) => structuredClone(s);
 
