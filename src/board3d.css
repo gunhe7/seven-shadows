@@ -3,7 +3,7 @@
    클래스가 없으면(3D를 못 쓰는 기기 / 설정에서 끔) 기존 2D 판 모양이 그대로 쓰인다.
    ====================================================================== */
 .plane { inset: auto; left: 0; top: 0; width: calc(var(--cell) * 9.5); height: calc(var(--cell) * 8.0829); }
-.plane-labels, #tagLayer { display: none; }
+#tagLayer { display: none; }
 
 #game.board-3d .arena { display: block; }
 #game.board-3d .col-labels, #game.board-3d .row-labels,
@@ -13,19 +13,8 @@
 /* 맨 뒷줄 말의 머리는 판 상자 위로 솟는다: 그 자리도 눌리게 */
 #game.board-3d .board::before { display: block !important; content: ''; position: absolute; inset: -8% 0 0; background: none; border: 0; box-shadow: none; clip-path: none; }
 
-/* -- 판에 누운 층: 석판 테두리에 새긴 좌표, 공격 선 -- */
+/* -- 판에 누운 층: 공격 선 (좌표 글자는 엔진이 석판 테두리에 새긴다) -- */
 #game.board-3d .plane { transform-origin: 0 0; }
-#game.board-3d .plane-labels { display: block; }
-.plane-labels span {
-  position: absolute; width: calc(var(--cell) * 0.5); height: calc(var(--cell) * 0.36); margin: calc(var(--cell) * -0.18) 0 0 calc(var(--cell) * -0.25);
-  display: grid; place-items: center; font-family: 'Cinzel', serif; font-weight: 800; font-size: calc(var(--cell) * 0.27); line-height: 1;
-  color: #e2b466; text-shadow: 0 0.04em 0 rgba(255, 236, 190, 0.35), 0 -0.05em 0.02em #000, 0 0 0.5em rgba(150, 90, 255, 0.55);
-}
-.plane-labels .pl-c { left: calc((var(--i) + 0.5) * var(--cell)); top: calc(var(--cell) * -0.35); }
-.plane-labels .pl-r { left: calc(var(--cell) * -0.38); top: calc((var(--i) * 0.866 + 0.577) * var(--cell)); }
-.flip-board .plane-labels span { rotate: 180deg; }
-.flip-board .plane-labels .pl-c { top: calc(var(--cell) * 8.43); }
-.flip-board .plane-labels .pl-r { left: calc(var(--cell) * 9.88); }
 
 /* -- 말에 붙는 이름표 -- */
 #game.board-3d .unit {

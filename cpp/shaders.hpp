@@ -168,7 +168,13 @@ uniform mat4 uVP; uniform float uFlip; out vec3 vP,vN,vMat; out vec2 vB,vUv;
 void main(){ vB=aPos.xz; vec3 f=vec3(uFlip,1,uFlip); vP=aPos*f; vN=aNrm*f; vMat=aMat; vUv=aUv; gl_Position=uVP*vec4(vP,1); }
 )";
 static const char BOARD_FS[] = NOISE_FN LIGHT_FN BUMP_FN R"(
-in vec3 vP,vN,vMat; in vec2 vB,vUv; out vec4 o; uniform sampler2D uA,uB,uRefl; uniform vec2 uExt,uRes; uniform float uFlip,uReflOn;
+in vec3 vP,vN,vMat; in vec2 vB,vUv; out vec4 o; uniform sampler2D uA,uB,uRefl,uTag; uniform vec2 uExt,uRes; uniform float uFlip,uReflOn;
+// 석판 테두리의 좌표 글자가 놓인 곳: xy = 글자 그림(9 x 2 칸) 자리, z = 글자 상자 안이면 1. 위아래 테두리에 A-I, 왼쪽에 1-9
+vec3 rimAt(vec2 p){ const float S=.46; float j,k; vec2 q;
+  if(abs(p.x)<4.7&&abs(abs(p.y)-4.415)<S*.5){ j=floor(p.x+4.75); q=vec2(p.x-(j-4.25),p.y-4.415*sign(p.y)); k=0.; }
+  else if(abs(p.x+5.105)<S*.5&&abs(p.y)<3.9){ j=floor(p.y/.8660254+4.5); q=vec2(p.x+5.105,p.y-(j-4.)*.8660254); k=1.; }
+  else return vec3(0.);
+  if(max(abs(q.x),abs(q.y))>S*.5) return vec3(0.); if(uFlip<0.) j=8.-j; return vec3((vec2(j,k)+.5+q/S)/vec2(9.,2.),1.); }
 // 옆면의 룬: 칸마다 난수로 획을 골라 그린다
 float rune(vec2 p){ vec2 id=floor(p), f=fract(p)-.5; float h=hash12(id+3.); if(h<.12) return 0.; float d=9.;
   vec2 a=vec2(-.16,-.3),b=vec2(-.16,.3),c=vec2(.16,.3),e=vec2(.16,-.3),m=vec2(0.);
@@ -183,7 +189,11 @@ void main(){
     vec3 Nb=normalize(vec3(n.x,sqrt(max(1.-dot(n,n),.05)),n.y));
     N=normalize(N+vec3(Nb.x,0.,Nb.z)*1.15);
     if(vMat.x<.5){ s.ao=smoothstep(-.13,-.004,vP.y)*.85+.15; s.alb*=mix(.86,1.16,vMat.y); s.rough=clamp(s.rough+(vMat.y-.5)*.06,.06,1.); s.spec=.62; }
-    else s.ao=.8;
+    else { s.ao=.8; // 석판 테두리: 돌을 파내고 채운 금 글자
+      vec3 r=rimAt(vP.xz); vec2 w=fwidth(vP.xz)*(128./.46); float lod=max(log2(max(w.x,w.y))-.6,0.);
+      if(r.z>.5){ vec2 e=vec2(2.2/1152.,2.2/256.); float L=textureLod(uTag,r.xy,lod).r, b=textureLod(uTag,r.xy,lod).g; vec2 g=vec2(textureLod(uTag,r.xy+vec2(e.x,0.),lod).g-textureLod(uTag,r.xy-vec2(e.x,0.),lod).g,textureLod(uTag,r.xy+vec2(0.,e.y),lod).g-textureLod(uTag,r.xy-vec2(0.,e.y),lod).g);
+        float n1=fbm(vB*31.); N=normalize(N-vec3(g.x,0.,g.y)*mix(-1.2,1.5,L)); s.alb=mix(s.alb*(1.-.85*b),vec3(1.,.73,.37)*(.82+.30*n1),L); s.metal=mix(s.metal,1.,L); s.rough=mix(s.rough,.24+.16*n1,L); s.emis=vec3(1.,.66,.28)*L*.13+vec3(.30,.13,.80)*b*(1.-L)*.10; }
+    }
     if(uReflOn>.5){ vec2 sc=gl_FragCoord.xy/uRes+(N.xz-vec2(0.,0.))*vec2(.05,-.05); vec4 r=textureLod(uRefl,sc,s.rough*5.2); refl=r.rgb/max(r.a,.004); ra=clamp(r.a,0.,1.)*step(vMat.x,.5); }
   } else {
     // 석판 옆면: 금 테두리 사이 거친 돌에 빛나는 룬
@@ -328,7 +338,8 @@ void main(){
   if(m<9.||(m>=12.&&m<14.)){ // 상태 표시
     float fr=pow(1.-max(dot(N,V),0.),1.8);
     if(m==4.||(fabric&&!front)) fr=0.;
-    c+=vec3(1.,.78,.36)*fr*real*.50; c+=mix(teamHi,vec3(1.),.5)*fr*(vI.x*.34+vI.y*.12*(.6+.4*sin(uTime*3.)));
+    if(m<1.5) c=mix(c,vec3(1.,.62,.19)*(dot(c,vec3(.35,.45,.20))*1.9+.06),real*(1.-red)*(.50+.45*fr)); // 등만 보이는 내 본체는 옷까지 금빛으로 물든다
+    c+=vec3(1.,.74,.32)*fr*real*(fabric?.30:.50); c+=mix(teamHi,vec3(1.),.5)*fr*(vI.x*.34+vI.y*.12*(.6+.4*sin(uTime*3.)));
     c+=vec3(1.,.10,.06)*(fr*1.6+.10)*vI.z*(.6+.4*sin(uTime*6.));
     if(vI.w>0.){ float g=dot(c,vec3(.3,.5,.2)); c=mix(c,vec3(g)*vec3(.72,.70,.95)+vec3(.03,.025,.06),vI.w*.62); }
   }

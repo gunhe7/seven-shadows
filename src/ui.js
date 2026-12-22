@@ -354,10 +354,6 @@ ${HOME_HTML(isMuted() ? ICONS.soundOff() : ICONS.soundOn())}
           <div class="layer" id="overlayLayer"></div>
           <div class="layer" id="scanLayer"></div>
           <div class="layer plane" id="plane">
-            <div class="plane-labels" aria-hidden="true">
-              ${[...COL_LABELS].map((ch, i) => `<span class="pl-c" style="--i:${i}">${ch}</span>`).join('')}
-              ${Array.from({ length: N }, (_, i) => `<span class="pl-r" style="--i:${i}">${i + 1}</span>`).join('')}
-            </div>
             <svg class="layer fx" id="fxSvg" viewBox="0 0 ${BOARD_W} ${BOARD_H}" preserveAspectRatio="none"></svg>
           </div>
           <div class="layer" id="unitLayer"></div>

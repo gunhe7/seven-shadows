@@ -200,38 +200,45 @@ export async function createBoard3D(board, opts) {
     opts.onLost();
   });
 
-  // 번호 명패의 글자: 말 하나에 한 칸 (8 x 4). R = 또렷한 글자, G = 번진 글자(돋을새김 높이)
-  const FONT = "800 62px Cinzel, 'Times New Roman', serif";
+  // 새긴 글자 그림: 한 칸에 하나씩. R = 또렷한 글자, G = 번진 글자(돋을새김 높이)
+  const FONT = "Cinzel, 'Times New Roman', serif";
   let tagKey = '';
-  let tagTex = null;
-  function drawLabels(names) {
-    const [W, H] = [160, 80];
+  const inks = {}; // 지금 쓰는 그림들
+  function engrave(slot, names, cols, rows, W, H, px, pad) {
     const sheet = (blur) => {
-      const g = Object.assign(document.createElement('canvas'), { width: W * 8, height: H * 4 }).getContext('2d', { willReadFrequently: true });
-      Object.assign(g, { font: FONT, fillStyle: '#fff', textAlign: 'center', textBaseline: 'alphabetic', filter: blur ? `blur(${blur}px)` : 'none' });
+      const g = Object.assign(document.createElement('canvas'), { width: W * cols, height: H * rows }).getContext('2d', { willReadFrequently: true });
+      Object.assign(g, { font: `800 ${px}px ${FONT}`, fillStyle: '#fff', textAlign: 'center', textBaseline: 'alphabetic', filter: blur ? `blur(${blur}px)` : 'none' });
       names.forEach((t, i) => {
         const m = g.measureText(t);
-        const k = Math.min(1, (W - 34) / m.width);
-        g.setTransform(k, 0, 0, 1, (i % 8) * W + W / 2, (i >> 3) * H + H / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+        const k = Math.min(1, (W - pad) / m.width);
+        g.setTransform(k, 0, 0, 1, (i % cols) * W + W / 2, Math.floor(i / cols) * H + H / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
         g.fillText(t, 0, 0);
       });
-      return g.getImageData(0, 0, W * 8, H * 4);
+      return g.getImageData(0, 0, W * cols, H * rows);
     };
     const a = sheet(0);
-    const b = sheet(2.6).data;
+    const b = sheet(px * 0.042).data;
     for (let i = 0; i < b.length; i += 4) [a.data[i], a.data[i + 1], a.data[i + 2], a.data[i + 3]] = [a.data[i + 3], b[i + 3], 0, 255];
-    if (tagTex) gl.deleteTexture(tagTex);
-    tagTex = gl.createTexture();
+    if (inks[slot]) gl.deleteTexture(inks[slot]);
+    const t = (inks[slot] = gl.createTexture());
     gl.activeTexture(gl.TEXTURE6);
-    gl.bindTexture(gl.TEXTURE_2D, tagTex);
+    gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, a);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.generateMipmap(gl.TEXTURE_2D);
-    x.set_tags(put(tagTex));
     dirty = true;
+    return put(t);
   }
+  const drawLabels = (names) => x.set_tags(engrave('tag', names, 8, 4, 160, 80, 62, 34)); // 번호 명패: 말 하나에 한 칸
+  const drawRim = () => x.set_rim(engrave('rim', [...'ABCDEFGHI123456789'], 9, 2, 128, 128, 98, 16)); // 석판 테두리의 좌표
+  /** 글꼴이 늦게 오면 다시 새긴다 */
+  const inFont = (draw) => {
+    draw();
+    document.fonts?.load(`800 62px ${FONT}`, 'AB0123456789').then(() => alive && draw(), () => {});
+  };
+  inFont(drawRim);
 
   const api = {
     canvas,
@@ -257,8 +264,7 @@ export async function createBoard3D(board, opts) {
       const key = names.join();
       if (key === tagKey) return;
       tagKey = key;
-      drawLabels(names);
-      document.fonts?.load(FONT, 'AB0123456789').then(() => alive && key === tagKey && drawLabels(names), () => {}); // 글꼴이 늦게 오면 다시 새긴다
+      inFont(() => key === tagKey && drawLabels(names));
     },
     /** list: [{ r, c, kind, team }] */
     marks(list) {

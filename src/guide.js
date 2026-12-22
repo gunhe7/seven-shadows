@@ -43,18 +43,18 @@ const wheelHTML = () => {
 const ART = {
   goal: () =>
     shot('guide-goal.webp', tag(67.4, 24, '본체', 'gold') + tag(28.4, 33, '본체', 'gold') + tag(86.5, 38, '분신') + tag(8.5, 33, '분신') + note(`상대 말 ${UNITS}개 중 진짜는 ${CONFIG.REALS}개`, '금빛은 설명을 위한 것입니다. 실제로는 모두 똑같아 보입니다.')),
-  setup: () => shot('guide-setup.webp', tag(51.4, 10, '상대 진영', 'red') + tag(55.8, 43, '본체', 'gold') + tag(19.4, 51, '본체', 'gold') + note('빛나는 4줄이 내 진영', '왕관은 나에게만 보입니다.')),
+  setup: () => shot('guide-camp.webp', tag(51.4, 10, '상대 진영', 'red') + tag(55.8, 43, '본체', 'gold') + tag(19.4, 51, '본체', 'gold') + note('빛나는 4줄이 내 진영', '왕관은 나에게만 보입니다.')),
   wheel: wheelHTML,
   turn: () =>
     [
-      shot('guide-move.webp', arrows(480, 920, [186, 352, 262, 262, 324, 392]) + note('말 1칸 이동', '맞닿은 빈칸으로', gems(1))),
+      shot('guide-step.webp', arrows(480, 920, [186, 352, 262, 262, 324, 392]) + note('말 1칸 이동', '맞닿은 빈칸으로', gems(1))),
       shot('guide-draw.webp', note('구슬 뽑기', '내 덱에서 하나', gems(CONFIG.DRAW_AP))),
       shot('guide-load.webp', arrows(480, 920, [356, 232, 414, 330, 350, 448]) + note('원판에 놓기', '원하는 칸에', gems(CONFIG.LOAD_AP))),
     ].join(''),
   scan: () =>
     shot('guide-scan.webp', `<span class="gd-result">${orb('lineScan')}이 줄에 본체 있음</span>` + tag(23.9, 74, '분신 같다', 'dark up') + tag(50, 74, '모르겠다', 'dark up') + tag(76.1, 74, '본체 같다', 'dark up') + note('결과는 쓴 사람만 봅니다', '알아낸 것은 X ? ! 인장으로 남기세요.')),
   execute: () =>
-    shot('guide-aim.webp', tag(30.4, 17.5, '내 말', 'blue') + tag(69.8, 17.5, '상대 말', 'red') + note('맞닿은 상대 말을 처형', `기회는 게임 전체 ${CONFIG.EXECUTE_CHANCES}번`)) +
+    shot('guide-duel.webp', tag(30.4, 17.5, '내 말', 'blue') + tag(69.8, 17.5, '상대 말', 'red') + note('맞닿은 상대 말을 처형', `기회는 게임 전체 ${CONFIG.EXECUTE_CHANCES}번`)) +
     shot('guide-hit.webp', note('본체였다', '상대 본체 1기 처형'), 'good') +
     shot('guide-miss.webp', note('분신이었다', '말만 사라지고 턴 끝'), 'bad'),
   trick: () =>

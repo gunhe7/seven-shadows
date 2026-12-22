@@ -59,7 +59,7 @@ static struct {
 } rt;
 static int quality = 2; // 2 = PC, 1 = 휴대폰, 0 = 느린 기기
 static Tex shadowTex, texA, texB;
-static int shadowFbo = 0, envTex = 0, tagTex = 0, orbTex = 0, emptyVao = 0;
+static int shadowFbo = 0, envTex = 0, tagTex = 0, rimTex = 0, orbTex = 0, emptyVao = 0;
 static bool envReady = false;
 
 // ---------------------------------------------------------------- 도형 버퍼
@@ -131,10 +131,13 @@ struct Unit {
   V3 from{}, to{}, pos{};
   float t = 1, dur = .4f, hop = 0, land = 9, wait = 0, hide = 0; // hide = 스킬 장면에서 카메라를 가려 잠시 사라진 정도
   float sel = 0, pick = 0, targ = 0, ghost = 0, real = 0, dis = 1, leanX = 0, leanZ = 0, phase = 0, smokeT = 0;
+  float face = 0; // 바라보는 쪽 (0 = 보는 사람 쪽, PI = 판 건너편)
   int memo = 0;                               // 지금 보이는 메모 글자
   float memoK = 0, memoTurn = 1, memoLit = 0; // 크기, 뒤집힌 정도, 번쩍임
 };
 static Unit units[MAXU];
+/** 파랑은 언제나 화면 아래쪽에 앉은 사람의 말: 판 건너의 상대를 바라본다 */
+static float ahead(int team) { return team & 1 ? 0 : PI; }
 struct Barrier { bool used, keep; int r, c; float k, phase; };
 static Barrier bars[MAXB];
 struct Mark { int r, c, kind, team; float born; bool keep; };
@@ -347,6 +350,8 @@ EXPORT(init) void init(int q, int hasFloat) {
 EXPORT(set_env) void set_env(int tex) { envTex = tex, envReady = true; }
 /** 번호 명패의 글자 그림 (8 x 4 칸, i번째 말 = i번째 칸. R = 글자, G = 번진 높이) */
 EXPORT(set_tags) void set_tags(int tex) { tagTex = tex; }
+/** 석판 테두리에 새길 좌표 글자 (9 x 2 칸: A-I, 1-9. R = 글자, G = 번진 높이) */
+EXPORT(set_rim) void set_rim(int tex) { rimTex = tex; }
 /** 구슬 13종 그림 (5 x 3 칸, 순서는 orbart.js 의 ORB_ORDER) */
 EXPORT(set_orbs) void set_orbs(int tex) { orbTex = tex; }
 /** 낮출 때만 부른다: 그림자 표본 수와 반사를 줄인다 */
@@ -393,7 +398,7 @@ EXPORT(set_unit) void set_unit(int i, int r, int c, int team, int flags) {
   if (!u.used) {
     if (!(flags & F_ALIVE)) return;
     u = Unit();
-    u.used = true, u.phase = rnd(), u.wait = .15f + i * .028f;
+    u.used = true, u.phase = rnd(), u.wait = .15f + i * .028f, u.face = ahead(team);
     u.pos = u.from = u.to = cellPos(r, c), u.r = r, u.c = c;
   } else if ((u.r != r || u.c != c) && !u.gone) {
     u.from = u.pos, u.from.y = 0, u.to = cellPos(r, c), u.r = r, u.c = c;
@@ -405,6 +410,7 @@ EXPORT(set_unit) void set_unit(int i, int r, int c, int team, int flags) {
     sparks(u.pos + V3{0, .5f, 0}, {1.f, .45f, .15f}, 46, 2.3f, 3.2f, .05f);
     for (int k = 0; k < 8; k++) smoke(u.pos + V3{rnd(-.2f, .2f), rnd(.1f, .8f), rnd(-.2f, .2f)}, {rnd(-.3f, .3f), rnd(.3f, .8f), rnd(-.3f, .3f)}, {.05f, .035f, .09f}, .22f, .5f, rnd(.8f, 1.5f), .55f);
   }
+  if (u.team != team) u.face = ahead(team);
   u.team = team, u.flags = flags;
 }
 EXPORT(marks_begin) void marks_begin() {
@@ -520,13 +526,18 @@ static void stepUnits(float dt) {
     bool smoked = u.flags & F_SMOKED && !(mine && cine.kind == C_SMOKE), tracked = u.flags & F_TRACKED && !(mine && cine.kind == C_TRACK);
     u.ghost = toward(u.ghost, smoked ? 1.f : u.flags & F_EXPOSED ? .55f : 0.f, dt, 6);
     u.hide = toward(u.hide, blocking(i) ? 1.12f : 0.f, dt, 9);
+    // 바라보는 쪽: 평소에는 상대 진영, 스킬 장면의 주인공이면 카메라나 때릴 말 쪽으로 돌아선다
+    float goal = facing(i);
+    goal += 2 * PI * roundf((u.face - goal) / (2 * PI));
+    u.face = toward(u.face, goal, dt, 7);
+    float cf = cosf(u.face), sf = sinf(u.face), lx = u.leanX + play.leanX - .13f, lz = u.leanZ + play.leanZ; // .13 = 셰이더가 늘 주는 기울기. 어느 쪽을 보든 화면에서 같은 쪽으로 기운다
     float squash = 1 - .20f * sinf(clampf(u.land * 3.2f, 0, 1) * PI) * expf(-u.land * 2.f);
     float y = air + u.sel * (.17f + .022f * sinf(now * 3.1f)), dis = clampf(fmaxf(fmaxf(u.dis, play.dis), u.hide), 0, 1.2f);
     V3 at = {u.pos.x + play.off.x, y + play.off.y, u.pos.z + play.off.z};
     y = fmaxf(at.y, 0);
     float real = play.gold < 0 ? u.real : fmaxf(u.real, play.gold), ghost = play.ghost < 0 ? u.ghost : fmaxf(u.ghost, play.ghost);
     Inst& q = instP[nP++];
-    q = {{at.x, at.y, at.z, play.size}, {(float)(u.team & 1), cine.play && cine.kind == C_FINALE && starring(i) ? 2 + real : real, dis, u.phase}, {u.sel + play.glow, u.pick, u.targ, ghost}, {play.yaw, squash, u.leanX + play.leanX, u.leanZ + play.leanZ}};
+    q = {{at.x, at.y, at.z, play.size}, {(float)(u.team & 1), cine.play && cine.kind == C_FINALE && starring(i) ? 2 + real : real, dis, u.phase}, {u.sel + play.glow, u.pick, u.targ, ghost}, {play.yaw + u.face, squash, lx * cf - lz * sf + .13f, lx * sf + lz * cf}};
     instT[nP - 1] = {{q.pos[0], q.pos[1], q.pos[2], 1}, {q.a[0], q.a[1], fmaxf(q.a[2], 1.2f * (1 - play.tag)), q.a[3]}, {q.b[0], q.b[1], q.b[2], q.b[3]}, {(float)i, 0, 0, 0}};
     stepSeal(u, at, dt, play.tag * (1 - clampf(u.hide, 0, 1)));
     // 바닥: 닿은 그림자 + 팀 색 빛 웅덩이
@@ -682,6 +693,7 @@ EXPORT(frame) int frame(float t, float dt) {
   glUniform1i(pBoard.u[U_A], 3), glUniform1i(pBoard.u[U_B], 4), glUniform1i(pBoard.u[U_Refl], 2);
   glActiveTexture(3), glBindTexture(GL_TEXTURE_2D, texA.id);
   glActiveTexture(4), glBindTexture(GL_TEXTURE_2D, texB.id);
+  glActiveTexture(6), glBindTexture(GL_TEXTURE_2D, rimTex);
   mBoard.draw(1);
   glEnable(GL_BLEND), glDepthMask(0);
   pDecal.use();

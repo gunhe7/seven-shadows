@@ -213,6 +213,28 @@ inline void buildPiece(Builder& b) {
     b.grid(s, nu, nv, true);
     b.smoothNormals(is);
   }
+  // -- 등: 어깨 덮개를 여미는 보석, 등을 타고 내려오는 띠와 그 위의 별 문장 (앞쪽 좌표로 만들고 반 바퀴 돌린다)
+  {
+    int s0 = b.m.nv, is = b.m.ni;
+    b.part();
+    const int nu = 7, nv = 12;
+    for (int j = 0; j < nv; j++)
+      for (int i = 0; i < nu; i++) {
+        float v = (float)j / (nv - 1), x = (float)i / (nu - 1) * 2 - 1, w = mixf(.060f, .112f, v);
+        float y = .585f - v * .395f * (1 + (1 - fabsf(x)) * .10f), k = clampf((.67f - y) / .545f, 0, 1);
+        float r = .165f + .275f * powf(k, 1.35f) + .055f * sinf(PI * clampf(k * 2.1f, 0, 1)) + .014f;
+        b.vtx({x * w, y, sqrtf(fmaxf(r * r - x * x * w * w, 0)) * .94f + .010f * (1 - x * x)}, x, v, M_STOLE, fminf((1 - fabsf(x)) * w, (1 - v) * .4f), 1.f);
+      }
+    b.grid(s0, nu, nv, true);
+    b.smoothNormals(is);
+    b.star({0, .405f, .287f}, .088f, .135f, .036f, M_GOLD, -.30f);
+    b.octa({0, .632f, .286f}, {.092f, .104f, .030f}, M_GOLD, -.70f);
+    b.octa({0, .637f, .300f}, {.056f, .068f, .042f}, M_GEM, -.70f);
+    for (int i = s0; i < b.m.nv; i++) {
+      Vtx& q = b.m.v[i];
+      q.p.x = -q.p.x, q.p.z = -q.p.z, q.n.x = -q.n.x, q.n.z = -q.n.z;
+    }
+  }
   // -- 두건: 고리 네 개를 부드럽게 이은 곡면, 얼굴이 위를 보도록 뒤로 젖힌다
   const V3 pivot = {0, .70f, 0};
   const float pitch = -.36f;
@@ -223,7 +245,7 @@ inline void buildPiece(Builder& b) {
         {{{0, 1.165f, .165f}, {.095f, 1.10f, .15f}, {.205f, .97f, .12f}, {.295f, .785f, .085f}, {.225f, .69f, .09f}, {.11f, .655f, .1f}, {0, .645f, .105f}}},
         {{{0, 1.215f, .0f}, {.105f, 1.135f, -.01f}, {.215f, .99f, -.03f}, {.285f, .80f, -.05f}, {.215f, .69f, -.05f}, {.105f, .655f, -.04f}, {0, .645f, -.03f}}},
         {{{0, 1.175f, -.165f}, {.085f, 1.105f, -.165f}, {.17f, .97f, -.18f}, {.215f, .82f, -.185f}, {.16f, .72f, -.17f}, {.08f, .685f, -.155f}, {0, .675f, -.15f}}},
-        {{{0, 1.06f, -.275f}, {.012f, 1.04f, -.275f}, {.025f, .98f, -.275f}, {.03f, .90f, -.27f}, {.02f, .82f, -.26f}, {.01f, .79f, -.255f}, {0, .78f, -.25f}}},
+        {{{0, 1.06f, -.275f}, {0, 1.04f, -.275f}, {0, .98f, -.275f}, {0, .90f, -.27f}, {0, .82f, -.26f}, {0, .79f, -.255f}, {0, .78f, -.25f}}}, // 뒤통수의 솔기: 양쪽이 맞닿아 닫힌다
     };
     b.part();
     int is = b.m.ni, s = b.m.nv;
@@ -237,16 +259,18 @@ inline void buildPiece(Builder& b) {
         for (int d = 0; d < 4; d++) {
           int kk = k - 1 + d;
           if (kk < 0) q[d] = hoodRingAt(R[0], t) * 2 - hoodRingAt(R[1], t);
-          else q[d] = hoodRingAt(R[kk > 4 ? 4 : kk], t);
+          else q[d] = hoodRingAt(R[kk > 4 ? 3 : kk], t);
+          if (kk > 4) q[d].x = -q[d].x; // 솔기를 넘어 반대쪽으로 이어지게: 뒤통수가 둥글다
         }
         V3 p = catmull(q[0], q[1], q[2], q[3], w - k);
         // 천이 접힌 결
-        float wr = .006f * sinf(t * 2 * PI * 7 + w * 1.3f) * smooth(.4f, 2.f, w);
+        float wr = .006f * sinf(t * 2 * PI * 7 + w * 1.3f) * smooth(.4f, 2.f, w) * smooth(4.f, 3.3f, w);
         p.x += wr * (p.x > 0 ? 1.f : -1.f), p.y += wr;
-        b.vtx(tilt(p), t * 2 * PI, w * .25f, M_CLOTH, w * .125f, 1.f);
+        b.vtx(tilt(p), t * 2 * PI, w * .25f, M_CLOTH, fminf(w * .125f, (4 - w) * .46f), 1.f);
       }
     b.grid(s, nu, nv);
     b.smoothNormals(is, nu);
+    for (int i = b.m.nv - nu; i < b.m.nv; i++) b.m.v[i].n = norm({0, b.m.v[i].n.y, b.m.v[i].n.z});
   }
   // -- 두건 속 어둠과 눈
   auto ball = [&](V3 c, V3 r, float mat, float roll, int nu, int nv) {
@@ -266,7 +290,7 @@ inline void buildPiece(Builder& b) {
   ball({.080f, .835f, .19f}, {.050f, .0165f, .016f}, M_EYE, .36f, 13, 7);
   ball({-.080f, .835f, .19f}, {.050f, .0165f, .016f}, M_EYE, -.36f, 13, 7);
   // -- 이마의 별 / 가슴 보석과 금 받침
-  b.star(tilt({0, 1.122f, .305f}), .070f, .125f, .034f, M_GOLD, pitch - .74f);
+  b.star(tilt({0, 1.106f, .278f}), .070f, .125f, .034f, M_GOLD, pitch - .74f);
   b.octa({0, .605f, .268f}, {.090f, .130f, .032f}, M_GOLD, -.38f);
   b.octa({0, .610f, .282f}, {.056f, .086f, .046f}, M_GEM, -.38f);
   // -- 옆으로 흩날리는 띠

@@ -96,6 +96,19 @@ static bool starring(int i) {
 }
 /** 마지막 장면이 끝날 때까지 서 있어야 하는, 방금 처형된 말인가 */
 static bool fallen(int i) { return cine.play && cine.kind == C_FINALE && cine.real == 1 && i == cine.id[0]; }
+/** 이 말이 바라볼 쪽 (y축 각도). 때리는 말은 맞는 말을, 주인공은 카메라를 본다. 누구인지 모르는 장면에서는 아무도 움직이지 않는다 */
+static float facing(int i) {
+  float rest = ahead(units[i].team);
+  bool crowd = (cine.kind == C_SMOKE || cine.kind == C_TRACK) && cine.n > 1, hit = cine.kind == C_SHOCK || (cine.kind == C_FINALE && cine.real == 1);
+  if (!cine.play || cine.t >= cine.end || crowd) return rest;
+  for (int j = 0; j < cine.n; j++) {
+    if (cine.id[j] != i) continue;
+    if (j != 1 || !hit) return 0;
+    V3 d = (cine.kind == C_SHOCK ? flat(units[cine.id[0]].from) : who(0)) - who(1);
+    return cine.t > (cine.kind == C_SHOCK ? cine.beat : cine.hit + .45f) ? rest : atan2f(d.x, d.z);
+  }
+  return rest;
+}
 /** 카메라와 주인공 사이를 막고 선 말인가 */
 static bool blocking(int i) {
   if (!cine.play || cine.k < .25f || starring(i)) return false;
@@ -382,7 +395,7 @@ static void sceneSwap(V3 col) {
       V3 o = who(j) - m, q = m + rotY(o, turn) * (1 + .75f * h);
       q.y = h * (.62f + .26f * (j ? 1 : -1) * sinf(turn * .5f));
       Act& w = act[cine.id[j]];
-      w.off = q - who(j), w.yaw = turn * 1.5f, w.glow = 1.1f * h, w.tag = tag, w.dis = .40f * h * h, w.leanX = .25f * h;
+      w.off = q - who(j), w.yaw = 6 * PI * s, w.glow = 1.1f * h, w.tag = tag, w.dis = .40f * h * h, w.leanX = .25f * h;
       V3 tc = TEAM[cine.team];
       if (h > .1f) {
         spark(q + up(rnd(.1f, 1.1f)), V3{rnd(-.3f, .3f), rnd(-.2f, .5f), rnd(-.3f, .3f)}, rnd() < .5f ? tc : col, rnd(.03f, .07f), rnd(.35f, .75f), 0);
@@ -448,7 +461,7 @@ static void sceneShock(V3 col) {
   }
   Act& w = act[cine.id[0]];
   if (cine.t < cine.beat) {
-    w.off = at - from + up(y), w.yaw = q * 5 * PI, w.leanX = d.z * .9f * hump(q) + .3f * sinf(q * 19) * hump(q), w.leanZ = -d.x * .9f * hump(q), w.glow = 1.2f * hump(q), w.tag = clampf(1 - q * 6, 0, 1) + clampf((q - .9f) * 10, 0, 1);
+    w.off = at - from + up(y), w.yaw = q * 4 * PI, w.leanX = d.z * .9f * hump(q) + .3f * sinf(q * 19) * hump(q), w.leanZ = -d.x * .9f * hump(q), w.glow = 1.2f * hump(q), w.tag = clampf(1 - q * 6, 0, 1) + clampf((q - .9f) * 10, 0, 1);
     if (q > 0) {
       V3 b = at + up(y + .5f);
       spark(b + V3{rnd(-.25f, .25f), rnd(-.4f, .4f), rnd(-.25f, .25f)}, {rnd(-.3f, .3f), rnd(-.2f, .3f), rnd(-.3f, .3f)}, col, rnd(.03f, .07f), rnd(.3f, .7f), 0);
