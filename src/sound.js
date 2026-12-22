@@ -1,4 +1,4 @@
-// 효과음: Web Audio API 로 즉석 합성 (오디오 파일 없음)
+// 효과음: Web Audio API 로 즉석 합성 (오디오 파일은 배경음과 시작 음악뿐)
 // 카드 결투 게임처럼 묵직하고 화려하게: 잔향(리버브) + 압축기 위에
 // 금관 화음(톱니파 여러 개 + 필터), 종소리(배음이 어긋난 사인파), 북/충격음(떨어지는 저음 + 잡음)을 겹친다.
 // 브라우저 정책상 첫 클릭 이후에 소리가 난다.
@@ -373,37 +373,43 @@ export function coinSound(impacts) {
   }
 }
 
+// -- 시작 로고 음악 (assets/intro.m4a, 6.4초) --
+const INTRO_URL = new URL(`${import.meta.env.BASE_URL}assets/intro.m4a`, document.baseURI).href;
+let introData = null;
+/** 미리 받아 풀어 둔다. 소리를 꺼 두었으면 받지 않는다 */
+export function loadIntro() {
+  if (muted || !sfxVol) return Promise.resolve(null);
+  introData ||= fetch(INTRO_URL)
+    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
+    .then((b) => ac().decodeAudioData(b))
+    .catch(() => null);
+  return introData;
+}
 /**
- * 시작 로고 소리: 낮은 울림이 차오르다가 hit 초에 북과 금관이 터진다.
- * 브라우저가 누르기 전 소리를 막으면 (설치한 앱은 대개 허용) 조용히 넘어간다. 돌려주는 함수는 소리를 빨리 줄인다.
+ * 시작 음악을 튼다. 브라우저가 누르기 전 소리를 막으면 (설치한 앱은 대개 허용) 조용히 넘어간다.
+ * 늦게 시작하면 그만큼 건너뛰어 그림과 늘 맞는다. 돌려주는 함수는 소리를 빨리 줄인다.
  */
-export async function introSound(hit) {
+export async function introSound() {
   if (muted || !sfxVol) return null;
   const began = performance.now();
   try {
     const c = ac();
     if (!c) return null;
     if (c.state !== 'running') await Promise.race([c.resume(), new Promise((r) => setTimeout(r, 250))]);
-    if (c.state !== 'running') return null;
-    const at = hit - (performance.now() - began) / 1000;
-    const up = Math.max(0.3, at);
-    // 차오름: 깊은 현의 울림 + 멀리서 다가오는 바람
-    for (const [f, v] of [[55, 0.2], [55.6, 0.16], [82.4, 0.08], [110.3, 0.05]]) tone(c, { freq: f, dur: up, type: 'triangle', vol: v, attack: up * 0.9, rev: 0.5 });
-    noise(c, { dur: up, vol: 0.06, freq: 180, to: 1900, q: 1.2, attack: up * 0.92, rev: 0.5, pan: -0.7, panTo: 0.1 });
-    // 타격: 큰 북 + 금속을 때린 울림 + 단조 금관
-    boom(c, { at, vol: 1.3, low: 31, dur: 1.5, rev: 0.55 });
-    noise(c, { at, dur: 0.5, vol: 0.2, type: 'highpass', freq: 2600, to: 5200, attack: 0.002, rev: 0.5 });
-    brass(c, [N.D3 / 2, N.A2, N.D3, N.F3, N.A3], { at: at + 0.01, dur: 2.3, vol: 0.085, bright: 2100, attack: 0.02, rev: 0.6 });
-    bell(c, 293.7, { at, dur: 3, vol: 0.12, rev: 0.7 });
-    // 빛이 글자를 훑고 갈 때의 반짝임
-    [N.D6, N.A5, N.F5].forEach((f, i) => bell(c, f, { at: at + 0.62 + i * 0.16, dur: 1.5, vol: 0.026, pan: i * 0.4 - 0.4, rev: 0.8 }));
+    const buf = c.state === 'running' && (await loadIntro());
+    if (!buf) return null;
+    const src = c.createBufferSource();
+    const vol = c.createGain();
+    src.buffer = buf;
+    vol.gain.value = 0.85 * sfxVol;
+    src.connect(vol).connect(c.destination);
+    const late = (performance.now() - began) / 1000 + (c.outputLatency || c.baseLatency || 0);
+    if (late >= buf.duration) return null;
+    src.start(0, late);
     return () => {
-      const t = c.currentTime;
-      const v = out.gain.value;
-      out.gain.setValueAtTime(v, t);
-      out.gain.linearRampToValueAtTime(0.0001, t + 0.25);
-      out.gain.setValueAtTime(0.0001, t + 3);
-      out.gain.linearRampToValueAtTime(0.52 * sfxVol, t + 3.1);
+      vol.gain.setValueAtTime(vol.gain.value, c.currentTime);
+      vol.gain.linearRampToValueAtTime(0, c.currentTime + 0.35);
+      src.stop(c.currentTime + 0.4);
     };
   } catch {
     return null;

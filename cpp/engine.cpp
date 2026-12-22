@@ -188,7 +188,16 @@ static void sparks(V3 p, V3 col, int n, float sp, float up, float size) {
 }
 
 // ---------------------------------------------------------------- 카메라: 석판의 화면 크기가 지정한 상자에 꼭 맞게
+static struct { V3 eye, at; float fov = 0; } freeCam; // fov = 0 이면 쓰지 않는다
 static void updateCamera() {
+  M4 LV = lookAt(KEY, {0, 0, .2f}, {0, 0, -1});
+  lightVP = perspective(66.f * PI / 180, 1.12f, 5, 21) * LV;
+  if (freeCam.fov > 0) {
+    M4 V = lookAt(eye = freeCam.eye, freeCam.at, {0, 1, 0});
+    camRight = {V.m[0], V.m[4], V.m[8]}, camUp = {V.m[1], V.m[5], V.m[9]};
+    VP = perspective(freeCam.fov, (float)view.w / view.h, .8f, 60) * V;
+    return;
+  }
   V3 at = {0, 0, .1f};
   eye = at + V3{0, sinf(camElev), cosf(camElev)} * camDist;
   M4 V = lookAt(eye, at, {0, 1, 0}), P = perspective(camFov, 1, 8, 60), B = P * V;
@@ -214,8 +223,6 @@ static void updateCamera() {
   M4 F = M4::zero();
   F.m[0] = sx, F.m[5] = sy, F.m[10] = 1, F.m[15] = 1, F.m[12] = tx, F.m[13] = ty;
   VP = F * B;
-  M4 LV = lookAt(KEY, {0, 0, .2f}, {0, 0, -1});
-  lightVP = perspective(66.f * PI / 180, 1.12f, 5, 21) * LV;
 }
 
 static void freeTargets() {
@@ -322,6 +329,11 @@ EXPORT(set_quality) void set_quality(int q) {
 EXPORT(resize) void resize(int w, int h, float bx, float by, float bw, float bh) {
   view.w = w, view.h = h, view.bx = bx, view.by = by, view.bw = bw, view.bh = bh;
   if (w != rt.w || h != rt.h) makeTargets(w, h);
+  updateCamera();
+}
+/** 그림 굽기용 카메라 (tools/bake-guide.html): 판 전체 대신 원하는 자리에서 본다. fov(도) = 0 이면 원래대로 */
+EXPORT(look) void look(float ex, float ey, float ez, float ax, float ay, float az, float fov) {
+  freeCam.eye = {ex, ey, ez}, freeCam.at = {ax, ay, az}, freeCam.fov = fov * PI / 180;
   updateCamera();
 }
 EXPORT(aspect) float aspect() { return boxRatio; }

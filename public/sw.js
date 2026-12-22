@@ -1,5 +1,5 @@
 // 설치한 앱이 인터넷 없이도 열리도록: 같은 사이트 파일을 저장해 두고, 접속되면 새 파일로 갱신한다
-const CACHE = 'shadows-v32';
+const CACHE = 'shadows-v33';
 
 /** 받은 파일을 저장한다. 사본은 여기서 바로 떠야 한다 (페이지가 먼저 읽어 버리면 사본을 뜰 수 없다) */
 function keep(key, res) {
@@ -13,7 +13,7 @@ async function prefetch() {
   const page = await (await c.match('./index.html')).text();
   const main = [...new Set(page.match(/assets\/[\w.-]+\.(?:js|css)/g))];
   const texts = await Promise.all(main.map((u) => c.add('./' + u).then(() => c.match('./' + u)).then((r) => r.text()).catch(() => '')));
-  const art = new Set(texts.join(' ').match(/[\w-]+\.(?:webp|wasm)/g));
+  const art = new Set(texts.join(' ').match(/[\w-]+\.(?:webp|wasm)|intro\.m4a/g));
   await Promise.all([...art].map((n) => c.add('./assets/' + n).catch(() => {})));
 }
 

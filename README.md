@@ -77,6 +77,7 @@ node tools/simulate.mjs 300     # 헤드리스 AI vs AI 회귀/밸런스 테스�
 - `public/assets/wheel-obsidian.webp` - 공용 원판 (7칸 고리 + 가운데 버튼). `tools/bake-wheel.html`이 돌/금 재질로 구운 그림이고, 구멍 자리는 처음 그림(`wheel.webp`)과 같다. 칸 위치는 CSS의 `--rad`(크기의 27.75%)로 그림 고리에 맞춤.
 - `public/assets/orbs-arcane.webp` - 구슬 13종 (1920 x 1152, 5 x 3칸). `tools/bake-orbs.html`이 C++ 렌더러로 굽는다. 순서는 `src/orbart.js`의 `ORB_ORDER`. (예전 그림 `orbs.webp`는 이제 쓰지 않는다)
 - `public/assets/ui-*.webp` - 게임 안 버튼 판과 제목. `tools/bake-ui.html`이 C++ 렌더러로 굽고, `src/forge.css`가 9조각 테두리 그림으로 쓴다. 위쪽 차례판(`ui-crest*`: 내 차례 금색 / 상대 차례 빨강 / 준비 보라), 이름표(`ui-tab`), 안내 띠(`ui-band`), 시간 막대(`ui-bar`)는 양 끝이 뾰족해 좌우만 나누는 3조각이다.
+- `public/assets/guide-*.webp` - 게임 방법의 장면 그림. `tools/bake-guide.html`이 게임과 같은 3D 엔진의 카메라를 옮겨 가며 찍는다. 배치와 글은 `src/guide.js`, 모양은 `src/guide.css`. 말이나 판의 모양을 바꾸면 다시 굽는다.
 - 그 밖의 아이콘은 모두 코드 안의 SVG.
 
 ## 3D 판 (C++ / WebAssembly)
@@ -89,7 +90,7 @@ node tools/simulate.mjs 300     # 헤드리스 AI vs AI 회귀/밸런스 테스�
 ## 시작 로고
 
 - 게임을 켜면 어둠 속에서 SHADOWS 로고가 드러난 뒤 홈으로 넘어간다. 아무 곳이나 누르거나 아무 키나 누르면 건너뛴다.
-- 그림은 `cpp/forge_shaders.hpp`의 `FG_INTRO`와 `cpp/forge.cpp`의 `intro`(시간 흐름), 순서는 `src/intro.js`, 소리는 `src/sound.js`의 `introSound`.
+- 그림은 `cpp/forge_shaders.hpp`의 `FG_INTRO`와 `cpp/forge.cpp`의 `intro`(시간 흐름), 순서는 `src/intro.js`, 소리는 `public/assets/intro.m4a`를 `src/sound.js`의 `introSound`가 효과음 크기로 튼다. 음악이 터지는 순간(1.67초)에 로고가 켜지도록 `src/intro.js`의 `HIT`, `SWELL`로 맞춘다.
 - 흰 화면이 번쩍이지 않도록 어둠은 `index.html`이 먼저 깐다. 움직임 줄이기 설정이나 WebGL2 가 없는 기기에서는 글자만 잠깐 보여 준다.
 - 브라우저는 누르기 전 소리를 막을 수 있어, 그때는 로고가 소리 없이 지나간다. 설치한 앱에서는 대개 소리가 난다.
 
@@ -163,7 +164,7 @@ tools/
 능력 사용: 원판 아래 "능력 사용" 버튼 (또는 빛나는 12시 칸 클릭) -> 보드에서 대상 지정
 말 배치(게임 시작): 내 말 클릭 -> 내 진영 4줄 안의 칸 클릭 (내 말 칸이면 자리 교환). '무작위 배치' / '배치 완료 - 본체 고르기'.
 단축키: E 턴 종료 / M 메모 / R 라인 방향 / Esc 취소
-소리: 상단 오른쪽 스피커 버튼으로 켜기/끄기 (설정은 브라우저에 저장). 효과음은 `src/sound.js`에서 Web Audio로 합성 - 오디오 파일 없음.
+소리: 상단 오른쪽 스피커 버튼으로 켜기/끄기 (설정은 브라우저에 저장). 효과음은 `src/sound.js`에서 Web Audio로 합성. 오디오 파일은 배경음(`bgm.m4a`)과 시작 로고(`intro.m4a`) 두 개.
 
 ## 연출
 - 원판 구슬 토큰은 구슬별로 유지되고 각도(`--a`, CSS `@property`)가 전환되어 회전/교체 때 원을 따라 미끄러짐.

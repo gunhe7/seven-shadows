@@ -301,8 +301,8 @@ async function start() {
     c.fill();
   };
   // ================================================================ 시작 로고
-  /** host 를 가득 채운 어둠에서 SHADOWS 가 드러난다. hit = 타격 순간(초), end = 사라지기 시작(초). skip = 건너뛰기 약속. 화면이 완전히 어두워지면 끝난다 */
-  api.intro = async (host, { hit, end, skip, onStart }) => {
+  /** host 를 가득 채운 어둠에서 SHADOWS 가 드러난다. hit = 타격 순간(초), swell = 빛이 한 번 더 지나가는 순간(초), end = 사라지기 시작(초). skip = 건너뛰기 약속. 화면이 완전히 어두워지면 끝난다 */
+  api.intro = async (host, { hit, swell, end, skip, onStart }) => {
     const LATIN = "800 100px Cinzel, 'Times New Roman', serif";
     const HAN = "800 100px 'Nanum Myeongjo', serif";
     await Promise.race([Promise.all([document.fonts.load(LATIN, 'SHADOWS'), document.fonts.load(HAN, '섀도우즈')]).catch(() => 0), new Promise((r) => setTimeout(r, 2000))]);
@@ -356,7 +356,7 @@ async function start() {
     let quit = 0; // 건너뛴 순간 (초)
     let t0 = 0;
     skip.then(() => (quit = Math.max((performance.now() - t0) / 1000, 0.001)));
-    api.introAt = (t, dt, light = 1) => x.intro(t, dt, hit, light, logo.tex, logo.hw, logo.hh, logo.k, logo.split, canvas.width, canvas.height); // 정지 화면 확인용
+    api.introAt = (t, dt, light = 1) => x.intro(t, dt, hit, swell, light, logo.tex, logo.hw, logo.hh, logo.k, logo.split, canvas.width, canvas.height); // 정지 화면 확인용
     // 처음 그릴 때 그래픽 카드가 셰이더를 준비하느라 멈춘다. 시계를 켜기 전에 어둠 속에서 미리 겪는다
     api.introAt(hit + 0.01, 0.02, 0);
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));

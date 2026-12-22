@@ -341,20 +341,21 @@ EXPORT(frame) void frame(float dt, int pw, int ph) {
 }
 
 // ---------------------------------------------------------------- 시작 로고
-/** t = 시작한 뒤 초, hit = 타격 순간, light = 전체 밝기(끝날 때 0 으로). hw, hh = 로고 그림 반크기(px), k = 자료 배율, split = 부제 경계 */
-EXPORT(intro) void intro(float t, float dt, float hit, float light, int tex, float hw, float hh, float k, float split, int pw, int ph) {
+/** t = 시작한 뒤 초, hit = 타격 순간, swell = 음악이 다시 차오르는 순간, light = 전체 밝기(끝날 때 0 으로). hw, hh = 로고 그림 반크기(px), k = 자료 배율, split = 부제 경계 */
+EXPORT(intro) void intro(float t, float dt, float hit, float swell, float light, int tex, float hw, float hh, float k, float split, int pw, int ph) {
   float u = t - hit;
   bool on = u > 0;
   float in = clampf(t / hit, 0, 1), glide = in * in * (3 - 2 * in), shake = on ? 7 * expf(-6 * u) : 0;
   T = t;
-  sweepNow = u > .55f ? -1.25f + 2.5f * (u - .55f) / 1.35f : 9.f;
+  float u2 = t - swell, rise = expf(-u2 * u2 * (u2 < 0 ? 5.f : 2.6f)); // 두 번째 물결: 차오를 때 더 가파르다
+  sweepNow = u2 > -.55f ? -1.25f + 2.5f * (u2 + .55f) / 1.15f : u > .55f ? -1.25f + 2.5f * (u - .55f) / 1.35f : 9.f;
   float walk = easeOut(u / 2.4f);
   keyNow = {W * mixf(-.34f, .16f, walk), H * .30f, 300};
   Piece q{};
   q.kind = K_INTRO, q.tex = (float)tex, q.hw = W * .5f, q.hh = H * .5f;
   q.a[0] = hw, q.a[1] = hh, q.a[2] = k, q.a[3] = H * .02f + shake * sinf(u * 71);
-  q.b[0] = smooth(.10f, hit * .8f, t) * (on ? .42f + .9f * expf(-u * 2.2f) : 1);
-  q.b[1] = on ? easeOut(u / .7f) : 0, q.b[2] = on ? expf(-u * 5.f) : 0, q.b[3] = easeOut((u - .35f) / .9f);
+  q.b[0] = smooth(.10f, hit * .8f, t) * (on ? .42f + .9f * expf(-u * 2.2f) + .62f * rise : 1);
+  q.b[1] = on ? easeOut(u / .7f) : 0, q.b[2] = on ? expf(-u * 5.f) + .10f * rise : 0, q.b[3] = easeOut((u - .35f) / .9f);
   q.c[0] = W * mixf(-.36f, .02f, glide) + (on ? 40 * sinf(u * .9f) : 0), q.c[1] = H * (.02f + .10f * sinf(PI * in));
   q.c[2] = on ? 1.f + .05f * (1 - easeOut(u / .28f)) + .010f * u : 1.05f + .05f * (1 - in), q.c[3] = light;
   q.d[0] = on ? u : 0, q.d[1] = split, q.d[3] = .0000022f;
@@ -378,7 +379,7 @@ EXPORT(intro) void intro(float t, float dt, float hit, float light, int tex, flo
       float x = rnd(-1, 1);
       spawn({x * hw * .94f, rnd(-.25f, .35f) * hh, 20}, {x * 300 + rnd(-160, 160), rnd(-60, 420), rnd(-60, 160)}, rnd(.6f, 1.7f), rnd(2.4f, 6.5f));
     }
-  if (on && rnd() < dt * 22) spawn({rnd(-.5f, .5f) * W, rnd(-.42f, -.05f) * H, 20}, {rnd(-20, 20), rnd(40, 110), 0}, rnd(1.2f, 2.6f), rnd(1.8f, 4.f));
+  if (on && rnd() < dt * (22 + 70 * rise)) spawn({rnd(-.5f, .5f) * W, rnd(-.42f, -.05f) * H, 20}, {rnd(-20, 20), rnd(40, 110), 0}, rnd(1.2f, 2.6f), rnd(1.8f, 4.f));
   Piece s{};
   s.kind = K_GLOW, s.a[0] = 4, s.tint[0] = 1, s.tint[1] = .36f, s.tint[2] = .07f, s.hot2[0] = 1, s.hot2[1] = .84f, s.hot2[2] = .52f;
   for (Spark& p : sparks) {
