@@ -591,35 +591,64 @@ export function setSfxVolume(v) {
   if (out) out.gain.value = 0.52 * sfxVol;
 }
 
-// -- 배경음: 한 곡을 계속 반복 (소리 끄기 / 음량 0 이면 멈춤) --
-const BGM_URL = new URL(`${import.meta.env.BASE_URL}assets/bgm.m4a`, document.baseURI).href;
-let bgm = null;
+// -- 배경음: 홈과 게임이 서로 다른 곡을 반복한다 (소리 끄기 / 음량 0 이면 멈춤) --
+const TRACKS = { home: 'bgm-home.m4a', game: 'bgm.m4a' };
+const FADE_MS = 900; // 화면이 바뀌면 두 곡을 겹쳐 넘긴다
+const music = {}; // 이름 -> { el, mix(0..1 지금 크기) }
+let track = 'home';
+let fading = 0;
 let unlocked = false; // 브라우저 정책: 사용자가 한 번 누른 뒤에야 재생 가능
 
 export const getMusicVolume = () => bgmVol;
-export const musicPlaying = () => !!bgm && !bgm.paused;
+export const musicPlaying = () => (music[track] && !music[track].el.paused ? track : '');
 export function setMusicVolume(v) {
   bgmVol = Math.min(1, Math.max(0, v));
   save('fs-bgm-vol', String(bgmVol));
   syncMusic();
 }
-
-function syncMusic() {
-  const on = unlocked && !muted && bgmVol > 0 && !document.hidden;
-  if (!on) {
-    if (bgm) bgm.pause();
-    return;
-  }
-  if (!bgm) {
-    bgm = new Audio(BGM_URL);
-    bgm.loop = true;
-    bgm.preload = 'auto';
-  }
-  // 사람 귀는 음량을 로그로 느끼므로 막대 값을 제곱해서 쓴다
-  bgm.volume = Math.min(1, bgmVol * bgmVol * 0.9);
-  if (bgm.paused) bgm.play().catch(() => {});
+/** 화면에 맞는 곡으로 바꾼다: 'home' | 'game' */
+export function setMusic(name) {
+  if (track === name) return;
+  track = name;
+  if (music[name]) music[name].el.currentTime = 0; // 돌아오면 처음부터
+  syncMusic();
 }
 
+// 사람 귀는 음량을 로그로 느끼므로 막대 값을 제곱해서 쓴다
+const loud = (m) => (m.el.volume = Math.min(1, bgmVol * bgmVol * 0.9 * m.mix));
+function syncMusic() {
+  clearInterval(fading);
+  const on = unlocked && !muted && bgmVol > 0 && !document.hidden;
+  if (!on) {
+    for (const m of Object.values(music)) m.el.pause();
+    return;
+  }
+  const first = !Object.keys(music).length;
+  if (!music[track]) {
+    const el = new Audio(new URL(`${import.meta.env.BASE_URL}assets/${TRACKS[track]}`, document.baseURI).href);
+    el.loop = true;
+    el.preload = 'auto';
+    music[track] = { el, mix: first ? 1 : 0 };
+  }
+  for (const m of Object.values(music)) loud(m);
+  if (music[track].el.paused) music[track].el.play().catch(() => {});
+  // 나가는 곡은 잦아들고 들어오는 곡은 커진다
+  let at = performance.now();
+  fading = setInterval(() => {
+    const now = performance.now();
+    const step = Math.min(120, now - at) / FADE_MS; // 화면이 잠깐 멈춰도 뚝 끊기지 않게
+    at = now;
+    let busy = false;
+    for (const [name, m] of Object.entries(music)) {
+      const goal = name === track ? 1 : 0;
+      m.mix = goal ? Math.min(1, m.mix + step) : Math.max(0, m.mix - step);
+      loud(m);
+      if (m.mix !== goal) busy = true;
+      else if (!goal) m.el.pause();
+    }
+    if (!busy) clearInterval(fading);
+  }, 40);
+}
 /** 브라우저가 소리를 이미 허용했다면 (설치한 앱 등) 누르지 않아도 배경음을 시작한다 */
 export function wakeMusic() {
   if (ctx?.state !== 'running') return;

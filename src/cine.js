@@ -102,13 +102,13 @@ export function sceneText(s, ev, vw, foe, josa) {
     case 'smoke': {
       const own = mine && s.units.find((u) => u.owner === vw && u.alive && u.smokeUntil === ev.until);
       return own
-        ? { main: `${own.id}${josa(own.id, '이/가')} 분신처럼 보입니다`, sub: `턴 ${ev.until}이 끝날 때까지`, tone: 'plain' }
+        ? { main: `${own.id}${josa(own.id, '이/가')} 분신처럼 보입니다`, sub: `${ev.until}턴이 끝날 때까지`, tone: 'plain' }
         : { main: '말 하나가 안개에 숨었습니다', sub: `어떤 말인지는 ${foe}만 압니다`, tone: 'plain' };
     }
     case 'tracker':
       return { main: `${ev.target}에 표식을 붙였습니다`, sub: mine ? '이 말이 치환되면 진짜인지 알 수 있습니다' : '이 말을 치환하면 진짜인지 들킵니다', tone: 'plain' };
     case 'barrier':
-      return { main: '길이 막혔습니다', sub: `턴 ${ev.until}이 끝날 때까지 지나갈 수 없습니다`, tone: 'plain' };
+      return { main: '길이 막혔습니다', sub: `${ev.until}턴이 끝날 때까지 지나갈 수 없습니다`, tone: 'plain' };
     default:
       return null;
   }

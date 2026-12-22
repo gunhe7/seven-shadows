@@ -11,7 +11,7 @@ import { playIntro } from './intro.js';
 import * as Cloud from './cloud.js';
 import { HOME_HTML, bindHome, emblem, vsHTML, resultHTML, playResult } from './home.js';
 import { rankOf } from './rank.js';
-import { sfx, skillSound, coinSound, isMuted, setMuted, initMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
+import { sfx, skillSound, coinSound, isMuted, setMuted, initMusic, setMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
 import {
   N,
   COL_LABELS,
@@ -385,6 +385,7 @@ ${HOME_HTML(isMuted() ? ICONS.soundOff() : ICONS.soundOn())}
 </section>
 
 <div id="curtain" class="overlay curtain hidden"><div class="curtain-inner"><span class="curtain-bar"></span><h2></h2><p></p><span class="btn primary">준비 완료</span></div></div>
+<div id="relink" class="relink hidden" role="alertdialog" aria-live="assertive"></div>
 <div id="cine" class="cine hidden" aria-live="polite"></div>
 <div id="cutin" class="cutin hidden" aria-live="polite"></div>
 <div id="turnBanner" class="turn-banner hidden" aria-live="polite"></div>
@@ -405,7 +406,7 @@ ${HOME_HTML(isMuted() ? ICONS.soundOff() : ICONS.soundOn())}
   <div class="sheet-head"><h3>설정</h3><button class="btn ghost" data-close-settings>닫기</button></div>
   <div class="sheet-body">
     <label class="set-row"><span><b>소리</b><small>끄면 배경음과 효과음이 모두 꺼집니다</small></span><input type="checkbox" id="setSound" /><i class="set-sw"></i></label>
-    <div class="set-vol"><span><b>배경음</b><small>Shadow Stalker</small></span><input type="range" id="setBgmVol" min="0" max="100" step="1" /><output id="setBgmVal"></output></div>
+    <div class="set-vol"><span><b>배경음</b><small>홈: Shadowed Alert<br>게임: Shadow Stalker</small></span><input type="range" id="setBgmVol" min="0" max="100" step="1" /><output id="setBgmVal"></output></div>
     <div class="set-vol"><span><b>효과음</b><small>구슬, 이동, 처형 등의 소리</small></span><input type="range" id="setSfxVol" min="0" max="100" step="1" /><output id="setSfxVal"></output></div>
     <label class="set-row"><span><b>능력 발동 연출</b><small>나와 상대가 구슬을 쓸 때 카메라가 판으로 날아가 보여 주기</small></span><input type="checkbox" id="setCutin" /><i class="set-sw"></i></label>
     <label class="set-row"><span><b>턴 시작 표시</b><small>내 턴 / 상대 턴 큰 글씨</small></span><input type="checkbox" id="setBanner" /><i class="set-sw"></i></label>
@@ -475,6 +476,7 @@ export function createUI(root, ctl) {
     turnClock: $('#turnClock'),
     cutin: $('#cutin'),
     cine: $('#cine'),
+    relink: $('#relink'),
     turnBanner: $('#turnBanner'),
     codexSheet: $('#codexSheet'),
 
@@ -2400,6 +2402,7 @@ export function createUI(root, ctl) {
     }
     if (t.hasAttribute('data-scan-ok')) return confirmPreview();
     if (t.dataset.cam) return cam.press(t.dataset.cam);
+    if (t.hasAttribute('data-relink-quit')) return ctl.toMenu();
     if (t.id === 'menuBtn') {
       plainAlert();
       const ranked = ctl.match()?.kind === 'ranked' && S_().phase !== 'over';
@@ -2678,6 +2681,7 @@ export function createUI(root, ctl) {
   });
 
   document.addEventListener('keydown', (e) => {
+    if (!el.relink.classList.contains('hidden')) return; // 연결을 기다리는 동안은 판을 만질 수 없다
     if (cutinRunning) {
       // 카드나 장면이 나오는 동안 단축키는 넘기기만 한다
       if (['Escape', 'Enter', ' '].includes(e.key)) {
@@ -3117,6 +3121,31 @@ export function createUI(root, ctl) {
     setClock(0);
     closeOverlays();
   }
+  // -- 끊긴 연결을 다시 잇는 동안의 안내 (ms = 기다리는 시간, 0 = 닫기) --
+  let relinkTimer = 0;
+  function relink(ms, ranked = false) {
+    clearInterval(relinkTimer);
+    el.relink.classList.toggle('hidden', !ms);
+    if (!ms) return void (el.relink.innerHTML = '');
+    const until = Date.now() + ms;
+    el.relink.innerHTML = `
+      <div class="rl-box">
+        <i class="rl-ring"><b></b></i>
+        <h3></h3>
+        <p>판과 시간을 그대로 멈춰 두었습니다.<br>이어지면 바로 계속합니다.</p>
+        <span class="rl-bar"><i></i></span>
+        <button class="btn" data-relink-quit>나가기</button>
+        ${ranked ? '<small>지금 나가면 패배로 기록됩니다</small>' : ''}
+      </div>`;
+    const tick = () => {
+      const left = Math.max(0, until - Date.now());
+      el.relink.querySelector('h3').textContent = navigator.onLine === false ? '인터넷 연결이 끊겼습니다' : '상대와 다시 연결하는 중';
+      el.relink.querySelector('.rl-ring b').textContent = Math.ceil(left / 1000);
+      el.relink.querySelector('.rl-bar i').style.transform = `scaleX(${left / ms})`;
+    };
+    tick();
+    relinkTimer = setInterval(tick, 200);
+  }
   /** 카드와 장면을 그 자리에서 끝낸다 (홈으로 나가거나 새 판을 시작할 때) */
   function stopShow() {
     cutinQueue.length = 0;
@@ -3127,6 +3156,7 @@ export function createUI(root, ctl) {
   }
   function closeOverlays() {
     stopShow();
+    relink(0);
     el.modal.classList.add('hidden');
 
     el.curtain.classList.add('hidden');
@@ -3139,6 +3169,7 @@ export function createUI(root, ctl) {
     el.menu.classList.toggle('hidden', name !== 'menu');
     el.codex.classList.toggle('hidden', name !== 'codex');
     el.game.classList.toggle('hidden', name !== 'game');
+    setMusic(name === 'game' ? 'game' : 'home');
     if (name === 'menu') homeView('main');
     if (name === 'menu') forgeReady.then((f) => f && !f.dead && !el.menu.classList.contains('hidden') && f.home(el.menu));
     else forge?.homeEnd();
@@ -3158,6 +3189,7 @@ export function createUI(root, ctl) {
     homeReady: forgeReady,
     /** 홈이 보이고 위에 열린 창이 없는지 */
     homeFree: () => !el.menu.classList.contains('hidden') && !root.querySelector('.overlay:not(.hidden)'),
+    relink,
     settingsOpen: () => !el.settings.classList.contains('hidden'),
     curtain,
     gameOver,

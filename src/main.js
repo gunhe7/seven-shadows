@@ -205,6 +205,7 @@ function startClock(extra = 0) {
   const grace = net && state.phase === 'play' ? BANNER_MS + extra : 0; // 온라인은 턴 표시(와 앞선 스킬 장면)가 나오는 동안 시간을 더 준다
   const ms = state.phase === 'play' ? TURN_MS : CONFIG.QUICK_SECONDS * 1000; // 구슬 배치는 짧게
   clock.deadline = Date.now() + ms + grace;
+  if (net?.lost) return void (clock.left = ms + grace); // 연결을 다시 잇는 중: 이어진 뒤부터 잰다
   ui.setClock(clock.deadline);
   if (net && net.role === 'host') net.link.send({ t: 'clock', ms: ms + grace, key: clock.key });
 }
@@ -226,7 +227,7 @@ function stopClock() {
 }
 
 setInterval(() => {
-  if (!clock.key || !state) return;
+  if (!clock.key || !state || net?.lost) return;
   if (!ACTIVE.includes(state.phase) || seatKey() !== clock.key) return stopClock();
   if (Date.now() < clock.deadline) return;
   // 시간 초과: 지금 차례인 사람 대신 행동한다 (본 게임은 턴 종료)
@@ -382,6 +383,46 @@ function closeNet() {
   net = null;
 }
 
+// -- 잠깐 끊긴 연결: 판과 시간을 멈추고 기다렸다가 이어서 둔다 --
+const RELINK_MS = 30000; // 경기 중에 끊기면 이만큼 기다린다
+const linkWatch = {
+  onClose: (why) => peerLeft(why),
+  graceMs: () => (net?.started && state.phase !== 'over' ? RELINK_MS : 10000),
+  onLost(ms) {
+    if (!net || (net.started && state.phase === 'over')) return; // 끝난 판은 조용히 기다린다
+    net.lost = true;
+    clock.left = clock.deadline - Date.now();
+    ui.setClock(0);
+    ui.relink(ms, rankedOpen());
+  },
+  onBack() {
+    if (!net) return;
+    const shown = net.lost;
+    net.lost = false;
+    ui.relink(0);
+    if (shown) ui.toast('다시 연결했습니다', 'good');
+    if (net.role !== 'host' || !state || !clock.key || clock.key !== seatKey()) return;
+    // 남은 시간부터 다시 잰다. 돌아오자마자 턴이 넘어가지 않게 조금은 남겨 준다
+    if (shown) clock.deadline = Date.now() + Math.max(clock.left, 8000);
+    ui.setClock(clock.deadline);
+    net.link.send({ t: 'clock', ms: clock.deadline - Date.now(), key: clock.key });
+  },
+};
+/** 내 인터넷이 살아 있는지: 게임이 올라와 있는 사이트에 닿는지 본다 */
+async function online() {
+  if (navigator.onLine === false) return false;
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 5000);
+  try {
+    return (await fetch(`${import.meta.env.BASE_URL}manifest.webmanifest`, { method: 'HEAD', cache: 'no-store', signal: stop.signal })).ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+window.addEventListener('pagehide', () => net?.link.bye?.()); // 창을 닫으면 상대가 기다리지 않게 알린다
+
 /** 방장: 참가자에게 그 사람이 볼 수 있는 상태 + 새 이벤트를 보낸다 */
 function push(evs, extra = {}) {
   if (!net || net.role !== 'host') return;
@@ -398,7 +439,7 @@ async function hostOnline() {
         startOnlineGame();
       },
       onData: onHostData,
-      onClose: () => peerLeft(),
+      ...linkWatch,
     });
     net = { role: 'host', me: 0, link, kind: 'online', foe: null };
     return { ok: true, code: link.code };
@@ -412,7 +453,7 @@ async function joinOnline(raw) {
   if (code.length !== 5) return { ok: false, error: '방 코드 5자리를 입력하세요.' };
   closeNet();
   try {
-    const link = await joinRoom(code, { onData: onGuestData, onClose: () => peerLeft() });
+    const link = await joinRoom(code, { onData: onGuestData, ...linkWatch });
     net = { role: 'guest', me: 1, link, kind: 'online', foe: null };
     link.send({ t: 'hello', card: Rank.card() });
     return { ok: true };
@@ -446,7 +487,7 @@ async function findMatch(kind = 'match') {
     if (matching !== ticket) return;
     ui.matchStatus('상대를 찾는 중...');
   }
-  const m = quickMatch({ queue: byServer(kind) ? 'ranked-s1' : kind === 'ranked' ? 'ranked' : 'quickmatch', onData: (x) => (net && net.role === 'host' ? onHostData(x) : onGuestData(x)), onClose: () => peerLeft(), onStatus: (t) => ui.matchStatus(t) });
+  const m = quickMatch({ queue: byServer(kind) ? 'ranked-s1' : kind === 'ranked' ? 'ranked' : 'quickmatch', onData: (x) => (net && net.role === 'host' ? onHostData(x) : onGuestData(x)), ...linkWatch, onStatus: (t) => ui.matchStatus(t) });
   matching = m;
   try {
     const res = await m.promise;
@@ -462,6 +503,7 @@ async function findMatch(kind = 'match') {
     if (net !== mine) return;
     mine.foe ||= Rank.readCard({}); // 소개가 오지 않아도 게임은 연다
     const [, ok] = await Promise.all([delay(VS_MS), byServer(kind) ? agree(mine) : true]);
+    while (net === mine && mine.lost) await delay(200); // 소개를 보는 사이에 끊겼으면 다시 이어진 뒤에 연다
     if (net === mine && ok) startOnlineGame();
   } catch (e) {
     if (matching !== m) return;
@@ -528,8 +570,10 @@ function meet(card) {
   if (state && state.mode === 'online') ui.render();
 }
 
-function peerLeft() {
+async function peerLeft(why) {
   if (!net) return;
+  const mine = net;
+  net.lost = false;
   if (net.started && state.phase === 'over') {
     // 이미 끝난 판: 결과 창은 그대로 두고 연결만 닫는다
     finishGame();
@@ -538,10 +582,11 @@ function peerLeft() {
     return ui.toast('상대가 나갔습니다');
   }
   if (rankedOpen()) {
-    // 경쟁전 도중에 연결이 끊겼다: 내 인터넷이 끊긴 것이면 패배, 상대가 나간 것이면 승리
-    const win = navigator.onLine !== false;
-    const change = settle(win, true);
+    // 경쟁전 도중에 연결이 끝났다: 상대가 나갔으면 승리. 끝내 다시 잇지 못했으면 인터넷이 끊긴 쪽이 패배
     stopClock();
+    const win = why === 'left' || (await online());
+    if (net !== mine) return;
+    const change = settle(win, true);
     session++;
     view = { viewer: null, locked: true };
     lastKind = net.kind;
@@ -555,7 +600,7 @@ function peerLeft() {
   view = { viewer: null, locked: true };
   ui.closeOverlays();
   ui.showScreen('menu');
-  ui.toast('상대와 연결이 끊어졌습니다', 'warn');
+  ui.toast(why === 'left' ? '상대가 나갔습니다' : '상대와 연결이 끊어졌습니다', 'warn');
 }
 
 function startOnlineGame() {
