@@ -13,12 +13,14 @@ import './theme-mock.css';
 import './theme-gloss.css';
 import './board3d.css';
 import './forge.css';
+import './home.css';
 import { mountRotateNotice } from './mobile.js';
 import { AI_TUNING, CONFIG } from './config.js';
 import { createGame, randomStartUnits } from './state.js';
 import * as R from './rules.js';
 import { createAI, observe, decide, pickRealBody } from './ai.js';
 import { createUI } from './ui.js';
+import * as Rank from './rank.js';
 import { hostRoom, joinRoom, quickMatch, cleanCode, netErrorText, redactState, redactEvents } from './net.js';
 
 const AI_PLAYER = 1;
@@ -30,7 +32,7 @@ let eventCursor = 0;
 let session = 0; // 메뉴 복귀 시 진행 중인 비동기 루프 무효화
 // viewer: 비밀 정보를 볼 수 있는 플레이어(0|1), null = 아무도(전환 중)
 let view = { viewer: null, locked: true };
-// 온라인 대전: { role: 'host'|'guest', me: 0|1, link: { send, close, code? } }
+// 온라인 대전: { role: 'host'|'guest', me: 0|1, link: { send, close, code? }, kind: 'online'|'match'|'ranked', foe: 상대 소개, started: 판을 열었는지, settled: 결과를 적었는지 }
 let net = null;
 
 const ui = createUI(document.getElementById('app'), {
@@ -49,6 +51,8 @@ const ui = createUI(document.getElementById('app'), {
   leaveOnline,
   findMatch,
   cancelMatch,
+  /** 지금 판의 종류와 두 사람 소개 (위쪽 판에 이름 / 티어를 적을 때) */
+  match: () => (net ? { kind: net.kind, me: Rank.card(), foe: net.foe } : null),
 });
 
 /** 새 이벤트를 AI에게 전달 (이벤트 직후 상태 기준) 하고 반환 */
@@ -61,7 +65,7 @@ function flush() {
 
 function startMode(mode) {
   if (mode === 'online') return ui.openLobby();
-  if (mode === 'match') return ui.openMatching();
+  if (mode === 'match' || mode === 'ranked') return ui.openMatching(mode);
   closeNet();
   session++;
   state = createGame(mode);
@@ -72,7 +76,14 @@ function startMode(mode) {
   beginSetup(0);
 }
 
+let lastKind = 'online'; // 상대가 먼저 나간 온라인 대전의 종류
 function restart() {
+  const kind = net ? net.kind : state.mode === 'online' ? lastKind : null;
+  if (kind && (!net || kind === 'ranked')) {
+    // 경쟁전은 같은 사람과 이어서 하지 않고 새 상대를 찾는다. 상대가 나갔을 때도 새로 찾는다
+    toMenu();
+    return startMode(kind);
+  }
   if (!net) return startMode(state.mode);
   if (net.role === 'host') return startOnlineGame();
   net.link.send({ t: 'restart' });
@@ -80,6 +91,7 @@ function restart() {
 }
 
 function toMenu() {
+  if (rankedOpen()) settle(false, true); // 경쟁전 도중에 나가면 패배
   stopClock();
   closeNet();
   session++;
@@ -304,10 +316,23 @@ async function runAI() {
   startClock();
 }
 
+let finished = -1; // 결과 창을 이미 띄운 판 (session 번호)
 function finishGame() {
+  if (finished === session) return;
+  finished = session;
   view = { viewer: 'all', locked: true };
   ui.render();
-  ui.gameOver();
+  ui.gameOver(settle(state.winner === (net ? net.me : 0)));
+}
+
+// -- 전적과 경쟁전 결과 ----------------------------
+/** 경쟁전이 시작됐고 아직 승패가 나지 않았는지 */
+const rankedOpen = () => !!net && net.kind === 'ranked' && net.started && !net.settled && state.phase !== 'over';
+/** 끝난 판을 한 번만 적는다. 경쟁전이면 바뀐 진행도를 돌려준다 */
+function settle(win, left = false) {
+  if (net ? net.settled : state.mode !== 'ai') return null;
+  if (net) net.settled = true;
+  return Rank.record({ mode: net ? net.kind : 'ai', win, foe: net && net.foe, turns: state.turn, left });
 }
 
 // -- 온라인 대전 -----------------------------------
@@ -330,12 +355,13 @@ async function hostOnline() {
     const link = await hostRoom({
       onJoin: () => {
         ui.lobbyStatus('상대가 들어왔습니다. 게임을 시작합니다.');
+        net.link.send({ t: 'hello', card: Rank.card() });
         startOnlineGame();
       },
       onData: onHostData,
       onClose: () => peerLeft(),
     });
-    net = { role: 'host', me: 0, link };
+    net = { role: 'host', me: 0, link, kind: 'online', foe: null };
     return { ok: true, code: link.code };
   } catch (e) {
     return { ok: false, error: netErrorText(e) };
@@ -348,7 +374,8 @@ async function joinOnline(raw) {
   closeNet();
   try {
     const link = await joinRoom(code, { onData: onGuestData, onClose: () => peerLeft() });
-    net = { role: 'guest', me: 1, link };
+    net = { role: 'guest', me: 1, link, kind: 'online', foe: null };
+    link.send({ t: 'hello', card: Rank.card() });
     return { ok: true };
   } catch (e) {
     return { ok: false, error: netErrorText(e) };
@@ -361,23 +388,27 @@ function leaveOnline() {
 
 // -- 실시간 매칭: 지금 찾는 사람끼리 자동으로 짝을 지어 바로 시작한다 --
 let matching = null;
-async function findMatch() {
+const VS_MS = 2600; // 상대 소개를 보여 주는 시간
+async function findMatch(kind = 'match') {
   cancelMatch();
   closeNet();
-  const m = quickMatch({ onData: (x) => (net && net.role === 'host' ? onHostData(x) : onGuestData(x)), onClose: () => peerLeft(), onStatus: (t) => ui.matchStatus(t) });
+  const m = quickMatch({ queue: kind === 'ranked' ? 'ranked' : 'quickmatch', onData: (x) => (net && net.role === 'host' ? onHostData(x) : onGuestData(x)), onClose: () => peerLeft(), onStatus: (t) => ui.matchStatus(t) });
   matching = m;
   try {
     const res = await m.promise;
     if (matching !== m) return res.link.close();
     matching = null;
-    if (res.role === 'host') {
-      net = { role: 'host', me: 0, link: res.link };
-      ui.matchStatus('상대를 찾았습니다! 게임을 시작합니다.', 'good');
-      startOnlineGame();
-    } else {
-      net = { role: 'guest', me: 1, link: res.link };
-      ui.matchStatus('상대를 찾았습니다! 상대가 게임을 여는 중...', 'good');
-    }
+    net = { role: res.role, me: res.role === 'host' ? 0 : 1, link: res.link, kind, foe: null };
+    // 서로 소개를 주고받고, 방장은 두 사람이 소개를 볼 시간을 준 뒤 판을 연다
+    net.link.send({ t: 'hello', card: Rank.card() });
+    ui.matchStatus('상대를 찾았습니다!', 'good');
+    if (res.role === 'guest') return;
+    const mine = net;
+    for (let i = 0; i < 40 && net === mine && !mine.foe; i++) await delay(100);
+    if (net !== mine) return;
+    mine.foe ||= Rank.readCard({}); // 소개가 오지 않아도 게임은 연다
+    await delay(VS_MS);
+    if (net === mine) startOnlineGame();
   } catch (e) {
     if (matching !== m) return;
     matching = null;
@@ -390,8 +421,36 @@ function cancelMatch() {
   matching = null;
 }
 
+/** 상대의 소개를 받았다 */
+function meet(card) {
+  if (!net || net.foe) return;
+  net.foe = Rank.readCard(card) || Rank.readCard({});
+  ui.showFoe(Rank.card(), net.foe);
+  if (state && state.mode === 'online') ui.render();
+}
+
 function peerLeft() {
   if (!net) return;
+  if (net.started && state.phase === 'over') {
+    // 이미 끝난 판: 결과 창은 그대로 두고 연결만 닫는다
+    finishGame();
+    lastKind = net.kind;
+    closeNet();
+    return ui.toast('상대가 나갔습니다');
+  }
+  if (rankedOpen()) {
+    // 경쟁전 도중에 연결이 끊겼다: 내 인터넷이 끊긴 것이면 패배, 상대가 나간 것이면 승리
+    const win = navigator.onLine !== false;
+    const change = settle(win, true);
+    stopClock();
+    session++;
+    view = { viewer: null, locked: true };
+    lastKind = net.kind;
+    closeNet();
+    ui.closeOverlays();
+    ui.forfeit(win, change);
+    return;
+  }
   closeNet();
   session++;
   view = { viewer: null, locked: true };
@@ -403,6 +462,8 @@ function peerLeft() {
 function startOnlineGame() {
   session++;
   state = createGame('online');
+  Object.assign(net, { started: true, settled: false });
+  if (net.kind === 'ranked') Rank.openRanked(net.foe);
   ai = null;
   eventCursor = 0;
   ui.closeOverlays();
@@ -452,6 +513,7 @@ async function afterOnlineChange(evs) {
 
 /** 방장: 참가자가 보낸 메시지 */
 function onHostData(m) {
+  if (m && m.t === 'hello') return meet(m.card);
   if (!m || !state || state.mode !== 'online') return;
   const reply = (res) => !res.ok && res.error && net.link.send({ t: 'error', error: res.error });
   switch (m.t) {
@@ -494,6 +556,7 @@ function onHostData(m) {
 /** 참가자: 방장이 보낸 메시지 */
 async function onGuestData(m) {
   if (!m || !net) return;
+  if (m.t === 'hello') return meet(m.card);
   if (m.t === 'full') {
     ui.toast('이미 두 명이 있는 방입니다', 'warn');
     return toMenu();
@@ -504,6 +567,8 @@ async function onGuestData(m) {
   const prev = state;
   const wasLocked = view.locked;
   if (m.reset) {
+    Object.assign(net, { started: true, settled: false });
+    if (net.kind === 'ranked') Rank.openRanked((net.foe ||= Rank.readCard({})));
     session++;
     ui.closeOverlays();
     ui.reset();
@@ -538,7 +603,10 @@ async function onGuestData(m) {
   else if (myTurnNow && (!wasMyTurn || m.coin)) ui.yourTurn();
 }
 
+// 지난번에 경쟁전 도중 창을 닫았다면 그 판은 패배로 적는다
+const abandoned = Rank.settleAbandoned();
 ui.showScreen('menu');
+if (abandoned) ui.forfeit(false, abandoned, true);
 // 공유 링크(?room=CODE)로 들어오면 바로 참가 창을 연다
 {
   const room = cleanCode(new URLSearchParams(location.search).get('room'));
@@ -546,6 +614,6 @@ ui.showScreen('menu');
 }
 
 // 개발 모드 전용 디버그 핸들 (빌드 결과물에는 포함되지 않음)
-if (import.meta.env.DEV) window.__fs = { state: () => state, render: () => ui.render(), net: () => net, fx: (evs) => ui.playFx(evs) };
+if (import.meta.env.DEV) window.__fs = { state: () => state, render: () => ui.render(), net: () => net, fx: (evs) => ui.playFx(evs), act: (a) => act(a) };
 
 mountRotateNotice();

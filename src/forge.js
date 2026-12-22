@@ -10,7 +10,7 @@ const KIND = { relief: 0, plate: 1, glow: 2, band: 3, coin: 4, orb: 5 };
 const GROUP = { fix: 0, front: 1, back: 2, behind: 3, slide: 4, band: 5, slab: 6, ring: 7 };
 const SCENE = { flat: 0, card: 1, coin: 2 };
 const MAT = { gold: 0, ivory: 1, ink: 2, metal: 3, glow: 4 };
-export const FILL = { enamel: 0, obsidian: 1, parchment: 2, sanctum: 3, gold: 5, amber: 6 };
+export const FILL = { enamel: 0, obsidian: 1, parchment: 2, sanctum: 3, gold: 5, amber: 6, night: 7 };
 const VIOLET = [0.135, 0.032, 0.47];
 const VIOLET_HOT = [0.78, 0.6, 1.0];
 const TEAM = [
@@ -301,27 +301,6 @@ async function start() {
     c.closePath();
     c.fill();
   };
-  /** 제목 위 장식: 열여섯 갈래 별 + 덩굴무늬 (320 x 112 상자) */
-  function crest(c, w) {
-    c.scale(w / 320, w / 320);
-    c.translate(160, 62);
-    c.beginPath();
-    for (let i = 0; i < 16; i++) {
-      const a = (i * Math.PI) / 8 - Math.PI / 2;
-      const q = i % 4 === 0 ? 60 : i % 4 === 2 ? 27 : 8.5;
-      c.lineTo(Math.cos(a) * q, Math.sin(a) * q);
-    }
-    c.closePath();
-    c.fill();
-    for (const s of [-1, 1]) {
-      c.save();
-      c.scale(s, 1);
-      c.lineWidth = 2.6;
-      c.stroke(new Path2D('M36 7C58 7 66 20 92 20S132 14 150 18M62 11C66 -4 86 -8 90 4C92 12 80 15 77 8M96 20C100 34 118 36 120 26C121 19 111 18 111 24M124 18C128 8 140 8 140 14'));
-      c.fill(new Path2D('M150 13L158 18L150 23L142 18ZM44 2L50 7L44 12L38 7Z'));
-      c.restore();
-    }
-  }
   let homeEl = null;
   let homeOff = null;
   api.home = async (host) => {
@@ -344,14 +323,60 @@ async function start() {
       const small = box.height < 700;
       let n = 0;
       const lag = () => (first ? 0.05 * n++ : 0);
-      for (const el of q('.v-crest')) {
-        const r = el.getBoundingClientRect();
-        carve('crest', r, (c) => crest(c, r.width), { bevel: r.width * 0.032, soft: 2, rim: 1.1, glow: [0.34, 0.2, 0.06, 15], pad: 36, delay: lag() });
+      const at = (el) => el.getBoundingClientRect();
+      const grow = (r, l, t, rt, b) => ({ left: r.left - l, top: r.top - t, width: r.width + l + rt, height: r.height + t + b });
+      // 위쪽 메뉴 띠와 오른쪽 기둥: 화면 밖까지 걸친 큰 판이라 안쪽 테두리만 보인다
+      for (const el of q('.lb-side')) {
+        const r = at(el);
+        plate(grow(r, 0, 40, 40, 40), { u: small ? 0.7 : 0.86, fill: FILL.night, cut: [0, 0], shadow: 0.9, seed: 0.63, pad: 26 });
       }
-      for (const el of q('.logo-en')) text(el, { bevel: 0.085, soft: 2, rim: 0.034, slope: 1.15, blur: 7, off: [2, -6], shadow: 0.85, glow: [0.26, 0.14, 0.05, 16], pad: 40, delay: lag() });
-      for (const el of q('.logo-ko')) text(el, { bevel: 0.09, rim: 0.05, delay: lag() });
+      for (const el of q('.lb-top')) {
+        const r = at(el);
+        plate(grow(r, 40, 40, 40, 0), { u: small ? 0.7 : 0.86, fill: FILL.night, cut: [0, 0], shadow: 0.95, seed: 0.31, pad: 26 });
+      }
+      for (const [i, el] of q('.lb-panel').entries()) plate(at(el), { u: small ? 0.8 : 1, fill: FILL.night, beads: 1, cut: [22, 22], shadow: 0.85, seed: 0.2 + i * 0.4 });
+      // 플레이: 화살 판 + 왼쪽 끝에 물린 둥근 문장
+      for (const el of q('.lb-play')) {
+        const r = at(el);
+        const R = r.height * 0.69;
+        const cy = r.top + r.height / 2;
+        const id = [plate(r, { u: small ? 0.66 : 0.8, fill: FILL.enamel, beads: 0, cut: [r.height * 0.36, r.height / 2], tint: VIOLET, hot2: VIOLET_HOT, glow: [0.13, 0.07, 0.025, 10], shadow: 0.9, pad: 34, seed: 0.4 })];
+        const m = { left: r.left - R, top: cy - R, width: R * 2, height: R * 2 };
+        id.push(plate(m, { u: small ? 0.74 : 0.9, fill: FILL.enamel, beads: 1, cut: 'round', tint: [0.05, 0.02, 0.22], hot2: VIOLET_HOT, shadow: 1, seed: 0.12, glow: [0.15, 0.08, 0.03, 9] }));
+        const s = R * 1.34;
+        id.push(carve(`med${Math.round(s)}`, { left: r.left - s / 2, top: cy - s / 2, width: s, height: s }, (c) => {
+          c.save();
+          c.translate(s * 0.255, s * 0.16);
+          c.scale((s * 0.49) / 100, (s * 0.49) / 100);
+          c.fill(new Path2D(HOOD), 'evenodd');
+          c.beginPath(), c.ellipse(41.5, 49, 6.4, 3.2, 0.38, 0, 7), c.ellipse(58.5, 49, 6.4, 3.2, -0.38, 0, 7), c.fill();
+          c.restore();
+          for (let i = 0; i < 4; i++) {
+            const a = (i * Math.PI) / 2;
+            STAR4(c, s / 2 + Math.sin(a) * s * 0.455, s / 2 - Math.cos(a) * s * 0.455, s * 0.05, s * 0.02);
+          }
+        }, { bevel: R * 0.07, soft: 1, rim: 1, k: 3 }));
+        id.push(text(el, { bevel: 0.1, rim: 0.044, detail: 0.5, k: 3 }));
+        all(el, id);
+      }
+      for (const el of q('.lb-tab')) {
+        const on = el.classList.contains('on');
+        const r = at(el);
+        const id = [text(el, on ? { bevel: 0.09, rim: 0.04 } : { mat: MAT.ivory, bevel: 0.08, rim: 0.04, tint: [0.5, 0.3, 1] })];
+        if (on) {
+          const w = r.width * 0.86;
+          const b = { left: r.left + (r.width - w) / 2, top: r.bottom - 15, width: w, height: 18 };
+          id.push(carve(`tab${Math.round(w)}`, b, (c) => {
+            for (const d of [-1, 1]) c.beginPath(), c.moveTo(w / 2 + d * 12, 7.6), c.lineTo(w / 2 + (d * w) / 2, 9), c.lineTo(w / 2 + d * 12, 10.4), c.closePath(), c.fill();
+            STAR4(c, w / 2, 9, 9, 3.6);
+          }, { bevel: 2.4, rim: 0.8, glow: [0.34, 0.18, 0.05, 7] }));
+        }
+        all(el, id);
+      }
+      for (const el of q('.logo-en')) text(el, { bevel: 0.085, soft: 2, rim: 0.034, slope: 1.15, blur: 8, off: [2, -7], shadow: 1, glow: [0.26, 0.14, 0.05, 16], pad: 40, delay: lag() });
+      for (const el of q('.logo-ko')) text(el, { bevel: 0.09, rim: 0.05, shadow: 1, delay: lag() });
       for (const [i, el] of q('.v-sub i').entries()) {
-        const r = el.getBoundingClientRect();
+        const r = at(el);
         const b = { left: r.left, top: r.top - 7, width: r.width, height: 14 };
         carve(`rule${i}`, b, (c) => {
           c.save();
@@ -361,49 +386,34 @@ async function start() {
           c.restore();
         }, { bevel: 2, rim: 0.8 });
       }
-      for (const el of q('.tagline')) text(el, { mat: MAT.ivory, bevel: 0.08, rim: 0.04, shadow: 0.95, delay: lag() });
+      for (const el of q('.tagline')) text(el, { mat: MAT.ivory, bevel: 0.08, rim: 0.05, shadow: 1, delay: lag() });
       for (const el of q('.v-play')) {
-        const r = el.getBoundingClientRect();
+        const r = at(el);
         const d = lag();
-        const u = r.height > 60 ? 1.05 : 0.85;
-        const id = [plate(r, { u, fill: FILL.enamel, beads: 1, cut: [r.width * 0.07, r.height / 2], tint: VIOLET, hot2: VIOLET_HOT, glow: [0.17, 0.09, 0.03, 16], shadow: 0.85, pad: 52, seed: 0.4, delay: d })];
-        id.push(text(el, { bevel: 0.1, rim: 0.044, soft: 1, slope: 0.9, detail: 0.5, k: 3, delay: d + 0.05 }), icon(el.querySelector('svg'), { bevel: 5, rim: 1.4, delay: d + 0.05 }));
+        const id = [plate(r, { u: r.height > 60 ? 1 : 0.8, fill: FILL.enamel, beads: 1, cut: [r.width * 0.07, r.height / 2], tint: VIOLET, hot2: VIOLET_HOT, glow: [0.17, 0.09, 0.03, 14], shadow: 0.85, pad: 46, seed: 0.4, delay: d })];
+        id.push(text(el, { bevel: 0.1, rim: 0.044, soft: 1, slope: 0.9, detail: 0.5, k: 3, delay: d + 0.05 }));
         // 양 끝의 보석
         for (const s of [-1, 1]) {
-          const cx = s < 0 ? r.left : r.right;
-          const g = { left: cx - 13, top: r.top + r.height / 2 - 13, width: 26, height: 26 };
-          id.push(plate(g, { u: 0.36, fill: FILL.enamel, beads: 0, cut: [13, 13], tint: [1, 0.3, 0.04], hot2: [1, 0.85, 0.5], glow: [0.42, 0.17, 0.03, 9], seed: 0.7, delay: d + 0.1 }));
+          const g = { left: (s < 0 ? r.left : r.right) - 12, top: r.top + r.height / 2 - 12, width: 24, height: 24 };
+          id.push(plate(g, { u: 0.36, fill: FILL.enamel, beads: 0, cut: [12, 12], tint: [1, 0.3, 0.04], hot2: [1, 0.85, 0.5], glow: [0.42, 0.17, 0.03, 9], seed: 0.7, delay: d + 0.1 }));
         }
         all(el, id);
       }
       for (const el of q('.v-btn')) {
-        const r = el.getBoundingClientRect();
-        const d = lag();
-        const u = r.height > 50 ? 0.72 : 0.6;
-        const id = [plate(r, { u, fill: FILL.obsidian, cut: [12, 12], shadow: 0.8, seed: (r.top % 97) / 97, delay: d })];
-        id.push(text(el, { mat: MAT.ivory, bevel: 0.08, rim: 0.045, tint: [0.5, 0.3, 1], delay: d + 0.05 }), icon(el.querySelector('svg'), { bevel: 2, rim: 0.9, delay: d + 0.05 }));
-        const s = small ? 12 : 15;
-        const g = { left: r.right - 44 - s / 2, top: r.top + r.height / 2 - s, width: s * 2, height: s * 2 };
-        id.push(carve('gem', g, (c) => STAR4(c, s, s, s, s * 0.3), { bevel: s * 0.3, rim: 0.7, delay: d + 0.08, glow: [0.1, 0.05, 0.02, 5] }));
-        all(el, id);
+        const r = at(el);
+        all(el, [plate(r, { u: r.height > 50 ? 0.68 : 0.58, fill: FILL.enamel, cut: [12, 12], tint: [0.05, 0.02, 0.2], hot2: VIOLET_HOT, shadow: 0.8, seed: 0.55 }), text(el, { bevel: 0.09, rim: 0.045 }), icon(el.querySelector('svg'), { bevel: 1.8, rim: 0.8 })]);
       }
       for (const el of q('.v-round')) {
-        const r = el.getBoundingClientRect();
-        all(el, [plate(r, { u: 0.62, fill: FILL.obsidian, beads: 1, cut: 'round', seed: 0.2 }), icon(el.querySelector('svg'), { bevel: 2, rim: 0.9 })]);
+        all(el, [plate(at(el), { u: 0.6, fill: FILL.obsidian, beads: 1, cut: 'round', seed: 0.2 }), icon(el.querySelector('svg'), { bevel: 2, rim: 0.9 })]);
       }
-      for (const el of q('.section-title')) text(el, { bevel: 0.085, rim: 0.045, delay: lag() });
-      for (const el of q('.back-link')) all(el, [text(el, { mat: MAT.ivory, bevel: 0.08, rim: 0.05 }), icon(el.querySelector('svg'), { bevel: 1.6, rim: 0.7 })]);
-      const TAG = [VIOLET, [0.02, 0.32, 0.9], [0.9, 0.32, 0.02]];
+      for (const el of q('.section-title, .rk-name')) text(el, { bevel: 0.085, rim: 0.045, delay: lag() });
       for (const [i, el] of q('.mode-card').entries()) {
-        const r = el.getBoundingClientRect();
+        const r = at(el);
         const d = lag();
-        const id = [plate(r, { u: small ? 0.7 : 0.82, fill: FILL.obsidian, beads: 1, cut: [14, 14], seed: 0.15 + i * 0.27, shadow: 0.8, delay: d })];
-        const tag = el.querySelector('.mode-tag');
-        if (tag) {
-          const t = tag.getBoundingClientRect();
-          id.push(plate({ left: t.left - 5, top: t.top - 3, width: t.width + 10, height: t.height + 6 }, { u: 0.3, fill: FILL.enamel, cut: [6, 6], tint: TAG[i % 3], hot2: [1, 1, 1], seed: 0.5, pad: 12, delay: d + 0.04 }), text(tag, { mat: MAT.ivory, bevel: 0.08, rim: 0.05, delay: d + 0.04 }));
-        }
-        id.push(text(el.querySelector('b'), { bevel: 0.09, rim: 0.045, delay: d + 0.04 }), text(el.querySelector('small'), { mat: MAT.ivory, bevel: 0.07, rim: 0.03, delay: d + 0.04 }));
+        const id = [plate(r, { u: small ? 0.72 : 0.88, fill: FILL.night, beads: 1, cut: [14, 14], seed: 0.15 + i * 0.27, shadow: 0.85, delay: d })];
+        id.push(text(el.querySelector('b'), { bevel: 0.09, rim: 0.045, delay: d + 0.04 }));
+        const more = el.querySelector('small');
+        if (more) id.push(text(more, { mat: MAT.ivory, bevel: 0.07, rim: 0.03, delay: d + 0.04 }));
         all(el, id);
       }
       sweepCache();
@@ -427,7 +437,7 @@ async function start() {
       clearTimeout(queued);
       queued = setTimeout(layout, 30);
     };
-    await fonts([...host.querySelectorAll('.logo-en, .logo-ko, .tagline, .v-play-in span, .v-btn span, .section-title, .back-link span, .mode-card b, .mode-card small, .mode-tag')]);
+    await fonts([...host.querySelectorAll('.ft')]);
     if (dead || homeEl !== host) return;
     const over = (on) => (e) => {
       const b = e.target.closest?.('button');
@@ -445,8 +455,7 @@ async function start() {
     ];
     ev.forEach(([k, f]) => host.addEventListener(k, f, { passive: true }));
     ro.observe(host);
-    mo.observe(host.querySelector('.home-content'), { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] });
-    mo.observe(host.querySelector('.v-topbar'), { subtree: true, childList: true });
+    mo.observe(host.querySelector('.lb'), { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
     api.onDetail = relay;
     homeOff = () => {
       dead = true;

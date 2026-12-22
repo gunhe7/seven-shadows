@@ -1,0 +1,183 @@
+<!doctype html>
+<!-- 홈 배경 / 모드 그림 / 티어 휘장을 굽는 도구. 게임에는 들어가지 않는다.
+     거리장으로 만든 3D 장면(tools/scene/*.glsl)을 WebGL2 경로 추적으로 그린다: 빛이 실제로 튕기고, 안개에 달빛 줄기가 생긴다.
+     개발 서버에서 /tools/bake-scene.html 을 열고 콘솔에서 await bake('home', 200) 처럼 부르면 window.shot 캔버스가 생긴다. -->
+<html lang="ko">
+<meta charset="utf-8" />
+<title>장면 굽기</title>
+<script>
+  // 굽는 동안 다른 파일을 고쳐도 이 페이지가 새로 열리지 않게, 개발 서버의 새로고침 신호를 받지 않는다
+  window.WebSocket = class { addEventListener() {} send() {} close() {} };
+</script>
+<body style="margin: 0; background: #0b0918">
+<script type="module">
+import core from './scene/core.glsl?raw';
+import hood from './scene/hood.glsl?raw';
+import hall from './scene/hall.glsl?raw';
+import rank from './scene/rank.glsl?raw';
+
+const cv = document.createElement('canvas');
+const gl = cv.getContext('webgl2', { antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+gl.getExtension('EXT_color_buffer_float');
+gl.getExtension('EXT_float_blend');
+gl.getExtension('OES_texture_float_linear');
+const par = gl.getExtension('KHR_parallel_shader_compile');
+const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+const VS = '#version 300 es\nvoid main(){ vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2); gl_Position=vec4(p*2.-1.,0.,1.); }';
+/** 셰이더가 커서 번역에 오래 걸린다. 다른 스레드에 맡기고 끝날 때까지 기다린다 */
+async function program(fs) {
+  const p = gl.createProgram();
+  const hs = [];
+  for (const [t, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) {
+    const h = gl.createShader(t);
+    gl.shaderSource(h, s);
+    gl.compileShader(h);
+    hs.push(h);
+    gl.attachShader(p, h);
+  }
+  gl.linkProgram(p);
+  while (par && !gl.getProgramParameter(p, par.COMPLETION_STATUS_KHR)) await nap(50);
+  for (const h of hs) if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(h));
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('link: ' + gl.getProgramInfoLog(p));
+  return p;
+}
+const target = (w, h) => {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, w, h);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  const f = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  return { t, f, w, h, free: () => (gl.deleteTexture(t), gl.deleteFramebuffer(f)) };
+};
+const POST = `#version 300 es
+precision highp float; out vec4 o; uniform sampler2D uT,uB; uniform vec2 uPx,uDir; uniform float uN,uBloom,uExp; uniform int uMode;
+vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
+void main(){ vec2 uv=gl_FragCoord.xy*uPx;
+  if(uMode==0){ vec4 s=vec4(0.); float w=0.; for(int i=-24;i<=24;i++){ float g=exp(-float(i*i)/190.); vec4 c=texture(uT,uv+uDir*float(i))/uN; s+=vec4(max(min(c.rgb,vec3(18.))-(uN>1.?.85:0.),0.),c.a)*g; w+=g; } o=s/w; return; }
+  if(uMode==2){ // 잡티 지우기: 밝기와 색이 비슷한 이웃끼리만 섞는다
+    vec4 c0=texelFetch(uT,ivec2(gl_FragCoord.xy),0)/uN; vec4 s=vec4(0.); float w=0.;
+    for(int y=-3;y<=3;y++) for(int x=-3;x<=3;x++){ vec4 c=vec4(0.); for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) c+=texelFetch(uT,ivec2(gl_FragCoord.xy)+ivec2(x+i,y+j),0); c/=9.*uN; vec4 p=texelFetch(uT,ivec2(gl_FragCoord.xy)+ivec2(x,y),0)/uN; vec4 q=vec4(0.); for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) q+=texelFetch(uT,ivec2(gl_FragCoord.xy)+ivec2(i,j),0); q/=9.*uN;
+      vec3 d=log(c.rgb+.02)-log(q.rgb+.02); float k=exp(-dot(d,d)*uExp-float(x*x+y*y)*.12); s+=p*k; w+=k; } o=s/w*uN; return; }
+  vec4 c=texture(uT,uv)/uN; vec3 b=texture(uB,uv).rgb; vec3 h=(c.rgb+b*uBloom)*uExp; float a=max(c.a,clamp(max(b.r,max(b.g,b.b))*uBloom*1.2,0.,1.)); vec3 k=pow(aces(h),vec3(1./2.2)); if(uDir.x>0.) a=1.; o=vec4(k*a,a); }`;
+const post = await program(POST);
+const cache = {};
+const HEAD = (d) => '#version 300 es\n' + Object.entries(d).map(([k, v]) => `#define ${k} ${v}`).join('\n') + '\n';
+const scenes = {
+  hall: () => program(HEAD({ STEPS: 150, BOUNCES: 5, CLEAR: 'false', CLAMP: '14.' }) + core + hood + hall),
+  rank: () => program(HEAD({ STEPS: 130, BOUNCES: 5, CLEAR: 'true', CLAMP: '12.' }) + core + hood + rank),
+};
+const SHOTS = {
+  home: { scene: 'hall', w: 2560, h: 1410, eye: [0, 1.75, 0], at: [0, 1.75, 10], fov: 0.78, shift: [0, 0.128], lens: [0.012, 11], bloom: 0.5, exp: 1.15 },
+  ai: { scene: 'hall', w: 960, h: 600, eye: [1.2, 2.7, 5.2], at: [3.0, 3.75, 9.6], fov: 0.34, shift: [0, 0], lens: [0.03, 4.7], bloom: 0.5, exp: 1.35 },
+  match: { scene: 'hall', w: 960, h: 600, eye: [-1.5, 2.6, 6.6], at: [-0.1, 4.15, 12.7], fov: 0.42, shift: [0, 0], lens: [0.03, 6.3], bloom: 0.55, exp: 1.2 },
+  ranked: { scene: 'hall', w: 960, h: 600, eye: [0, 0.5, 2.6], at: [0, 2.75, 10], fov: 0.6, shift: [0, 0], lens: [0.012, 7], bloom: 0.5, exp: 1.25 },
+  online: { scene: 'hall', w: 960, h: 600, eye: [-1.2, 2.7, 5.2], at: [-3.0, 3.75, 9.6], fov: 0.34, shift: [0, 0], lens: [0.03, 4.7], bloom: 0.5, exp: 1.35 },
+};
+for (let i = 0; i < 9; i++) SHOTS['rank' + i] = { scene: 'rank', w: 640, h: 640, eye: [0, 0.05, 7.2], at: [0, 0, 0], fov: [0.2, 0.232, 0.255, 0.275, 0.28, 0.282, 0.3, 0.315, 0.2][i], shift: [0, 0], lens: [0, 7], bloom: 0.42, exp: 1.12, tier: i, clear: true };
+
+const LIGHT = { hall: [0.42, 34, 62, 11, 5, 1.5, 0.006, 0.85], rank: [1, 1, 1, 1, 1, 1, 0, 1] };
+const tick = () => new Promise((r) => setTimeout(r, 0));
+/** 장면 name 을 픽셀마다 spp 줄씩 그려 window.shot 에 남긴다. k = 크기 배율 (미리보기는 작게) */
+window.bake = async (name, spp = 64, k = 1, over = {}) => {
+  const s = { ...SHOTS[name], ...over };
+  const t0 = performance.now();
+  const p = await (cache[s.scene] ||= scenes[s.scene]());
+  const w = Math.round(s.w * k);
+  const h = Math.round(s.h * k);
+  Object.assign(cv, { width: w, height: h });
+  let acc = target(w, h);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.useProgram(p);
+  const u = (n) => gl.getUniformLocation(p, n);
+  gl.uniform2f(u('uRes'), w, h);
+  gl.uniform3f(u('uEye'), ...s.eye);
+  gl.uniform3f(u('uAt'), ...s.at);
+  gl.uniform1f(u('uFov'), s.fov);
+  gl.uniform2f(u('uShift'), ...s.shift);
+  gl.uniform2f(u('uLens'), ...s.lens);
+  gl.uniform1fv(u('uL'), s.light || LIGHT[s.scene]);
+  if (s.tier !== undefined) gl.uniform1i(u('uTier'), s.tier);
+  gl.viewport(0, 0, w, h);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE);
+  gl.enable(gl.SCISSOR_TEST);
+  const T = 320; // 한 번에 그리는 조각 (그래픽 드라이버가 멈추지 않게)
+  const one = new Float32Array(4);
+  const compiled = performance.now() - t0;
+  for (let f = 0; f < spp; f++) {
+    gl.uniform1i(u('uFrame'), f + 1);
+    for (let y = 0; y < h; y += T)
+      for (let x = 0; x < w; x += T) {
+        gl.scissor(x, y, T, T);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.flush();
+      }
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, one);
+    window.progress = `${name} ${f + 1}/${spp} ${((performance.now() - t0) / 1000).toFixed(0)}s`;
+    if (f % 4 === 3) await tick();
+  }
+  gl.disable(gl.SCISSOR_TEST);
+  gl.disable(gl.BLEND);
+  // 마무리: 잡티 지우기 -> 빛 번짐 -> 색 다듬기
+  gl.useProgram(post);
+  const q = (n) => gl.getUniformLocation(post, n);
+  gl.uniform1i(q('uT'), 0);
+  gl.uniform1i(q('uB'), 1);
+  const pass = (src, dst, mode, dir, n, exp = 1) => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dst ? dst.f : null);
+    const W = dst ? dst.w : w;
+    const H = dst ? dst.h : h;
+    gl.viewport(0, 0, W, H);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, src.t);
+    gl.uniform2f(q('uPx'), 1 / W, 1 / H);
+    gl.uniform2f(q('uDir'), ...dir);
+    gl.uniform1i(q('uMode'), mode);
+    gl.uniform1f(q('uN'), n);
+    gl.uniform1f(q('uExp'), exp);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+  if (s.denoise !== 0) {
+    const d = target(w, h);
+    pass(acc, d, 2, [0, 0], spp, s.denoise || 15);
+    acc.free();
+    acc = d;
+  }
+  const b1 = target(w >> 2, h >> 2);
+  const b2 = target(w >> 2, h >> 2);
+  const sp = w / 1000;
+  pass(acc, b1, 0, [sp / w, 0], spp);
+  pass(b1, b2, 0, [0, sp / h], 1);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, b2.t);
+  gl.uniform1f(q('uBloom'), s.bloom);
+  pass(acc, null, 1, [s.clear ? 0 : 1, 0], spp, s.exp);
+  [acc, b1, b2].forEach((x) => x.free());
+  const out = Object.assign(document.createElement('canvas'), { width: w, height: h });
+  out.getContext('2d').drawImage(cv, 0, 0);
+  document.body.replaceChildren(out);
+  out.style.cssText = `width:min(100vw,${w}px);display:block`;
+  window.shot = out;
+  return `${name} ${w}x${h} ${spp}spp compile ${(compiled / 1000).toFixed(1)}s total ${((performance.now() - t0) / 1000).toFixed(1)}s err ${gl.getError()}`;
+};
+/** 오래 걸리는 굽기: 끝나면 window.res 에 결과가 남는다 */
+window.go = (...a) => {
+  window.res = null;
+  setTimeout(() => window.bake(...a).then((r) => (window.res = r), (e) => (window.res = 'ERR ' + String(e.message || e).slice(0, 1500))), 0);
+};
+window.done = async (s = 38) => {
+  for (let i = 0; i < s * 10 && !window.res; i++) await nap(100);
+  return window.res || 'running ' + window.progress;
+};
+window.save = async (file) => {
+  const b = await new Promise((r) => window.shot.toBlob(r, 'image/png'));
+  await fetch('http://127.0.0.1:5199/' + file, { method: 'POST', body: b });
+  return b.size;
+};
+document.title = 'ready';
+</script>
+</body>
+</html>

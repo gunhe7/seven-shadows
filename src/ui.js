@@ -5,6 +5,8 @@ import { planCoin, animateCoin } from './coin.js';
 import { guideHTML, bindGuide } from './guide.js';
 import { createBoard3D, FLAG, MARK } from './board3d.js';
 import { loadForge } from './forge.js';
+import { HOME_HTML, bindHome, emblem, vsHTML, resultHTML, playResult } from './home.js';
+import { rankOf } from './rank.js';
 import { sfx, coinSound, isMuted, setMuted, initMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
 import {
   N,
@@ -267,19 +269,6 @@ function starPath(long, short, inner) {
 }
 const STAR_D = starPath(40, 15, 5);
 /** 제목 위 금빛 나침반 별 + 양쪽으로 뻗는 장식선 */
-const STAR_CREST = /* html */ `
-<svg class="v-crest" viewBox="-160 -62 320 112" aria-hidden="true">
-  <defs>
-    <linearGradient id="vcG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff1c8"/><stop offset=".5" stop-color="#e2b764"/><stop offset="1" stop-color="#8f5e22"/></linearGradient>
-    <linearGradient id="vcL" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#d9b26a" stop-opacity="0"/><stop offset="1" stop-color="#e8c47a"/></linearGradient>
-    <linearGradient id="vcL2" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#d9b26a" stop-opacity="0"/><stop offset="1" stop-color="#e8c47a"/></linearGradient><radialGradient id="vcR"><stop offset="0" stop-color="#ffd98a" stop-opacity=".55"/><stop offset="1" stop-color="#ffd98a" stop-opacity="0"/></radialGradient>
-  </defs>
-  <circle r="60" fill="url(#vcR)"/>
-  <path d="M-150 18 Q-80 18 -42 6" fill="none" stroke="url(#vcL)" stroke-width="2"/>
-  <path d="M150 18 Q80 18 42 6" fill="none" stroke="url(#vcL2)" stroke-width="2"/>
-  <path d="${starPath(58, 20, 6)}" fill="url(#vcG)" stroke="#5a3a12" stroke-width="1"/>
-  <path d="M0 -58L0 58M-58 0L58 0" stroke="#fff6dc" stroke-width=".8" opacity=".7"/>
-</svg>`;
 /** 화면 배경: 사용자 그림(달 / 성 / 두건 인물 / 마법진) + 왼쪽 기둥과 깃발 + 안개 + 불티 */
 const VIOLET_SCENE = (kind) => /* html */ `
 <div class="v-scene v-${kind}" aria-hidden="true">
@@ -307,63 +296,8 @@ const VIOLET_SCENE = (kind) => /* html */ `
   <div class="v-vignette"></div>
 </div>`;
 
-const HOME_ART = /* html */ `
-<svg class="home-art" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-  <defs>
-    <linearGradient id="figB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a5fb0" stop-opacity=".55"/><stop offset=".75" stop-color="#14122a" stop-opacity=".2"/><stop offset="1" stop-color="#0a1120" stop-opacity="0"/></linearGradient>
-    <linearGradient id="figO" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e3b35c" stop-opacity=".9"/><stop offset=".7" stop-color="#5a3a10" stop-opacity=".25"/><stop offset="1" stop-color="#0a1120" stop-opacity="0"/></linearGradient>
-    <radialGradient id="glow" cx=".72" cy=".42" r=".55"><stop offset="0" stop-color="#2a4f86" stop-opacity=".55"/><stop offset="1" stop-color="#0a1120" stop-opacity="0"/></radialGradient>
-    <pattern id="hexgrid" width="60" height="104" patternUnits="userSpaceOnUse"><path d="M30 0l30 17v35L30 69 0 52V17zM30 69v35" fill="none" stroke="#e3b35c" stroke-opacity=".035" stroke-width="1.5"/></pattern>
-  </defs>
-  <rect width="1600" height="900" fill="url(#hexgrid)"/>
-  <g class="figs">
-    <path class="fig f1" d="${FIG}" fill="url(#figB)" transform="translate(880 330) scale(1.15)"/>
-    <path class="fig f2" d="${FIG}" fill="url(#figB)" transform="translate(1340 300) scale(1.25)"/>
-    <path class="fig f3" d="${FIG}" fill="url(#figB)" transform="translate(1060 250) scale(1.45)"/>
-    <path class="fig f4 real" d="${FIG}" fill="url(#figO)" transform="translate(1180 200) scale(1.7)"/>
-  </g>
-</svg>`;
-
-const MODE_ART = (a, b) => /* html */ `
-<svg class="mode-art" viewBox="0 0 160 90" aria-hidden="true">
-  ${Array.from({ length: 5 }, (_, i) => `<path d="M${12 + i * 32} 22l10 6v12l-10 6-10-6V28z" fill="${a}" opacity="${i === 2 ? 1 : 0.45}"/>`).join('')}
-  ${Array.from({ length: 5 }, (_, i) => `<path d="M${12 + i * 32} 50l10 6v12l-10 6-10-6V56z" fill="${b}" opacity="${i === 3 ? 1 : 0.45}"/>`).join('')}
-</svg>`;
-
 const TEMPLATE = /* html */ `
-<section id="menu" class="screen home v-home">
-  ${VIOLET_SCENE('home')}
-  <div class="v-topbar">
-    <button class="v-round" data-sound title="소리 켜기/끄기">${isMuted() ? ICONS.soundOff() : ICONS.soundOn()}</button>
-    <button class="v-round" data-open-settings title="설정">${ICONS.gear()}</button>
-  </div>
-  <div class="home-content">
-    <div class="logo v-logo">
-      ${STAR_CREST}
-      <h1><span class="logo-en">SHADOWS</span></h1>
-      <div class="v-orbs" aria-hidden="true">${['remoteSwap', 'scan', 'lineScan', 'zoneScan', 'sonar', 'shockwave', 'pinpoint'].map((t) => `<i style="${orbStyle(t)}"></i>`).join('')}</div>
-      <div class="v-sub"><i></i><span class="logo-ko">섀도우즈</span><i></i></div>
-      <p class="tagline">열두 그림자 속에 숨은 단 둘의 진짜.<br>먼저 찾아내 처단하는 자가 살아남는다.</p>
-    </div>
-    <nav class="home-nav v-nav" id="homeNav">
-      <button class="v-play" data-nav="play"><span class="v-play-in">${ICONS.play()}<span>플레이</span></span><i class="spk l"></i><i class="spk r"></i></button>
-      <button class="v-btn" data-nav="codex">${ICONS.ring()}<span>구슬 도감</span></button>
-      <button class="v-btn" data-open-rules>${ICONS.openBook()}<span>게임 방법</span></button>
-      <button class="v-btn" data-open-settings>${ICONS.gear()}<span>설정</span></button>
-      <button class="v-btn v-install" data-install>${ICONS.download()}<span>앱 설치</span></button>
-    </nav>
-    <div class="mode-pick hidden" id="modePick">
-      <button class="back-link" data-nav="main">${ICONS.back()}<span>뒤로</span></button>
-      <h2 class="section-title">모드 선택</h2>
-      <div class="modes">
-        <button class="mode-card" data-mode="ai">${MODE_ART('#3fb4ff', '#ff4655')}<span class="mode-tag">솔로</span><b>컴퓨터와 대전</b><small>추리 AI를 상대로 실력을 시험합니다.</small></button>
-        <button class="mode-card" data-mode="match">${MODE_ART('#9b6bff', '#ff4655')}<span class="mode-tag">실시간</span><b>실시간 매칭</b><small>지금 매칭을 찾는 다른 플레이어와 자동으로 짝지어 바로 대전합니다.</small></button>
-        <button class="mode-card" data-mode="online">${MODE_ART('#ffc53a', '#3fb4ff')}<span class="mode-tag">친구</span><b>친구와 대전</b><small>방 코드나 링크를 친구에게 보내 각자의 기기에서 대전합니다.</small></button>
-      </div>
-    </div>
-  </div>
-
-</section>
+${HOME_HTML(isMuted() ? ICONS.soundOff() : ICONS.soundOn())}
 
 <section id="codex" class="screen codex hidden">
   ${VIOLET_SCENE('codex')}
@@ -469,9 +403,10 @@ const TEMPLATE = /* html */ `
         <label class="set-row"><span><b>3D 판</b><small>느린 기기에서는 끄면 가벼운 평면 판으로 바뀝니다</small></span><input type="checkbox" id="setBoard3d" /><i class="set-sw"></i></label>
   </div>
 </div></div>
-<div id="matching" class="overlay hidden"><div class="match-box">
+<div id="matching" class="overlay matching hidden"><div class="match-box">
   <div class="match-radar"><i></i><i></i><i></i><span class="match-core">${SHADOW_FIG}</span></div>
-  <h3>실시간 매칭</h3>
+  <h3 id="matchTitle">빠른 대전</h3>
+  <div class="match-vs" id="matchVs"></div>
   <p class="match-status" id="matchStatus">상대를 찾는 중...</p>
   <b class="match-time" id="matchTime">0:00</b>
   <button class="btn ghost match-cancel" data-match-cancel>취소</button>
@@ -504,8 +439,6 @@ export function createUI(root, ctl) {
   const el = {
     menu: $('#menu'),
     codex: $('#codex'),
-    homeNav: $('#homeNav'),
-    modePick: $('#modePick'),
     game: $('#game'),
     stage: $('#stage'),
     board: $('#board'),
@@ -980,7 +913,8 @@ export function createUI(root, ctl) {
       : s.phase === 'play'
         ? turnOf(s.current)
         : `${playerName(s.winner)} 승리`;
-    el.hudMode.textContent = { ai: '컴퓨터 대전', hotseat: '로컬 대전', online: '온라인 대전' }[s.mode] || '';
+    const pair = s.mode === 'online' ? ctl.match() : null;
+    el.hudMode.textContent = s.mode === 'online' ? { ranked: '경쟁전', match: '빠른 대전' }[pair?.kind] || '친구 대전' : { ai: '컴퓨터 대전', hotseat: '로컬 대전' }[s.mode] || '';
     el.game.classList.toggle('my-turn', s.phase === 'play' && (mine === null || s.current === mine));
     el.game.classList.toggle('foe-turn', s.phase === 'play' && mine !== null && s.current !== mine);
     for (const p of [0, 1]) {
@@ -988,13 +922,14 @@ export function createUI(root, ctl) {
       const left = CONFIG.REALS - realsLost(s, p); // 처형된 본체 수는 공개 정보
       const segs = Array.from({ length: CONFIG.REALS }, (_, k) => `<i class="${k < left ? 'on' : ''}"></i>`).join('');
       const active = ['order', 'placement', 'play'].includes(s.phase) && s.current === p;
-      const who = s.mode === 'ai' ? (p === 1 ? '컴퓨터' : '플레이어') : s.mode === 'online' ? (p === ctl.me() ? '나' : '상대') : `플레이어 ${p + 1}`;
+      const who = s.mode === 'ai' ? (p === 1 ? '컴퓨터' : '플레이어') : s.mode === 'online' ? (p === ctl.me() ? '나' : (pair?.foe && pair.foe.name) || '상대') : `플레이어 ${p + 1}`;
       const tag = s.phase === 'setup' ? who : `${who} / ${colorName(s, p)}`;
       const alive = aliveUnits(s, p).length;
+      const badge = pair?.kind === 'ranked' && pair.foe ? emblem(rankOf((p === ctl.me() ? pair.me : pair.foe).points)) : '';
       el.plates[p].classList.toggle('active', active);
       el.plates[p].innerHTML = `
         <div class="plate-portrait">${SHADOW_FIG}</div>
-        <div class="plate-id"><b>${playerName(p)}</b><small>${tag}</small></div>
+        <div class="plate-id"><b>${badge}${playerName(p)}</b><small>${tag}</small></div>
         <div class="plate-energy"><span class="segs">${segs}</span><small>본체 <em>${left}/${CONFIG.REALS}</em></small></div>
         <div class="plate-miss" title="남은 처형 기회 (게임 전체 ${CONFIG.EXECUTE_CHANCES}번)">${Array.from(
           { length: CONFIG.EXECUTE_CHANCES },
@@ -1162,7 +1097,7 @@ export function createUI(root, ctl) {
     if (s.phase === 'over') {
       el.turnWho.innerHTML = `<span class="who p${s.winner}">${playerName(s.winner)}</span>승리`;
       el.ap.innerHTML = '';
-      el.actions.innerHTML = `<button class="btn primary block" data-act="restart">다시 하기</button><button class="btn block" data-act="menu">홈으로</button>`;
+      el.actions.innerHTML = `<button class="btn primary block" data-act="restart">${ctl.match()?.kind === 'ranked' ? '새 상대 찾기' : '다시 하기'}</button><button class="btn block" data-act="menu">홈으로</button>`;
       return;
     }
     const aiTurn = (s.mode === 'ai' && s.current === 1) || (s.mode === 'online' && s.current !== ctl.me());
@@ -1856,6 +1791,7 @@ export function createUI(root, ctl) {
   }
   function modal(title, body, buttons) {
     el.modal.querySelector('.alert').classList.remove('coin-toss', 'landed');
+    el.modal.querySelector('.rr')?.remove();
     el.modal.querySelector('h3').textContent = title;
     el.modal.querySelector('p').innerHTML = body;
     const btns = el.modal.querySelector('.alert-btns');
@@ -1873,7 +1809,23 @@ export function createUI(root, ctl) {
     el.modal.classList.remove('hidden');
   }
 
-  function gameOver() {
+  /** 경쟁전 결과 칸을 결과 창에 넣고 진행도를 움직인다 */
+  function showChange(change) {
+    if (!change) return;
+    const p = el.modal.querySelector('.alert p');
+    p.insertAdjacentHTML('beforebegin', resultHTML(change));
+    playResult(el.modal.querySelector('.alert'), change, sfx);
+  }
+  /** 상대나 내가 중간에 나간 경쟁전. old = 지난번에 창을 닫고 나간 판 */
+  function forfeit(win, change, old = false) {
+    sfx(win ? 'win' : 'lose');
+    modal(win ? '승리' : '패배', old ? '지난 경쟁전을 끝내지 않고 나가 패배로 기록했습니다.' : win ? '상대가 경쟁전에서 나갔습니다.' : '인터넷 연결이 끊겨 패배로 기록했습니다.', old ? [{ label: '확인', cls: 'primary' }] : [{ label: '새 상대 찾기', cls: 'primary', onClick: () => ctl.restart() }, { label: '홈으로', onClick: () => ctl.toMenu() }]);
+    el.modal.querySelector('.alert').className = `alert result ${win ? 'win' : 'lose'}`;
+    showChange(change);
+    home.render();
+  }
+
+  function gameOver(change = null) {
     const s = S_();
     const reason =
       s.winReason === 'chances'
@@ -1888,10 +1840,11 @@ export function createUI(root, ctl) {
     const foe = me === null ? null : 1 - me;
     const left = lost && hidden(foe).length ? `<br><b>찾지 못한 상대 본체: ${hidden(foe).join(', ')}</b> - 보드 보기에서 위치를 확인하세요.` : '';
     modal(title, `${reason}<br>본체 - P1 ${s.real[0].join(', ')} / P2 ${s.real[1].join(', ')}${left}`, [
-      { label: '다시 하기', cls: 'primary', onClick: () => ctl.restart() },
+      { label: change ? '새 상대 찾기' : '다시 하기', cls: 'primary', onClick: () => ctl.restart() },
       { label: '보드 보기' },
       { label: '홈으로', onClick: () => ctl.toMenu() },
     ]);
+    showChange(change);
   }
 
   const plainAlert = () => (el.modal.querySelector('.alert').className = 'alert');
@@ -2419,10 +2372,8 @@ export function createUI(root, ctl) {
     render();
   }
 
-  function homeView(v) {
-    el.homeNav.classList.toggle('hidden', v !== 'main');
-    el.modePick.classList.toggle('hidden', v !== 'play');
-  }
+  const home = bindHome(el.menu);
+  const homeView = (v) => home.view(v);
 
   root.addEventListener('click', (e) => {
     const t = e.target.closest('button');
@@ -2497,7 +2448,8 @@ export function createUI(root, ctl) {
     }
     if (t.id === 'menuBtn') {
       plainAlert();
-      return modal('홈으로 나갈까요?', '진행 중인 게임은 저장되지 않습니다.', [
+      const ranked = ctl.match()?.kind === 'ranked' && S_().phase !== 'over';
+      return modal('홈으로 나갈까요?', ranked ? '<b>경쟁전 도중에 나가면 패배로 기록되고 진행도가 내려갑니다.</b>' : '진행 중인 게임은 저장되지 않습니다.', [
         { label: '나가기', cls: 'danger', onClick: () => ctl.toMenu() },
         { label: '계속하기', cls: 'ghost' },
       ]);
@@ -2760,9 +2712,12 @@ export function createUI(root, ctl) {
 
   // -- 실시간 매칭 화면 ------------------------
   let matchTimer = 0;
-  function openMatching() {
+  let matchKind = 'match';
+  function openMatching(kind = matchKind) {
+    matchKind = kind;
     const started = Date.now();
-    el.matching.classList.remove('hidden', 'found', 'failed');
+    el.matching.querySelector('#matchTitle').textContent = kind === 'ranked' ? '경쟁전' : '빠른 대전';
+    el.matching.classList.remove('hidden', 'found', 'failed', 'vs');
     el.matching.querySelector('.match-retry').classList.add('hidden');
     matchStatus('상대를 찾는 중...');
     clearInterval(matchTimer);
@@ -2772,7 +2727,15 @@ export function createUI(root, ctl) {
     };
     tick();
     matchTimer = setInterval(tick, 500);
-    ctl.findMatch();
+    ctl.findMatch(kind);
+  }
+  /** 상대를 만났다: 두 사람의 이름과 티어를 나란히 보여 준다 */
+  function showFoe(me, foe) {
+    if (el.matching.classList.contains('hidden')) return;
+    el.matching.querySelector('#matchVs').innerHTML = vsHTML(me, foe);
+    el.matching.classList.add('vs');
+    matchStatus('곧 시작합니다', 'good');
+    sfx('win');
   }
   function closeMatching() {
     clearInterval(matchTimer);
@@ -3063,5 +3026,7 @@ export function createUI(root, ctl) {
     lobbyStatus,
     openMatching,
     matchStatus,
+    showFoe,
+    forfeit,
   };
 }

@@ -133,13 +133,14 @@ export function joinRoom(code, { onData, onClose }) {
 //  2) 대기실 이름을 차지해 본다. 성공 = 기다리는 사람(방장 P1). 이미 누가 있으면 = 그 사람에게 연결(참가자 P2).
 //  3) 기다리던 사람은 처음 온 한 명에게만 자기 게임용 이름을 알려 주고 대기실 이름을 바로 내놓는다
 //     (다음 사람들이 새로 기다릴 수 있게). 늦게 온 사람은 '자리 없음'을 받고 처음부터 다시 시도한다.
-const QUEUE_ID = `${PREFIX}quickmatch-1`;
+const queueId = (queue) => `${PREFIX}${queue}-1`; // quickmatch = 빠른 대전, ranked = 경쟁전
 
 /**
- * 실시간 매칭. onStatus(text) 로 진행 상황을 알린다. cancel() 로 멈출 수 있다.
+ * 실시간 매칭. queue 가 같은 사람끼리만 만난다. onStatus(text) 로 진행 상황을 알린다. cancel() 로 멈출 수 있다.
  * @returns {{ promise: Promise<{ role: 'host'|'guest', link }>, cancel() }}
  */
-export function quickMatch({ onData, onClose, onStatus = () => {} }) {
+export function quickMatch({ queue = 'quickmatch', onData, onClose, onStatus = () => {} }) {
+  const QUEUE_ID = queueId(queue);
   let cancelled = false;
   const peers = new Set();
   const track = (p) => (peers.add(p), p);
@@ -242,7 +243,8 @@ export function quickMatch({ onData, onClose, onStatus = () => {} }) {
   const promise = (async () => {
     while (!cancelled) {
       const res = await attempt().catch((e) => {
-        if (['network', 'server-error', 'socket-error', 'socket-closed', 'browser-incompatible'].includes(e && e.type)) throw e;
+        // 연결 문제가 아닌 오류(type 이 없음)를 다시 시도로 덮지 않는다
+        if (!e || !e.type || ['network', 'server-error', 'socket-error', 'socket-closed', 'browser-incompatible'].includes(e.type)) throw e;
         return null;
       });
       if (cancelled) break;

@@ -4,21 +4,6 @@
    ====================================================================== */
 .forge-canvas { position: absolute; pointer-events: none; z-index: 1; display: block; }
 
-/* -- 홈 -- */
-.v-home .v-orbs { gap: clamp(6px, 0.7vw, 12px); margin: 12px 0 8px; }
-.v-home .v-orbs i { width: clamp(22px, 2.1vw, 36px); background: var(--orb-bg); box-shadow: none; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.75)) drop-shadow(0 0 7px color-mix(in srgb, var(--tint) 70%, transparent)); }
-.forge-on .v-home .v-crest { visibility: hidden; }
-.forge-on .v-home .logo-en, .forge-on .v-home .logo-ko, .forge-on .v-home .tagline, .forge-on .v-home .section-title, .forge-on .v-home button, .forge-on .v-home button * {
-  color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important; filter: none !important; background: none !important; border-color: transparent !important; box-shadow: none !important;
-}
-.forge-on .v-home .logo-en, .forge-on .v-home .logo-ko, .forge-on .v-home .tagline, .forge-on .v-home .section-title { animation: none; }
-.forge-on .v-home button svg { visibility: hidden; }
-.forge-on .v-home button::before, .forge-on .v-home button::after, .forge-on .v-home .v-play-in::after, .forge-on .v-home .v-sub i::after, .forge-on .v-home .spk { display: none !important; }
-.forge-on .v-home .v-sub i { background: none; }
-.forge-on .v-home button, .forge-on .v-home button:hover { transform: none !important; transition: none; }
-.forge-on .v-home .mode-pick { animation: none; }
-.forge-on .v-home button:focus-visible { outline: 1px solid rgba(255, 226, 160, 0.55); outline-offset: 5px; }
-
 /* -- 능력 발동 카드 -- */
 .cutin.fg { background: radial-gradient(70% 60% at 50% 50%, rgba(4, 2, 12, 0.45), rgba(4, 2, 12, 0.82)); }
 .cutin.fg .forge-canvas { z-index: 0; }
@@ -56,9 +41,6 @@
 /* -- 동전 -- */
 .coin-stage.fg .coin { visibility: hidden; }
 .coin-stage.fg .forge-canvas { z-index: 2; }
-/* 자리를 정확히 읽도록 옆에서 밀려 들어오는 움직임은 뺀다 (나타나는 효과는 C++ 쪽에 있다) */
-.v-home .home-content { animation: none; }
-.forge-on .v-home .mode-card { padding: 17px 26px 18px; }
 .coin-stage { width: 170px; height: 232px; }
 .coin-stage .coin-shadow { width: 124px; height: 22px; margin-left: -62px; bottom: 8px; }
 .coin-stage .coin { bottom: 28px; }

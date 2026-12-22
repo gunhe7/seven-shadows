@@ -98,11 +98,11 @@ void main(){
         float g0=guil(q); gx=guil(q+vec2(.4,0.))-g0, gy=guil(q+vec2(0.,.4))-g0; vec3 n=normalize(Q*vec3(-vec2(gx,gy)*.36,1.)); float dep=smoothstep(0.,15.,di); vec3 b=metal(n,V,vW,vec3(.95,.93,1.),.30);
         float cg=exp(-dot(vP/uA.xy*vec2(1.1,1.0),vP/uA.xy*vec2(1.1,1.0))*1.5); c=b*mix(uTint*.10,uTint,dep)*(.34+1.15*cg)*(1.+.9*uHot)+uTint*uHotC*cg*(.10+.42*uHot); c*=ao;
         vec3 cn=normalize(Q*vec3(G*exp(-di/4.2)*.95+vP/uA.xy*.10,1.)); float F=.05+.95*pow(1.-max(dot(cn,V),0.),5.); c+=hall(reflect(-V,cn),.05)*F*1.25; c+=uTint*1.6*exp(-pow((di-1.4)/1.5,2.))*smoothstep(.2,-1.,G.y)*1.1; }
-      else if(m<1.5||m>5.5){ float wm=step(5.5,m); // 흑요석: 보랏빛(1) 또는 금빛(6) 결 + 음각 다마스크
+      else if(m<1.5||m>5.5){ float nt=step(6.5,m), wm=step(5.5,m)-nt; // 흑요석: 보랏빛(1) 또는 금빛(6) 결 + 음각 다마스크. 7 = 넓은 판에 쓰는 어두운 밤색
         float n1=fbm(q*.045+uD.x*3.1), v=pow(1.-abs(2.*fbm(q*.030+uD.x*5.7+n1*.8)-1.),16.); c=mix(mix(vec3(.0035,.0026,.0085),vec3(.0150,.0100,.0310),n1*n1*1.6),mix(vec3(.012,.0052,.0014),vec3(.060,.027,.0055),n1*n1*1.6),wm);
-        vec2 k=vec2(q.x+q.y,q.x-q.y)/27.; vec2 f=abs(fract(k)-.5); float st=pow(f.x*2.,.62)+pow(f.y*2.,.62), dm=smoothstep(1.02,.90,st)*(1.-smoothstep(.36,.28,st))+smoothstep(.018,.0,min(.5-f.x,.5-f.y))*.6;
+        vec2 k=vec2(q.x+q.y,q.x-q.y)/27.; vec2 f=abs(fract(k)-.5); float st=pow(f.x*2.,.62)+pow(f.y*2.,.62), dm=smoothstep(1.02,.90,st)*(1.-smoothstep(.36,.28,st))+smoothstep(.018,.0,min(.5-f.x,.5-f.y))*.6; dm*=1.-.72*nt;
         vec3 n=normalize(Q*vec3(vP/uA.xy*vec2(.05,.12)+(n1-.5)*.10,1.)); vec3 r=hall(reflect(-V,n),mix(.10,.30,dm)); c+=r*(.026+.020*dm); vec3 L=normalize(uKey-vW); c+=mix(vec3(.55,.46,.85),vec3(1.,.62,.22)*2.6,wm)*(mix(.008,.024,dm)*max(dot(n,L),0.)); c+=mix(vec3(.26,.12,.62),vec3(1.,.50,.12),wm)*v*.07;
-        c+=mix(vec3(.30,.16,.75)*(.09+.55*uHot),vec3(1.,.46,.09)*(.30+.55*uHot),wm)*exp(-(vP.y+uA.y)/(uA.y*.55)); c*=ao; c+=vec3(1.,.8,.5)*.05*exp(-di*1.1)*smoothstep(0.,-1.,G.y); }
+        c+=mix(vec3(.30,.16,.75)*(.09+.55*uHot),vec3(1.,.46,.09)*(.30+.55*uHot),wm)*exp(-(vP.y+uA.y)/(uA.y*.55))*(1.-.78*nt); c*=ao; c+=vec3(1.,.8,.5)*.05*exp(-di*1.1)*smoothstep(0.,-1.,G.y); }
       else if(m<2.5){ // 양피지
         float fb=fbm(q*vec2(.22,.75)+uD.x), bl=fbm(q*.035+4.+uD.x), sp=smoothstep(.80,.86,vnoise(q*.8)); float bump=fb*.9+.35*vnoise(q*1.9); vec3 n=normalize(vec3(-dFdx(bump),-dFdy(bump),.55)); c=mix(vec3(.50,.35,.17),vec3(.80,.665,.42),smoothstep(.25,.75,bl)*.7+.3*fb); c*=1.-.20*sp;
         float burn=smoothstep(-2.,17.,di+15.*(fbm(q*.10+2.)-.55)); c=mix(vec3(.17,.075,.022),c,burn); vec3 L=normalize(uKey-vW); c*=.34+.92*max(dot(normalize(Q*n),L),0.); c*=ao; }
