@@ -1,8 +1,30 @@
 // 설치한 앱이 인터넷 없이도 열리도록: 같은 사이트 파일을 저장해 두고, 접속되면 새 파일로 갱신한다
-const CACHE = 'shadows-v25';
+const CACHE = 'shadows-v26';
+
+/** 받은 파일을 저장한다. 사본은 여기서 바로 떠야 한다 (페이지가 먼저 읽어 버리면 사본을 뜰 수 없다) */
+function keep(key, res) {
+  const copy = res.clone();
+  return caches.open(CACHE).then((c) => c.put(key, copy)).catch(() => {});
+}
+
+/** 게임 파일과 그림을 미리 받아 둔다: 첫 페이지 -> 코드와 스타일 -> 그 안에 적힌 그림과 엔진. 못 받은 것은 나중에 쓸 때 저장된다 */
+async function prefetch() {
+  const c = await caches.open(CACHE);
+  const page = await (await c.match('./index.html')).text();
+  const main = [...new Set(page.match(/assets\/[\w.-]+\.(?:js|css)/g))];
+  const texts = await Promise.all(main.map((u) => c.add('./' + u).then(() => c.match('./' + u)).then((r) => r.text()).catch(() => '')));
+  const art = new Set(texts.join(' ').match(/[\w-]+\.(?:webp|wasm)/g));
+  await Promise.all([...art].map((n) => c.add('./assets/' + n).catch(() => {})));
+}
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest'])).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches
+      .open(CACHE)
+      .then((c) => c.addAll(['./', './index.html', './manifest.webmanifest']))
+      .then(() => prefetch().catch(() => {}))
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener('activate', (e) => {
@@ -25,22 +47,18 @@ self.addEventListener('fetch', (e) => {
       // 브라우저에 남은 옛 페이지(GitHub Pages 는 10분 동안 재사용)를 건너뛰고 늘 새로 받는다
       fetch(req, { cache: 'no-store' })
         .then((res) => {
-          caches.open(CACHE).then((c) => c.put('./index.html', res.clone()));
+          if (res.ok) e.waitUntil(keep('./index.html', res));
           return res;
         })
         .catch(() => caches.match('./index.html')),
     );
     return;
   }
-  e.respondWith(
-    caches.match(req).then((hit) => {
-      const net = fetch(req)
-        .then((res) => {
-          if (res.status === 200) caches.open(CACHE).then((c) => c.put(req, res.clone()));
-          return res;
-        })
-        .catch(() => hit);
-      return hit || net;
-    }),
-  );
+  let saving;
+  const net = fetch(req).then((res) => {
+    if (res.status === 200) saving = keep(req, res);
+    return res;
+  });
+  e.waitUntil(net.then(() => saving).catch(() => {})); // 저장이 끝날 때까지 일꾼이 꺼지지 않게
+  e.respondWith(caches.match(req).then((hit) => hit || net));
 });
