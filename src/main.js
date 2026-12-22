@@ -91,6 +91,14 @@ function restart() {
   ui.toast('방장에게 다시 하기를 요청했습니다');
 }
 
+let codeNews = false; // 계정이 새로 생겨 복구 코드를 알려야 하는지
+/** 매칭이나 결과 창을 가리지 않게, 홈이 보일 때 한 번만 알린다 */
+function tellCode() {
+  if (!codeNews || !ui.homeFree()) return;
+  codeNews = false;
+  ui.toast('기록을 서버에 저장했습니다. 다른 컴퓨터에서 이어 하려면 설정에서 복구 코드를 확인하세요', 'good');
+}
+
 function toMenu() {
   if (rankedOpen()) settle(false, true); // 경쟁전 도중에 나가면 패배
   stopClock();
@@ -99,6 +107,7 @@ function toMenu() {
   view = { viewer: null, locked: true };
   ui.closeOverlays();
   ui.showScreen('menu');
+  tellCode();
 }
 
 async function beginSetup(p) {
@@ -347,6 +356,7 @@ async function sendResult(ranked, win, left) {
   }
   await Cloud.save().catch(() => {}); // 전적은 다음에 켤 때 다시 올린다
   ui.refreshHome();
+  tellCode();
 }
 
 // -- 온라인 대전 -----------------------------------
@@ -685,7 +695,7 @@ const abandoned = Cloud.on() ? null : Rank.settleAbandoned();
 ui.showScreen('menu');
 if (abandoned) tellAbandoned(abandoned);
 // 서버에 저장된 기록을 가져온다. 연결이 안 되면 이 브라우저의 기록으로 계속한다
-Cloud.whenNew(() => ui.settingsOpen() || ui.toast('기록을 서버에 저장했습니다. 다른 기기에서 이어 하려면 설정에서 복구 코드를 확인하세요', 'good'));
+Cloud.whenNew(() => ((codeNews = !ui.settingsOpen()), tellCode())); // 설정에서 코드를 보려고 만든 것이면 알릴 필요가 없다
 Cloud.start()
   .then((change) => {
     ui.refreshHome();

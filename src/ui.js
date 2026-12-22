@@ -3098,6 +3098,8 @@ export function createUI(root, ctl) {
     refreshHome: () => home.render(),
     /** 시작 로고가 끝나고 홈이 보일 때 */
     homeReady: forgeReady,
+    /** 홈이 보이고 위에 열린 창이 없는지 */
+    homeFree: () => !el.menu.classList.contains('hidden') && !root.querySelector('.overlay:not(.hidden)'),
     settingsOpen: () => !el.settings.classList.contains('hidden'),
     curtain,
     gameOver,
