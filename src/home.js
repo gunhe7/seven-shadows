@@ -2,6 +2,7 @@
 // 금속 판과 큰 글씨는 forge.js 가 그린다: fp = 판을 그릴 자리, ft = 돋을새김으로 바꿀 글자.
 import { ICONS, asset, SHADOW_URLS } from './icons.js';
 import { TIERS, PLACEMENTS, NAME_MAX, rankOf, profile, setName } from './rank.js';
+import * as Cloud from './cloud.js';
 
 const L = 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
 const ic = (d) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -141,12 +142,12 @@ function rankedHTML(p) {
     <li>${ICON.shield}<b>강등 보호</b><small>0%에서 한 번은 버텨 줍니다</small></li>
     <li>${ICON.exit}<b>나가면 패배</b><small>도중에 나가면 진 것으로 칩니다</small></li>
   </ul>
-  <p class="rk-note low">서버가 없어 티어와 전적은 이 브라우저에만 저장됩니다. 상대는 티어와 관계없이 먼저 만난 사람과 이어집니다.</p>
+  <p class="rk-note low">${Cloud.on() ? '티어와 전적은 서버에 저장됩니다. 다른 컴퓨터에서는 설정의 복구 코드로 이어집니다.' : '티어와 전적은 이 브라우저에만 저장됩니다.'} 상대는 티어와 관계없이 먼저 만난 사람과 이어집니다.</p>
 </div>`;
 }
 
-/** 홈 화면 동작을 붙인다. render() = 기록이 바뀌었을 때, view(v) = 가운데 화면 바꾸기 */
-export function bindHome(host) {
+/** 홈 화면 동작을 붙인다. render() = 기록이 바뀌었을 때, view(v) = 가운데 화면 바꾸기. onRename() = 이름을 바꿨을 때 */
+export function bindHome(host, onRename = () => {}) {
   const $ = (s) => host.querySelector(s);
   const name = $('#lbName');
   function render() {
@@ -178,8 +179,10 @@ export function bindHome(host) {
     if (!name.isContentEditable) return;
     name.contentEditable = 'false';
     name.classList.remove('editing');
+    const before = profile().name;
     if (save) setName(name.textContent);
     name.textContent = profile().name;
+    if (profile().name !== before) onRename();
     getSelection()?.removeAllRanges();
   };
   host.addEventListener('click', (e) => {

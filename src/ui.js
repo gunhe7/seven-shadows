@@ -6,6 +6,7 @@ import { guideHTML, bindGuide } from './guide.js';
 import { createBoard3D, FLAG, MARK } from './board3d.js';
 import { loadForge } from './forge.js';
 import { playIntro } from './intro.js';
+import * as Cloud from './cloud.js';
 import { HOME_HTML, bindHome, emblem, vsHTML, resultHTML, playResult } from './home.js';
 import { rankOf } from './rank.js';
 import { sfx, coinSound, isMuted, setMuted, initMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
@@ -402,6 +403,12 @@ ${HOME_HTML(isMuted() ? ICONS.soundOff() : ICONS.soundOn())}
     <label class="set-row"><span><b>능력 발동 연출</b><small>상대가 구슬을 쓸 때 화면 가운데에 크게 보여 주기</small></span><input type="checkbox" id="setCutin" /><i class="set-sw"></i></label>
     <label class="set-row"><span><b>턴 시작 표시</b><small>내 턴 / 상대 턴 큰 글씨</small></span><input type="checkbox" id="setBanner" /><i class="set-sw"></i></label>
         <label class="set-row"><span><b>3D 판</b><small>느린 기기에서는 끄면 가벼운 평면 판으로 바뀝니다</small></span><input type="checkbox" id="setBoard3d" /><i class="set-sw"></i></label>
+    <section class="set-code hidden" id="setCode">
+      <span><b>복구 코드</b><small>다른 컴퓨터에서 이 코드를 넣으면 이름, 티어, 전적이 이어집니다. 남에게 보여 주지 마세요.</small></span>
+      <div class="code-line"><output id="myCode"></output><button class="btn" data-code-show>코드 보기</button></div>
+      <div class="code-line"><input id="codeInput" maxlength="24" autocomplete="off" spellcheck="false" placeholder="다른 컴퓨터의 코드 입력" aria-label="다른 컴퓨터의 복구 코드" /><button class="btn" data-code-use>불러오기</button></div>
+      <p id="codeStatus" role="status"></p>
+    </section>
   </div>
 </div></div>
 <div id="matching" class="overlay matching hidden"><div class="match-box">
@@ -1756,8 +1763,9 @@ export function createUI(root, ctl) {
     t.className = `toast ${kind}`;
     t.textContent = text;
     el.toasts.appendChild(t);
-    setTimeout(() => t.classList.add('out'), 2000);
-    setTimeout(() => t.remove(), 2400);
+    const ms = Math.max(2000, text.length * 85); // 긴 안내는 읽을 시간을 더 준다
+    setTimeout(() => t.classList.add('out'), ms);
+    setTimeout(() => t.remove(), ms + 400);
   }
 
   // -- 오버레이 -------------------------------
@@ -2377,7 +2385,7 @@ export function createUI(root, ctl) {
     render();
   }
 
-  const home = bindHome(el.menu);
+  const home = bindHome(el.menu, () => Cloud.on() && Cloud.account() && Cloud.save().catch((e) => toast(`이름을 서버에 저장하지 못했습니다. ${Cloud.errorText(e)}`, 'warn')));
   const homeView = (v) => home.view(v);
 
   root.addEventListener('click', (e) => {
@@ -2405,6 +2413,8 @@ export function createUI(root, ctl) {
       ctl.leaveOnline();
       return;
     }
+    if (t.hasAttribute('data-code-show')) return codeButton(t);
+    if (t.hasAttribute('data-code-use')) return askRestore();
     if (t.hasAttribute('data-match-cancel')) return closeMatching();
     if (t.hasAttribute('data-match-retry')) return openMatching();
     if (t.hasAttribute('data-lobby-host')) return lobbyHost(t);
@@ -2524,7 +2534,76 @@ export function createUI(root, ctl) {
     el.settings.querySelector('#setBanner').checked = prefOn('banner');
     el.settings.querySelector('#setBoard3d').checked = prefOn('board3d');
     syncVol();
+    hideCode();
     el.settings.classList.remove('hidden');
+  }
+
+  // -- 복구 코드 (설정) ------------------------
+  const codeBox = el.settings.querySelector('#setCode');
+  const codeStatus = (text = '', kind = '') => {
+    const p = codeBox.querySelector('#codeStatus');
+    p.textContent = text;
+    p.className = kind;
+  };
+  /** 코드는 가려 두고, 눌렀을 때만 보여 준다 */
+  function hideCode() {
+    codeBox.classList.toggle('hidden', !Cloud.on());
+    codeBox.querySelector('#myCode').textContent = '****-****-****-****';
+    codeBox.querySelector('#codeInput').value = '';
+    const b = codeBox.querySelector('[data-code-show]');
+    b.textContent = '코드 보기';
+    b.dataset.codeShow = '';
+    codeStatus();
+  }
+  async function codeButton(b) {
+    if (b.dataset.codeShow === 'copy') {
+      try {
+        await navigator.clipboard.writeText(Cloud.showCode());
+        codeStatus('복사했습니다. 메모장이나 메일 등 안전한 곳에 붙여 두세요.', 'good');
+      } catch {
+        codeStatus('복사하지 못했습니다. 코드를 직접 선택해 복사하세요.', 'bad');
+      }
+      return;
+    }
+    b.disabled = true;
+    codeStatus('기록 서버에 연결하는 중...');
+    try {
+      await Cloud.makeAccount();
+      codeBox.querySelector('#myCode').textContent = Cloud.showCode();
+      b.textContent = '복사';
+      b.dataset.codeShow = 'copy';
+      codeStatus();
+      home.render();
+    } catch (e) {
+      codeStatus(Cloud.errorText(e), 'bad');
+    }
+    b.disabled = false;
+  }
+  function askRestore() {
+    const code = codeBox.querySelector('#codeInput').value;
+    if (el.menu.classList.contains('hidden')) return codeStatus('홈 화면에서 불러올 수 있습니다.', 'bad');
+    if (Cloud.cleanCode(code).length !== 16) return codeStatus('코드 16자리를 모두 입력하세요.', 'bad');
+    if (Cloud.cleanCode(code) === Cloud.account()?.code) return codeStatus('이미 이 코드의 기록을 쓰고 있습니다.');
+    const mine = Cloud.showCode();
+    plainAlert();
+    modal('이 코드의 기록을 불러올까요?', `이 브라우저의 이름, 티어, 전적이 불러온 기록으로 바뀝니다.${mine ? `<br>지금 기록으로 돌아오려면 이 코드가 필요합니다: <b class="keep-code">${mine}</b>` : ''}`, [
+      {
+        label: '불러오기',
+        cls: 'primary',
+        onClick: async () => {
+          codeStatus('기록을 불러오는 중...');
+          try {
+            await Cloud.restore(code);
+            hideCode();
+            codeStatus('기록을 불러왔습니다.', 'good');
+          } catch (e) {
+            codeStatus(Cloud.errorText(e), 'bad');
+          }
+          home.render();
+        },
+      },
+      { label: '취소' },
+    ]);
   }
   /** 음량 막대 위치 / 숫자 / 채워진 색을 맞춘다 */
   function syncVol() {
@@ -3016,6 +3095,10 @@ export function createUI(root, ctl) {
     render,
     playFx,
     toast,
+    refreshHome: () => home.render(),
+    /** 시작 로고가 끝나고 홈이 보일 때 */
+    homeReady: forgeReady,
+    settingsOpen: () => !el.settings.classList.contains('hidden'),
     curtain,
     gameOver,
     reset,

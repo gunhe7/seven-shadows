@@ -1,0 +1,273 @@
+// 서버 저장 시험.
+//   node tools/test-cloud.mjs         내 PC 안의 시험용 서버(fake-firebase.mjs)에서 규칙 파일을 그대로 실행한다
+//   node tools/test-cloud.mjs --real  src/cloud-config.js 의 진짜 Firebase 에서 시험 계정 둘로 확인한다 (약 1분)
+import assert from 'node:assert/strict';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { fileURLToPath } from 'node:url';
+
+if (!isMainThread) {
+  // -- 기기 하나: 자기만의 localStorage 와 모듈을 가진다 --
+  const mem = new Map();
+  globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+  const Rank = await import('../src/rank.js');
+  const Cloud = await import('../src/cloud.js');
+  Cloud.configure(workerData);
+  const HOST = { auth: 'https://identitytoolkit.googleapis.com/v1', token: 'https://securetoken.googleapis.com/v1', db: 'https://firestore.googleapis.com/v1', ...workerData.hosts };
+  const root = `projects/${workerData.project}/databases/(default)/documents`;
+  const bearer = async () => {
+    const r = await fetch(`${HOST.token}/token?key=${workerData.key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ grant_type: 'refresh_token', refresh_token: Cloud.account().refresh }) });
+    return `Bearer ${(await r.json()).id_token}`;
+  };
+  const ops = {
+    profile: () => Rank.profile(),
+    setProfile: (p) => Rank.saveProfile(Rank.sanitize(p)),
+    uid: () => Cloud.account()?.uid,
+    code: () => Cloud.showCode(),
+    name: (n) => Rank.setName(n),
+    record: (r) => Rank.record(r),
+    /** 규칙을 어기는 요청을 그대로 보내 본다. 응답 번호를 돌려준다 */
+    raw: async (writes) => (await fetch(`${HOST.db}/${root}:commit`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: await bearer() }, body: JSON.stringify({ writes: writes.map((w) => ({ ...w, update: { ...w.update, name: `${root}/${w.update.name}` } })) }) })).status,
+    peek: async (path) => (await fetch(`${HOST.db}/${root}/${path}`, { headers: { Authorization: await bearer() } })).status,
+    wipe: () => mem.clear(),
+    memory: () => [...mem],
+  };
+  for (const k of ['save', 'start', 'restore', 'prepare', 'open', 'confirm', 'drop', 'finish']) ops[k] = Cloud[k];
+  parentPort.on('message', async ({ id, op, args }) => {
+    try {
+      parentPort.postMessage({ id, value: await ops[op](...args) });
+    } catch (e) {
+      parentPort.postMessage({ id, error: { type: e.type || 'crash', message: e.stack } });
+    }
+  });
+  parentPort.postMessage({ ready: true });
+} else {
+  const real = process.argv.includes('--real');
+  let F = null;
+  let cloud;
+  if (real) {
+    cloud = (await import('../src/cloud-config.js')).CLOUD;
+    if (!cloud) throw new Error('src/cloud-config.js 에 프로젝트가 아직 없습니다');
+  } else {
+    F = await (await import('./fake-firebase.mjs')).startFake();
+    cloud = { ...F.cloud, silence: 300, pace: 60 };
+  }
+  const devices = [];
+  const device = () =>
+    new Promise((done) => {
+      const w = new Worker(fileURLToPath(import.meta.url), { workerData: cloud });
+      devices.push(w);
+      let n = 0;
+      const wants = new Map();
+      w.on('message', (m) => {
+        if (m.ready) return done(new Proxy({}, { get: (_, op) => (op === 'then' ? undefined : (...args) => new Promise((ok, no) => (wants.set(++n, [ok, no]), w.postMessage({ id: n, op, args })))) }));
+        const [ok, no] = wants.get(m.id);
+        wants.delete(m.id);
+        if (m.error) no(Object.assign(new Error(`${m.error.type}: ${m.error.message}`), { type: m.error.type }));
+        else ok(m.value);
+      });
+      w.on('error', (e) => console.error(e));
+    });
+  let n = 0;
+  const test = async (name, fn) => {
+    const t = Date.now();
+    try {
+      await fn();
+    } catch (e) {
+      console.error(`실패: ${name}\n`, e, F?.log.slice(-5));
+      process.exit(1);
+    }
+    n++;
+    console.log(`통과: ${name} (${Date.now() - t}ms)`);
+  };
+  const type = (t) => (e) => (assert.equal(e.type, t, e.message), true);
+  const S = (v) => ({ stringValue: v });
+  const I = (v) => ({ integerValue: String(v) });
+  const NIL = { nullValue: null };
+  const up = (name, fields, now = [], isNew = false) => ({ update: { name, fields }, ...(isNew ? {} : { updateMask: { fieldPaths: Object.keys(fields) } }), ...(now.length ? { updateTransforms: now.map((fieldPath) => ({ fieldPath, setToServerValue: 'REQUEST_TIME' })) } : {}) });
+  const refused = async (p, what) => assert.equal(await p, 403, `받아들여지면 안 되는 요청: ${what}`);
+
+  const [A, B] = await Promise.all([device(), device()]);
+  await A.name('방장');
+  await B.name('손님');
+  /** 경기를 열고 둘 다 들어간다 */
+  const begin = async (a = A, b = B) => {
+    await Promise.all([a.prepare(), b.prepare()]);
+    const { id, foe } = await a.open(await b.uid());
+    const { foe: back } = await b.confirm(id, await a.uid());
+    return { id, foe, back };
+  };
+  /** 한 판. 화면이 하는 것처럼 먼저 기기에 적고 서버에 올린다 */
+  const play = async (aWins) => {
+    const m = await begin();
+    await A.record({ mode: 'ranked', win: aWins, foe: m.foe });
+    await B.record({ mode: 'ranked', win: !aWins, foe: m.back });
+    const seen = await Promise.all([A.profile(), B.profile()]);
+    const how = await Promise.all([A.finish(aWins), B.finish(!aWins)]);
+    assert.deepEqual(how, ['done', 'done']);
+    const now = await Promise.all([A.profile(), B.profile()]);
+    assert.deepEqual(now, seen, '화면에 먼저 보여 준 점수와 서버의 점수가 같아야 한다');
+    return now;
+  };
+
+  await test('자동 계정, 복구 코드, 이름과 전적 저장', async () => {
+    await A.record({ mode: 'ai', win: true, turns: 12 });
+    await A.save();
+    await B.save();
+    const code = await A.code();
+    assert.match(code, /^([A-Z2-9]{4}-){3}[A-Z2-9]{4}$/);
+    const C = await device();
+    await C.name('새기기');
+    await assert.rejects(C.restore('ABCD'), type('code'));
+    await assert.rejects(C.restore('ABCD-EFGH-JKLM-NPQR'), type('code'));
+    await C.restore(code.toLowerCase());
+    const p = await C.profile();
+    assert.equal(p.name, '방장');
+    assert.equal(p.history.length, 1);
+    assert.equal(await C.uid(), await A.uid());
+    if (F) assert.ok(![...F.users.keys(), ...[...F.docs.values()].map((d) => JSON.stringify(d))].some((x) => x.includes(code.replaceAll('-', ''))), '서버에는 코드가 남지 않는다');
+  });
+
+  await test(`경쟁전 ${real ? 6 : 40}판: 배치 5판과 그 뒤의 점수가 서버 검사를 통과한다`, async () => {
+    let last;
+    for (let i = 0; i < (real ? 6 : 40); i++) last = await play(real ? i % 3 !== 1 : Math.random() < 0.6);
+    assert.equal(last[0].placed, 5);
+    assert.ok(Number.isInteger(last[0].points));
+  });
+
+  await test('점수를 직접 고치거나 남의 기록을 건드릴 수 없다', async () => {
+    const [a, b] = [await A.uid(), await B.uid()];
+    await refused(A.raw([up(`players/${a}`, { points: I(4000), hidden: I(4000) })]), '점수 올리기');
+    await refused(A.raw([up(`players/${a}`, { voids: I(0), losses: I(0) })]), '패배 지우기');
+    await refused(A.raw([up(`players/${b}`, { name: S('바보') })]), '남의 이름');
+    await refused(A.raw([up(`players/${a}`, { name: S('<b>나</b>') })]), '이름에 쓸 수 없는 글자');
+    await refused(A.raw([up(`players/${a}`, { name: S('가나다라마바사아자차카') })]), '너무 긴 이름');
+    await refused(A.raw([{ delete: undefined, update: { name: `logs/${b}`, fields: { log: S('[]') } } }]), '남의 전적 쓰기');
+    assert.equal(await A.peek(`logs/${b}`), 403, '남의 전적 읽기');
+    assert.equal(await A.peek(`logs/${a}`), 200);
+  });
+
+  await test('상대가 들어오지 않은 경기로는 이길 수 없고, 취소하면 다시 찾을 수 있다', async () => {
+    await Promise.all([A.prepare(), B.prepare()]);
+    const [a, b] = [await A.uid(), await B.uid()];
+    const { id } = await A.open(b);
+    await refused(A.raw([up(`matches/${id}`, { ca: S('win') }, ['ta'])]), '상대 없는 승리');
+    await refused(A.raw([up(`matches/${id}`, { ok: { booleanValue: true } })]), '상대 대신 참가');
+    await assert.rejects(A.open(b), type('denied')); // 두 경기를 한꺼번에 열 수 없다
+    await A.drop();
+    await assert.rejects(B.confirm(id, a), type('denied'));
+    await play(true);
+  });
+
+  await test('상대가 인정하기 전에는 승리를 옮길 수 없고, 한 번 적은 승패는 바꿀 수 없다', async () => {
+    const { id } = await begin();
+    const [a, b] = [await A.uid(), await B.uid()];
+    const p = await A.profile();
+    const jump = { points: I(p.points + 23), hidden: I(p.points + 23), wins: I(p.wins + 1), streak: I(Math.max(1, p.streak + 1)), open: NIL };
+    await refused(A.raw([up(`players/${a}`, jump)]), '결과 없는 승리');
+    assert.equal(await A.raw([up(`matches/${id}`, { ca: S('win') }, ['ta'])]), 200);
+    await refused(A.raw([up(`players/${a}`, jump)]), '상대 확인 전 승리');
+    await refused(A.raw([up(`matches/${id}`, { cb: S('loss') }, ['tb'])]), '상대 대신 패배 적기');
+    await refused(A.raw([up(`matches/${id}`, { ca: S('loss') }, ['ta'])]), '적은 승패 바꾸기');
+    await refused(A.raw([up(`players/${a}`, { open: NIL })]), '결과 없이 경기 지우기');
+    await refused(B.raw([up(`players/${b}`, { open: NIL })]), '지고 있을 때 경기 지우기');
+    await Promise.all([B.finish(false), A.finish(true)]);
+    await refused(A.raw([up(`players/${a}`, jump)]), '같은 승리 두 번');
+  });
+
+  await test('거짓 점수로 경기를 열 수 없다', async () => {
+    const [a, b] = [await A.uid(), await B.uid()];
+    const id = 'Z'.repeat(20);
+    await refused(A.raw([up(`matches/${id}`, { a: S(a), b: S(b), ra: I(0), rb: I(4000), ok: { booleanValue: false }, ca: S(''), cb: S(''), ta: NIL, tb: NIL }, ['at'], true), up(`players/${a}`, { open: S(id) })]), '상대를 강하게 꾸미기');
+  });
+
+  await test('둘 다 이겼다고 하면 무효로 하고 점수를 되돌린다', async () => {
+    const before = await Promise.all([A.profile(), B.profile()]);
+    const m = await begin();
+    await A.record({ mode: 'ranked', win: true, foe: m.foe });
+    await B.record({ mode: 'ranked', win: true, foe: m.back });
+    assert.deepEqual(await Promise.all([A.finish(true), B.finish(true)]), ['void', 'void']);
+    const after = await Promise.all([A.profile(), B.profile()]);
+    for (const i of [0, 1]) for (const k of ['points', 'wins', 'losses', 'streak']) assert.equal(after[i][k], before[i][k]);
+  });
+
+  await test('상대가 나가 버리면 잠시 뒤 승리, 나간 사람은 다시 켤 때 패배', async () => {
+    const [a0, b0] = await Promise.all([A.profile(), B.profile()]);
+    await begin();
+    const memory = await B.memory();
+    assert.ok(memory.length);
+    if (F) setTimeout(() => F.skip(31000), 100);
+    assert.equal(await A.finish(true, true), 'done');
+    assert.equal((await A.profile()).wins, a0.wins + 1);
+    const again = await device(); // 창을 닫았다가 같은 계정으로 다시 켠다
+    await again.restore(await B.code());
+    const p = await again.profile();
+    assert.equal(p.losses, b0.losses + 1);
+    await B.prepare();
+    assert.equal((await B.profile()).losses, b0.losses + 1, '패배는 한 번만');
+  });
+
+  if (F) {
+    await test('끝난 순간 인터넷이 끊겨도 결과를 잃지 않는다', async () => {
+      const a0 = await A.profile();
+      await begin();
+      F.offline(true);
+      setTimeout(() => F.offline(false), 200);
+      assert.deepEqual(await Promise.all([A.finish(true), B.finish(false)]), ['done', 'done']);
+      assert.equal((await A.profile()).wins, a0.wins + 1);
+    });
+
+    await test('서버가 죽어 있으면 경쟁전을 시작하지 않는다', async () => {
+      F.offline(true);
+      await assert.rejects(A.prepare(), type('offline'));
+      F.offline(false);
+      await A.prepare();
+    });
+
+    await test('무효는 다섯 번까지. 그 뒤로 우기면 패배', async () => {
+      const a = `players/${await A.uid()}`;
+      F.docs.set(a, { ...F.docs.get(a), voids: 5 });
+      await A.prepare();
+      const p = await A.profile();
+      const m = await begin();
+      const C = F.docs.get(`matches/${m.id}`);
+      assert.ok(C.ok);
+      await Promise.all([A.finish(true), B.finish(true)]);
+      assert.equal((await A.profile()).losses, p.losses + 1);
+    });
+
+    await test('점수 식이 rank.js 와 같다: 무작위 상태 1500개, 1점만 달라도 거절', async () => {
+      const R = await import('../src/rank.js');
+      const [a, b] = [await A.uid(), await B.uid()];
+      const pa = `players/${a}`;
+      const rnd = (x, y) => Math.floor(x + Math.random() * (y - x + 1));
+      let wrong = 0;
+      for (let i = 0; i < 1500; i++) {
+        const placed = Math.random() < 0.3 ? rnd(0, 4) : 5;
+        const hidden = [rnd(0, 4000), rnd(0, 40) * 100, rnd(0, 30), rnd(3950, 4000)][rnd(0, 3)] - (placed < 5 ? 1 : 0);
+        const h = Math.max(0, hidden);
+        const st = { ...R.fresh(), placed, hidden: h, points: placed < 5 ? null : h, peak: placed < 5 ? null : Math.min(4000, h + rnd(0, 60)), wins: rnd(0, 50), losses: rnd(0, 50), streak: rnd(-6, 9), guard: placed === 5 && Math.random() < 0.4 };
+        const win = Math.random() < 0.5;
+        const foe = Math.random() < 0.3 ? h : rnd(0, 4000);
+        const doc = Object.fromEntries(R.RATING.map((k) => [k, st[k]]));
+        const at = (Date.now() + i) * 1000;
+        F.docs.set(pa, { name: '방장', ...doc, voids: 0, open: 'M', last: null, made: 1 });
+        F.docs.set('matches/M', { a, b, ra: h, rb: foe, ok: true, ca: win ? 'win' : 'loss', cb: win ? 'loss' : 'win', ta: at, tb: at, at });
+        const next = R.applyRanked(st, { win, foe }).state;
+        const enc = (v) => (v === null ? NIL : typeof v === 'boolean' ? { booleanValue: v } : I(v));
+        const ts = `${new Date(at / 1000).toISOString().slice(0, -1)}000Z`;
+        const fields = { ...Object.fromEntries(R.RATING.map((k) => [k, enc(next[k])])), open: NIL, last: { timestampValue: ts } };
+        const off = { ...fields, hidden: I(next.hidden + 1), ...(next.points === null ? {} : { points: I(next.hidden + 1), peak: I(Math.max(next.peak, next.hidden + 1)) }) };
+        await refused(A.raw([up(pa, off)]), JSON.stringify({ st, win, foe }));
+        if ((await A.raw([up(pa, fields)])) !== 200) (wrong++, console.error('다름', { st, win, foe, next }));
+        if (wrong > 3) break;
+      }
+      assert.equal(wrong, 0);
+    });
+  }
+
+  console.log(`\n시험 ${n}개 모두 통과 (${real ? '진짜 Firebase' : '시험용 서버'})`);
+  if (real) console.log(`시험 계정: ${await A.uid()} ${await B.uid()}`);
+  for (const w of devices) w.terminate();
+  F?.close();
+  process.exit(0);
+}

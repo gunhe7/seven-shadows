@@ -9,6 +9,12 @@ export const makeCode = () => Array.from({ length: 5 }, () => ALPHABET[Math.floo
 export const cleanCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
 
 const OPTS = { debug: 0 };
+/** 이름을 완전히 내놓는다. destroy() 도 'disconnected' 를 알리므로, 다시 잇는 처리를 먼저 떼지 않으면
+ *  그 이름으로 되살아나 창을 닫을 때까지 붙잡고 있는다 (대기실이면 아무도 새로 만나지 못한다) */
+const quit = (p) => {
+  p.removeAllListeners('disconnected');
+  if (!p.destroyed) p.destroy();
+};
 
 // 탭을 닫으면 WebRTC 가 끊김을 늦게 알아채므로 3초마다 신호를 보내고 12초 동안 없으면 끊긴 것으로 본다.
 const PING_MS = 3000;
@@ -60,7 +66,7 @@ export function hostRoom({ onJoin, onData, onClose }) {
         send: (m) => conn && conn.open && conn.send(m),
         close: () => {
           unwatch();
-          peer.destroy();
+          quit(peer);
         },
       });
     });
@@ -85,7 +91,7 @@ export function hostRoom({ onJoin, onData, onClose }) {
     peer.on('disconnected', () => !peer.destroyed && peer.reconnect());
     peer.on('error', (e) => {
       if (!opened) {
-        peer.destroy();
+        quit(peer);
         reject(e);
       }
     });
@@ -133,7 +139,7 @@ export function joinRoom(code, { onData, onClose }) {
 //  2) 대기실 이름을 차지해 본다. 성공 = 기다리는 사람(방장 P1). 이미 누가 있으면 = 그 사람에게 연결(참가자 P2).
 //  3) 기다리던 사람은 처음 온 한 명에게만 자기 게임용 이름을 알려 주고 대기실 이름을 바로 내놓는다
 //     (다음 사람들이 새로 기다릴 수 있게). 늦게 온 사람은 '자리 없음'을 받고 처음부터 다시 시도한다.
-const queueId = (queue) => `${PREFIX}${queue}-1`; // quickmatch = 빠른 대전, ranked = 경쟁전
+const queueId = (queue) => `${PREFIX}${queue}-2`; // quickmatch = 빠른 대전, ranked = 경쟁전. 끝 숫자: 옛 버전이 이름을 붙잡고 있을 수 있어 올렸다
 
 /**
  * 실시간 매칭. queue 가 같은 사람끼리만 만난다. onStatus(text) 로 진행 상황을 알린다. cancel() 로 멈출 수 있다.
@@ -145,7 +151,7 @@ export function quickMatch({ queue = 'quickmatch', onData, onClose, onStatus = (
   const peers = new Set();
   const track = (p) => (peers.add(p), p);
   const killAll = () => {
-    for (const p of peers) if (!p.destroyed) p.destroy();
+    for (const p of peers) quit(p);
     peers.clear();
   };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -186,7 +192,7 @@ export function quickMatch({ queue = 'quickmatch', onData, onClose, onStatus = (
           promised = true;
           c.send({ t: 'mm-go', id: game.id });
           // 대기실 이름을 곧바로 내놓는다 (다음 사람들이 기다릴 수 있게)
-          setTimeout(() => lobby.destroy(), 800);
+          setTimeout(() => quit(lobby), 800);
           // 약속한 사람이 10초 안에 오지 않으면 다시 기다린다
           setTimeout(() => {
             if (!joined) resolve(null);

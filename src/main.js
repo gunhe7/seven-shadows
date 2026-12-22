@@ -21,6 +21,7 @@ import * as R from './rules.js';
 import { createAI, observe, decide, pickRealBody } from './ai.js';
 import { createUI } from './ui.js';
 import * as Rank from './rank.js';
+import * as Cloud from './cloud.js';
 import { hostRoom, joinRoom, quickMatch, cleanCode, netErrorText, redactState, redactEvents } from './net.js';
 
 const AI_PLAYER = 1;
@@ -327,12 +328,25 @@ function finishGame() {
 
 // -- 전적과 경쟁전 결과 ----------------------------
 /** 경쟁전이 시작됐고 아직 승패가 나지 않았는지 */
-const rankedOpen = () => !!net && net.kind === 'ranked' && net.started && !net.settled && state.phase !== 'over';
+const rankedOpen = () => !!net && net.kind === 'ranked' && !net.settled && (net.started ? state.phase !== 'over' : net.agreed === true);
 /** 끝난 판을 한 번만 적는다. 경쟁전이면 바뀐 진행도를 돌려준다 */
 function settle(win, left = false) {
   if (net ? net.settled : state.mode !== 'ai') return null;
   if (net) net.settled = true;
-  return Rank.record({ mode: net ? net.kind : 'ai', win, foe: net && net.foe, turns: state.turn, left });
+  const change = Rank.record({ mode: net ? net.kind : 'ai', win, foe: net && net.foe, turns: net && !net.started ? 0 : state.turn, left });
+  sendResult(!!net && net.kind === 'ranked', win, left);
+  return change;
+}
+/** 결과를 서버에 올린다. 화면은 기다리지 않고, 서버와 다르게 끝났을 때만 알린다 */
+async function sendResult(ranked, win, left) {
+  if (!Cloud.on()) return;
+  try {
+    if (ranked && (await Cloud.finish(win, left)) === 'void') ui.toast('두 사람의 결과가 서로 달라 이번 경쟁전은 무효로 했습니다', 'warn');
+  } catch (e) {
+    ui.toast(`경쟁전 결과를 아직 서버에 적지 못했습니다. ${Cloud.errorText(e)}`, 'warn');
+  }
+  await Cloud.save().catch(() => {}); // 전적은 다음에 켤 때 다시 올린다
+  ui.refreshHome();
 }
 
 // -- 온라인 대전 -----------------------------------
@@ -389,10 +403,25 @@ function leaveOnline() {
 // -- 실시간 매칭: 지금 찾는 사람끼리 자동으로 짝을 지어 바로 시작한다 --
 let matching = null;
 const VS_MS = 2600; // 상대 소개를 보여 주는 시간
+const byServer = (kind) => kind === 'ranked' && Cloud.on();
 async function findMatch(kind = 'match') {
   cancelMatch();
   closeNet();
-  const m = quickMatch({ queue: kind === 'ranked' ? 'ranked' : 'quickmatch', onData: (x) => (net && net.role === 'host' ? onHostData(x) : onGuestData(x)), onClose: () => peerLeft(), onStatus: (t) => ui.matchStatus(t) });
+  if (byServer(kind)) {
+    // 경쟁전은 서버에 적는다: 먼저 내 기록을 맞추고, 안 되면 시작하지 않는다
+    const ticket = { cancel() {} };
+    matching = ticket;
+    ui.matchStatus(Cloud.settling() ? '지난 경기 결과를 확인하는 중...' : '기록 서버에 연결하는 중...');
+    try {
+      await Cloud.prepare();
+    } catch (e) {
+      if (matching === ticket) matching = null, ui.matchStatus(Cloud.errorText(e), 'bad');
+      return;
+    }
+    if (matching !== ticket) return;
+    ui.matchStatus('상대를 찾는 중...');
+  }
+  const m = quickMatch({ queue: byServer(kind) ? 'ranked-s1' : kind === 'ranked' ? 'ranked' : 'quickmatch', onData: (x) => (net && net.role === 'host' ? onHostData(x) : onGuestData(x)), onClose: () => peerLeft(), onStatus: (t) => ui.matchStatus(t) });
   matching = m;
   try {
     const res = await m.promise;
@@ -400,15 +429,15 @@ async function findMatch(kind = 'match') {
     matching = null;
     net = { role: res.role, me: res.role === 'host' ? 0 : 1, link: res.link, kind, foe: null };
     // 서로 소개를 주고받고, 방장은 두 사람이 소개를 볼 시간을 준 뒤 판을 연다
-    net.link.send({ t: 'hello', card: Rank.card() });
+    net.link.send({ t: 'hello', card: myCard() });
     ui.matchStatus('상대를 찾았습니다!', 'good');
     if (res.role === 'guest') return;
     const mine = net;
     for (let i = 0; i < 40 && net === mine && !mine.foe; i++) await delay(100);
     if (net !== mine) return;
     mine.foe ||= Rank.readCard({}); // 소개가 오지 않아도 게임은 연다
-    await delay(VS_MS);
-    if (net === mine) startOnlineGame();
+    const [, ok] = await Promise.all([delay(VS_MS), byServer(kind) ? agree(mine) : true]);
+    if (net === mine && ok) startOnlineGame();
   } catch (e) {
     if (matching !== m) return;
     matching = null;
@@ -421,6 +450,51 @@ function cancelMatch() {
   matching = null;
 }
 
+/** 방장: 서버에 경기를 열고 상대가 들어올 때까지 기다린다. 안 되면 없던 일로 하고 false */
+async function agree(mine) {
+  try {
+    if (!mine.foe.uid) return void unrecorded(mine);
+    const { id, foe } = await Cloud.open(mine.foe.uid);
+    if (net !== mine) return void (await Cloud.drop());
+    mine.foe = foe;
+    mine.link.send({ t: 'match', id });
+    for (let i = 0; i < 150 && net === mine && mine.agreed === undefined; i++) await delay(100);
+    if (net !== mine) return false; // 연결이 끊겼다: 상대가 이미 들어왔으면 peerLeft 가, 아니면 다음 준비 때 정리한다
+    if (mine.agreed) return true;
+    try {
+      await Cloud.drop();
+    } catch (e) {
+      if (e.type !== 'denied') throw e;
+      return (mine.agreed = true); // 답은 못 받았지만 서버에는 들어와 있다: 그대로 시작한다
+    }
+    unrecorded(mine);
+  } catch (e) {
+    unrecorded(mine, e);
+  }
+  return false;
+}
+/** 참가자: 방장이 연 경기에 들어간다 */
+async function joinRanked(id) {
+  const mine = net;
+  try {
+    const { foe } = await Cloud.confirm(String(id), mine.foe?.uid);
+    mine.agreed = true;
+    mine.foe = foe;
+    mine.link.send({ t: 'agree', ok: true });
+  } catch (e) {
+    mine.link.send({ t: 'agree', ok: false });
+    unrecorded(mine, e);
+  }
+}
+/** 서버에 적을 수 없는 경쟁전은 시작하지 않는다 */
+function unrecorded(mine, e) {
+  if (net !== mine) return;
+  ui.matchStatus(e ? Cloud.errorText(e) : '상대가 기록 서버에 연결하지 못했습니다. 다시 찾아 주세요.', 'bad');
+  setTimeout(() => net === mine && closeNet(), 500); // 보낸 말이 상대에게 닿을 시간
+}
+
+/** 상대에게 보내는 내 소개. 경쟁전이면 서버에서 내 기록을 찾을 수 있게 번호를 함께 보낸다 */
+const myCard = () => ({ ...Rank.card(), uid: byServer(net?.kind) ? Cloud.account()?.uid : undefined });
 /** 상대의 소개를 받았다 */
 function meet(card) {
   if (!net || net.foe) return;
@@ -463,7 +537,7 @@ function startOnlineGame() {
   session++;
   state = createGame('online');
   Object.assign(net, { started: true, settled: false });
-  if (net.kind === 'ranked') Rank.openRanked(net.foe);
+  if (net.kind === 'ranked' && !Cloud.on()) Rank.openRanked(net.foe);
   ai = null;
   eventCursor = 0;
   ui.closeOverlays();
@@ -514,6 +588,7 @@ async function afterOnlineChange(evs) {
 /** 방장: 참가자가 보낸 메시지 */
 function onHostData(m) {
   if (m && m.t === 'hello') return meet(m.card);
+  if (m && m.t === 'agree') return void (net && (net.agreed ??= m.ok === true));
   if (!m || !state || state.mode !== 'online') return;
   const reply = (res) => !res.ok && res.error && net.link.send({ t: 'error', error: res.error });
   switch (m.t) {
@@ -548,7 +623,7 @@ function onHostData(m) {
       }
       break;
     case 'restart':
-      if (state.phase === 'over') startOnlineGame();
+      if (state.phase === 'over' && net.kind !== 'ranked') startOnlineGame();
       break;
   }
 }
@@ -557,6 +632,7 @@ function onHostData(m) {
 async function onGuestData(m) {
   if (!m || !net) return;
   if (m.t === 'hello') return meet(m.card);
+  if (m.t === 'match') return byServer(net.kind) && net.agreed === undefined ? joinRanked(m.id) : undefined;
   if (m.t === 'full') {
     ui.toast('이미 두 명이 있는 방입니다', 'warn');
     return toMenu();
@@ -568,7 +644,8 @@ async function onGuestData(m) {
   const wasLocked = view.locked;
   if (m.reset) {
     Object.assign(net, { started: true, settled: false });
-    if (net.kind === 'ranked') Rank.openRanked((net.foe ||= Rank.readCard({})));
+    net.foe ||= Rank.readCard({});
+    if (net.kind === 'ranked' && !Cloud.on()) Rank.openRanked(net.foe);
     session++;
     ui.closeOverlays();
     ui.reset();
@@ -604,9 +681,23 @@ async function onGuestData(m) {
 }
 
 // 지난번에 경쟁전 도중 창을 닫았다면 그 판은 패배로 적는다
-const abandoned = Rank.settleAbandoned();
+const abandoned = Cloud.on() ? null : Rank.settleAbandoned();
 ui.showScreen('menu');
-if (abandoned) ui.forfeit(false, abandoned, true);
+if (abandoned) tellAbandoned(abandoned);
+// 서버에 저장된 기록을 가져온다. 연결이 안 되면 이 브라우저의 기록으로 계속한다
+Cloud.whenNew(() => ui.settingsOpen() || ui.toast('기록을 서버에 저장했습니다. 다른 기기에서 이어 하려면 설정에서 복구 코드를 확인하세요', 'good'));
+Cloud.start()
+  .then((change) => {
+    ui.refreshHome();
+    if (change) tellAbandoned(change);
+  })
+  .catch(() => {});
+/** 시작 로고가 끝난 뒤에 알린다. 그사이 게임을 시작했으면 짧게만 */
+async function tellAbandoned(change) {
+  await ui.homeReady.catch(() => {});
+  if (state && state.phase !== 'over') ui.toast('지난 경쟁전을 끝내지 않고 나가 패배로 기록했습니다', 'warn');
+  else ui.forfeit(false, change, true);
+}
 // 공유 링크(?room=CODE)로 들어오면 바로 참가 창을 연다
 {
   const room = cleanCode(new URLSearchParams(location.search).get('room'));

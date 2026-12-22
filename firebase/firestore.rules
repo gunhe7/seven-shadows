@@ -1,0 +1,132 @@
+rules_version = '2';
+// SHADOWS 경쟁전 서버 규칙. 서버에서 도는 프로그램 없이, 저장 요청마다 여기서 맞는지 검사한다.
+//   players/{uid}  이름과 티어. 경기 하나를 연 뒤(open) 그 결과로만 점수가 움직인다
+//   matches/{id}   경기 하나. 두 사람이 모두 들어와야(ok) 유효하고, 각자 승패를 한 번씩 적는다(ca, cb)
+//   logs/{uid}     최근 전적. 본인만 읽고 쓴다
+// 점수 계산은 src/rank.js 의 applyRanked 와 같은 식이다. 한쪽을 고치면 다른 쪽도 고친다.
+// 시험: node tools/test-cloud.mjs (이 파일을 읽어 그대로 실행해 본다)
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function P(u) { return /databases/$(db)/documents/players/$(u); }
+    function M(id) { return /databases/$(db)/documents/matches/$(id); }
+    function me(u) { return request.auth != null && request.auth.uid == u; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function goodName(n) { return n is string && n.size() >= 1 && n.size() <= 10 && n.matches('[0-9A-Za-z_가-힣ㄱ-ㅎㅏ-ㅣ ]+'); }
+
+    // -- 점수 계산 (w: 1 = 승리, 0 = 패배) --
+    function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+    function gain(k, w, rate, foe) { return math.round(k * (w - 1.0 / (1.0 + math.pow(10.0, (foe - rate) / 600.0)))); }
+    function streakOf(p, w) { return w == 1 ? (p.streak < 0 ? 1 : p.streak + 1) : (p.streak > 0 ? -1 : p.streak - 1); }
+    function bonus(s) { return s >= 3 ? clamp(2 + (s - 2) * 2, 0, 10) : 0; }
+    function stepOf(p, w, foe) { return w == 1 ? clamp(gain(46, 1, p.hidden, foe), 8, 40) + bonus(streakOf(p, 1)) : clamp(gain(46, 0, p.hidden, foe), -40, -8); }
+    function rawOf(p, w, foe) { return clamp(p.hidden + stepOf(p, w, foe), 0, 4000); }
+    function floorOf(p) { return clamp(p.hidden - p.hidden % 100, 0, 3900); }
+    function under(p, w, foe) { return w == 0 && rawOf(p, w, foe) < floorOf(p); }
+    // 배치 5판
+    function placing(p, q, w, foe) {
+      return q.placed == p.placed + 1
+        && q.hidden == clamp(p.hidden + gain(230, w, p.hidden, foe), 0, 3999)
+        && q.guard == false
+        && (q.placed < 5 ? (q.points == null && q.peak == null) : (q.points == q.hidden && q.peak == q.hidden));
+    }
+    // 배치를 마친 뒤: 진행도와 강등 보호
+    function climbing(p, q, w, foe) {
+      return q.placed == 5
+        && q.hidden == (under(p, w, foe) && !p.guard ? floorOf(p) : rawOf(p, w, foe))
+        && q.points == q.hidden
+        && q.guard == (w == 0 && (under(p, w, foe) ? !p.guard : p.guard))
+        && q.peak == (q.hidden > p.peak ? q.hidden : p.peak);
+    }
+    function scored(p, q, w, foe) {
+      return q.voids == p.voids
+        && q.wins == p.wins + w
+        && q.losses == p.losses + 1 - w
+        && q.streak == streakOf(p, w)
+        && (p.placed < 5 ? placing(p, q, w, foe) : climbing(p, q, w, foe));
+    }
+
+    // -- 경기 결과 --
+    function mine(m, u) { return m.a == u ? m.ca : m.cb; }
+    function theirs(m, u) { return m.a == u ? m.cb : m.ca; }
+    function rival(m, u) { return m.a == u ? m.rb : m.ra; }
+    function since(m, u) { return m.a == u ? m.ta : m.tb; }
+    // 승리: 상대가 패배를 인정했거나, 30초 동안 아무 말이 없다(나갔다)
+    function won(m, u) { return mine(m, u) == 'win' && (theirs(m, u) == 'loss' || (theirs(m, u) == '' && request.time > since(m, u) + duration.value(30, 's'))); }
+    function lost(m, u) { return mine(m, u) == 'loss' || (mine(m, u) == 'win' && theirs(m, u) == 'win'); }
+    // 둘 다 이겼다고 하면 무효. 한 사람이 다섯 번까지만 쓸 수 있다
+    function voided(p, q) { return q.voids == p.voids + 1 && changed().hasOnly(['open', 'last', 'voids']); }
+
+    function renamed() { return changed().hasOnly(['name']) && goodName(request.resource.data.name); }
+    function opened(u) {
+      let p = resource.data;
+      let q = request.resource.data;
+      let m = getAfter(M(q.open)).data;
+      return changed().hasOnly(['open'])
+        && p.open == null
+        && q.open is string
+        && ((m.a == u && m.ok == false && m.at == request.time) || (m.b == u && m.ok == true && request.time < m.at + duration.value(60, 's')));
+    }
+    // 상대가 들어오지 않은 경기는 없던 일로 한다
+    function dropped() { return changed().hasOnly(['open']) && request.resource.data.open == null && resource.data.open != null && get(M(resource.data.open)).data.ok == false; }
+    function settled(u) {
+      let p = resource.data;
+      let q = request.resource.data;
+      let m = getAfter(M(p.open)).data;
+      return changed().hasOnly(['open', 'last', 'voids', 'hidden', 'points', 'placed', 'wins', 'losses', 'streak', 'guard', 'peak'])
+        && p.open != null
+        && q.open == null
+        && q.last == m.at
+        && m.ok == true
+        && ((won(m, u) && scored(p, q, 1, rival(m, u))) || (lost(m, u) && scored(p, q, 0, rival(m, u))) || (mine(m, u) == 'win' && theirs(m, u) == 'win' && p.voids < 5 && voided(p, q)));
+    }
+
+    match /players/{uid} {
+      allow get: if request.auth != null;
+      allow create: if me(uid)
+        && request.resource.data.keys().hasOnly(['name', 'hidden', 'points', 'placed', 'wins', 'losses', 'streak', 'guard', 'peak', 'voids', 'open', 'last', 'made'])
+        && goodName(request.resource.data.name)
+        && request.resource.data.hidden == 1250
+        && request.resource.data.points == null
+        && request.resource.data.placed == 0
+        && request.resource.data.wins == 0
+        && request.resource.data.losses == 0
+        && request.resource.data.streak == 0
+        && request.resource.data.guard == false
+        && request.resource.data.peak == null
+        && request.resource.data.voids == 0
+        && request.resource.data.open == null
+        && request.resource.data.last == null
+        && request.resource.data.made == request.time;
+      allow update: if me(uid) && (renamed() || (resource.data.open == null ? opened(uid) : (dropped() || settled(uid))));
+    }
+
+    match /matches/{id} {
+      allow get: if me(resource.data.a) || me(resource.data.b);
+      allow create: if me(request.resource.data.a)
+        && request.resource.data.keys().hasOnly(['a', 'b', 'ra', 'rb', 'at', 'ok', 'ca', 'cb', 'ta', 'tb'])
+        && request.resource.data.b is string
+        && request.resource.data.b != request.resource.data.a
+        && request.resource.data.ra == get(P(request.resource.data.a)).data.hidden
+        && request.resource.data.rb == get(P(request.resource.data.b)).data.hidden
+        && getAfter(P(request.resource.data.a)).data.open == id
+        && request.resource.data.at == request.time
+        && request.resource.data.ok == false
+        && request.resource.data.ca == ''
+        && request.resource.data.cb == ''
+        && request.resource.data.ta == null
+        && request.resource.data.tb == null;
+      // 참가 / 방장의 승패 / 참가자의 승패
+      allow update: if (me(resource.data.b) && changed().hasOnly(['ok']) && resource.data.ok == false && request.resource.data.ok == true
+          && get(P(resource.data.a)).data.open == id && getAfter(P(resource.data.b)).data.open == id)
+        || (me(resource.data.a) && resource.data.ok == true && changed().hasOnly(['ca', 'ta']) && resource.data.ca == ''
+          && request.resource.data.ca in ['win', 'loss'] && request.resource.data.ta == request.time)
+        || (me(resource.data.b) && resource.data.ok == true && changed().hasOnly(['cb', 'tb']) && resource.data.cb == ''
+          && request.resource.data.cb in ['win', 'loss'] && request.resource.data.tb == request.time);
+    }
+
+    match /logs/{uid} {
+      allow get: if me(uid);
+      allow create, update: if me(uid) && request.resource.data.keys().hasOnly(['log']) && request.resource.data.log is string && request.resource.data.log.size() <= 6000;
+    }
+  }
+}

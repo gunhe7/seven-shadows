@@ -2,7 +2,7 @@
 //
 // 티어 8개 x 5단계(5가 가장 낮고 1이 가장 높다), 한 단계는 진행도 0~100%.
 // 점수 한 줄로 저장한다: 0 = 브론즈 5 0%, 500 = 실버 5 0% ... 3500 = 챔피언 5, 4000 = 챔피언 1 100%.
-// 서버가 없으므로 기록은 이 브라우저(localStorage)에만 남는다.
+// 여기서는 이 브라우저(localStorage)에 적는다. 서버와 맞추는 일은 cloud.js, 서버의 검사는 firebase/firestore.rules (같은 식).
 
 export const TIERS = [
   { id: 'bronze', name: '브론즈' },
@@ -35,6 +35,8 @@ export function rankOf(points) {
   return { tier, id: TIERS[tier].id, name: TIERS[tier].name, div, pct: p - tier * TIER_SPAN - step * STEP, label: `${TIERS[tier].name} ${div}` };
 }
 
+/** 서버가 검사하는 점수 칸 */
+export const RATING = ['points', 'hidden', 'placed', 'wins', 'losses', 'streak', 'guard', 'peak'];
 export const fresh = () => ({ v: 1, name: '', points: null, hidden: START, placed: 0, wins: 0, losses: 0, streak: 0, guard: false, peak: null, history: [] });
 
 /** 이길 확률 (둘의 실력 추정치 차이로) */
@@ -200,7 +202,7 @@ export const card = () => {
 export function readCard(x) {
   if (!x || typeof x !== 'object') return null;
   const n = (v) => (Number.isFinite(v) ? clamp(Math.round(v), 0, MAX_POINTS) : null);
-  return { name: cleanName(x.name) || '상대', points: n(x.points), rating: n(x.rating) };
+  return { name: cleanName(x.name) || '상대', points: n(x.points), rating: n(x.rating), uid: /^[A-Za-z0-9]{10,128}$/.test(x.uid) ? x.uid : null };
 }
 
 /** 끝난 게임 기록. 경쟁전이면 점수도 움직이고 바뀐 내용을 돌려준다 */
