@@ -5,6 +5,7 @@ import { planCoin, animateCoin } from './coin.js';
 import { guideHTML, bindGuide } from './guide.js';
 import { createBoard3D, FLAG, MARK } from './board3d.js';
 import { loadForge } from './forge.js';
+import { playIntro } from './intro.js';
 import { HOME_HTML, bindHome, emblem, vsHTML, resultHTML, playResult } from './home.js';
 import { rankOf } from './rank.js';
 import { sfx, coinSound, isMuted, setMuted, initMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
@@ -558,10 +559,13 @@ export function createUI(root, ctl) {
 
   // -- 3D 판 (cpp/ 의 C++ 엔진). 쓸 수 없는 기기에서는 b3 가 null 이고 아래 2D 판이 그대로 보인다 --
   let forge = null; // 금속 / 유리 렌더러 (홈, 능력 카드, 동전). 없으면 기존 CSS 모습
-  const forgeReady = loadForge().then((f) => {
+  const forgeReady = loadForge().then(async (f) => {
+    const reveal = await playIntro(f); // 시작 로고. 끝나면 어둠 뒤에서 홈을 그린 다음 걷는다
     forge = f;
     if (import.meta.env.DEV) window.__forge = f;
     if (f && !el.menu.classList.contains('hidden')) f.home(el.menu);
+    for (let i = 0; i < 40 && f && !document.documentElement.classList.contains('forge-on'); i++) await new Promise((r) => setTimeout(r, 30));
+    reveal();
     return f;
   });
   let b3 = null;
@@ -637,6 +641,7 @@ export function createUI(root, ctl) {
     if (!b3) return;
     b3.setFlip(el.game.classList.contains('flip-board'));
     el.plane.style.transform = b3.planeTransform(parseFloat(el.game.style.getPropertyValue('--cell')) || 60);
+    b3.labels(s.units.map((u) => u.id));
     s.units.forEach((u, i) => {
       const cl = unitElFor(u).classList;
       let f = u.alive ? FLAG.alive : 0;
@@ -1411,7 +1416,7 @@ export function createUI(root, ctl) {
     } else if (s.phase === 'placement') {
       h = ui.pending
         ? `<b>${CARD_DEFS[ui.pending.type].name}</b>놓을 원판 빈 칸을 고르세요.<span class="esc">Esc 취소</span>`
-        : '<b>배치</b>보유 구슬 1개를 원판 빈 칸에 끌어다 놓으세요. 칸 색은 그 구슬이 도착할 때 쓰게 될 플레이어입니다.';
+        : '<b>배치</b>보유 구슬 1개를 원판 빈 칸에 끌어다 놓으세요. 칸 색 = 그 구슬을 쓸 사람.';
     } else if (ui.memoMode) {
       h = '메모 모드 - 상대 말을 누를 때마다 X, ?, ! 순으로 바뀝니다.';
     } else if (ui.tool === 'slot') {

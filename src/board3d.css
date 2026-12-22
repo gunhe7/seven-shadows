@@ -33,14 +33,8 @@
   transform: translate(var(--ux, -999px), var(--uy, -999px)); opacity: var(--us, 0);
 }
 #game.board-3d .unit .hex, #game.board-3d .unit .aura, #game.board-3d .unit .crown, #game.board-3d .unit .ring-track, #game.board-3d .unit::after { display: none !important; }
-#game.board-3d .unit .uid {
-  left: 0; top: 0; bottom: auto; transform: translate(-50%, -42%); padding: 0.06em 0.5em 0.1em; border-radius: 0.3em;
-  font-size: max(10.5px, calc(var(--cell) * 0.185)); line-height: 1.2; color: #fff;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--pc) 42%, #0b0718), #07040f);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--pc) 65%, #e2b866), 0 0 8px color-mix(in srgb, var(--pc) 60%, transparent), 0 2px 4px rgba(0, 0, 0, 0.7);
-  text-shadow: 0 1px 2px #000;
-}
-#game.board-3d .unit.real .uid { color: #2a1606; text-shadow: none; background: linear-gradient(180deg, #fff2c2, #e9bd5e 55%, #b07a2a); box-shadow: 0 0 0 1px #4a2c08, 0 0 10px rgba(255, 200, 90, 0.8); }
+/* 번호는 엔진이 말 앞의 금속 명패에 새긴다. 글자는 읽기 도구를 위해 남겨 둔다 */
+#game.board-3d .unit .uid { opacity: 0; }
 #game.board-3d .unit .badge-exposed { left: var(--hx, 0); top: var(--hy, 0); bottom: auto; transform: translate(-50%, -70%); font-size: max(9.5px, calc(var(--cell) * 0.16)); }
 #game.board-3d .unit .badge-smoke { left: calc(var(--cell) * 0.24); right: auto; top: calc(var(--hy, 0) * 0.62); width: calc(var(--cell) * 0.28); height: calc(var(--cell) * 0.28); }
 #game.board-3d .unit .memo { left: calc(var(--cell) * -0.42); top: calc(var(--hy, 0) * 0.86); min-width: calc(var(--cell) * 0.27); height: calc(var(--cell) * 0.27); border-radius: 0.3em; box-shadow: 0 0 0 1px #000, 0 2px 6px rgba(0, 0, 0, 0.7); }

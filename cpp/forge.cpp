@@ -19,20 +19,25 @@ enum Uni { U_VP, U_M, U_Pos, U_Half, U_Eye, U_Key, U_Tint, U_Hot2, U_A, U_B, U_C
 static const char* const UNAME[U_COUNT] = {"uVP", "uM", "uPos", "uHalf", "uEye", "uKey", "uTint", "uHotC", "uA", "uB", "uC", "uD", "uTime", "uSweep", "uHot", "uAlpha", "uTex", "uTex2", "uRot[0]", "uType"};
 struct Prog {
   int id = 0, u[U_COUNT];
+  bool asked = false;
   void make(const char* fs) {
     int v = glCreateShader(GL_VERTEX_SHADER), f = glCreateShader(GL_FRAGMENT_SHADER), h = (int)strlen(HEAD);
     glShaderSource(v, HEAD, h, FG_VS, (int)strlen(FG_VS));
     glShaderSource(f, HEAD, h, fs, (int)strlen(fs));
     id = glCreateProgram(v, f);
+  }
+  /** 처음 쓸 때 (준비가 덜 됐으면 여기서 기다린다) */
+  void ask() {
+    asked = true;
     for (int i = 0; i < U_COUNT; i++) u[i] = glUniformLocation(id, UNAME[i], (int)strlen(UNAME[i]));
   }
 };
-enum Kind { K_RELIEF, K_PLATE, K_GLOW, K_BAND, K_COIN, K_ORB, K_COUNT };
+enum Kind { K_RELIEF, K_PLATE, K_GLOW, K_BAND, K_COIN, K_ORB, K_INTRO, K_COUNT };
 static Prog prog[K_COUNT];
-static const char* const SRC[K_COUNT] = {FG_RELIEF, FG_PLATE, FG_GLOW, FG_BAND, FG_COIN, FG_ORB};
+static const char* const SRC[K_COUNT] = {FG_RELIEF, FG_PLATE, FG_GLOW, FG_BAND, FG_COIN, FG_ORB, FG_INTRO};
 static int emptyVao = 0;
 EXPORT(init) void init() { emptyVao = glCreateVertexArray(); }
-/** 셰이더 하나를 컴파일한다 (처음 쓸 때, 또는 한가할 때 미리) */
+/** 셰이더 하나를 컴파일하도록 맡긴다 (처음 쓸 때, 또는 미리). 기다리지 않는다 */
 EXPORT(warm) void warm(int k) {
   if (!prog[k].id) prog[k].make(SRC[k]);
 }
@@ -227,6 +232,7 @@ static V3 keyNow;
 static float sweepNow;
 static void bindProg(int k, const M4& m) {
   warm(k);
+  if (!prog[k].asked) prog[k].ask();
   const Prog& p = prog[k];
   if (cur != k) {
     cur = k;
@@ -331,6 +337,58 @@ EXPORT(frame) void frame(float dt, int pw, int ph) {
         s.x = p.p.x, s.y = p.p.y, s.z = p.p.z, s.hw = s.hh = p.size * (1.1f - .6f * u);
         drawPiece(s, I4, gone * (1 - u * u) * (.75f + .25f * sinf(p.life * 40 + p.size)));
       }
+  }
+}
+
+// ---------------------------------------------------------------- 시작 로고
+/** t = 시작한 뒤 초, hit = 타격 순간, light = 전체 밝기(끝날 때 0 으로). hw, hh = 로고 그림 반크기(px), k = 자료 배율, split = 부제 경계 */
+EXPORT(intro) void intro(float t, float dt, float hit, float light, int tex, float hw, float hh, float k, float split, int pw, int ph) {
+  float u = t - hit;
+  bool on = u > 0;
+  float in = clampf(t / hit, 0, 1), glide = in * in * (3 - 2 * in), shake = on ? 7 * expf(-6 * u) : 0;
+  T = t;
+  sweepNow = u > .55f ? -1.25f + 2.5f * (u - .55f) / 1.35f : 9.f;
+  float walk = easeOut(u / 2.4f);
+  keyNow = {W * mixf(-.34f, .16f, walk), H * .30f, 300};
+  Piece q{};
+  q.kind = K_INTRO, q.tex = (float)tex, q.hw = W * .5f, q.hh = H * .5f;
+  q.a[0] = hw, q.a[1] = hh, q.a[2] = k, q.a[3] = H * .02f + shake * sinf(u * 71);
+  q.b[0] = smooth(.10f, hit * .8f, t) * (on ? .42f + .9f * expf(-u * 2.2f) : 1);
+  q.b[1] = on ? easeOut(u / .7f) : 0, q.b[2] = on ? expf(-u * 5.f) : 0, q.b[3] = easeOut((u - .35f) / .9f);
+  q.c[0] = W * mixf(-.36f, .02f, glide) + (on ? 40 * sinf(u * .9f) : 0), q.c[1] = H * (.02f + .10f * sinf(PI * in));
+  q.c[2] = on ? 1.f + .05f * (1 - easeOut(u / .28f)) + .010f * u : 1.05f + .05f * (1 - in), q.c[3] = light;
+  q.d[0] = on ? u : 0, q.d[1] = split, q.d[3] = .0000022f;
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  glViewport(pw, ph);
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_CULL_FACE);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  glClear(0, 0, 0, 1, GL_COLOR_BUFFER_BIT);
+  glBindVertexArray(emptyVao);
+  cur = -1;
+  drawPiece(q, I4, 1);
+  // 불티: 타격 순간 글자에서 튀고, 그 뒤로는 아래에서 천천히 오른다
+  auto spawn = [&](V3 p, V3 v, float life, float size) {
+    for (Spark& s : sparks)
+      if (!s.on) return void(s = {p, v, 0, life, size, true});
+  };
+  if (on && u - dt <= 0)
+    for (int i = 0; i < 84; i++) {
+      float x = rnd(-1, 1);
+      spawn({x * hw * .94f, rnd(-.25f, .35f) * hh, 20}, {x * 300 + rnd(-160, 160), rnd(-60, 420), rnd(-60, 160)}, rnd(.6f, 1.7f), rnd(2.4f, 6.5f));
+    }
+  if (on && rnd() < dt * 22) spawn({rnd(-.5f, .5f) * W, rnd(-.42f, -.05f) * H, 20}, {rnd(-20, 20), rnd(40, 110), 0}, rnd(1.2f, 2.6f), rnd(1.8f, 4.f));
+  Piece s{};
+  s.kind = K_GLOW, s.a[0] = 4, s.tint[0] = 1, s.tint[1] = .36f, s.tint[2] = .07f, s.hot2[0] = 1, s.hot2[1] = .84f, s.hot2[2] = .52f;
+  for (Spark& p : sparks) {
+    if (!p.on) continue;
+    p.life += dt;
+    if (p.life > p.max) { p.on = false; continue; }
+    p.v = p.v * expf(-1.5f * dt), p.v.y -= 60 * dt * (p.size > 4 ? 1.f : -.2f), p.p = p.p + p.v * dt;
+    float w = p.life / p.max;
+    s.x = p.p.x, s.y = p.p.y, s.z = p.p.z, s.hw = s.hh = p.size * (1.2f - .6f * w);
+    drawPiece(s, I4, light * (1 - w * w) * (.75f + .25f * sinf(p.life * 40 + p.size)));
   }
 }
 

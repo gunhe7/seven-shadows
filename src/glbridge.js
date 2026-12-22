@@ -9,6 +9,7 @@ export function glImports(gl, memory) {
     objs[i] = null;
     return o;
   };
+  const fresh = new Map(); // 아직 확인하지 않은 프로그램 -> 셰이더 둘
   const dec = new TextDecoder();
   const str = (p, n) => dec.decode(new Uint8Array(memory(), p, n));
   const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
@@ -22,13 +23,19 @@ export function glImports(gl, memory) {
       const p = gl.createProgram();
       gl.attachShader(p, objs[vs]);
       gl.attachShader(p, objs[fs]);
-      gl.linkProgram(p);
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS))
-        throw new Error(`셰이더 오류: ${gl.getShaderInfoLog(objs[vs]) || ''} ${gl.getShaderInfoLog(objs[fs]) || ''} ${gl.getProgramInfoLog(p) || ''}`);
-      return put(p);
+      gl.linkProgram(p); // 결과는 처음 쓸 때 묻는다: 여러 개를 맡겨 두면 그래픽 드라이버가 동시에 준비한다
+      const id = put(p);
+      fresh.set(id, [vs, fs]);
+      return id;
     },
     useProgram: (p) => gl.useProgram(objs[p]),
     uniformLocation(p, s, n) {
+      if (fresh.has(p)) {
+        const [vs, fs] = fresh.get(p);
+        fresh.delete(p);
+        if (!gl.getProgramParameter(objs[p], gl.LINK_STATUS))
+          throw new Error(`셰이더 오류: ${gl.getShaderInfoLog(objs[vs]) || ''} ${gl.getShaderInfoLog(objs[fs]) || ''} ${gl.getProgramInfoLog(objs[p]) || ''}`);
+      }
       const u = gl.getUniformLocation(objs[p], str(s, n));
       return u ? put(u) : 0;
     },

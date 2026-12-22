@@ -134,6 +134,36 @@ void main(){ float H=uA.y*max(uA.z,.001), y=vP.y, d=abs(y)-H; float x=vP.x/uA.x,
   float fw=max(fwidth(y),.3)*.6, e=1.-smoothstep(-fw,fw,d); c=tone(c); float gl=exp(-max(d,0.)/26.)*.30*uA.z; o=vec4(c*e*a*end+uTint*gl*(1.-e)*end,e*a*end)*uAlpha; }
 )";
 
+/** 시작 로고: 화면 전체를 한 장으로 그린다. 글자 뒤의 빛이 글자 사이로 새어 나오고(빛살), 타격 뒤에는 앞빛이 금속을 드러낸다.
+ *  uTex = 로고 돋을새김 / uA = 로고 반너비, 반높이, 자료 배율, 세로 위치 / uB = 뒤빛, 앞빛, 번쩍임, 부제 열림 / uC = 뒤빛 x, y, 확대, 전체 밝기 / uD = 타격 뒤 시간, 부제 경계(아래에서 0~1), 흔들림, 등불 감쇠 */
+static const char FG_INTRO[] = NOISE_FN FG_COMMON R"(
+uniform vec2 uHalf;
+vec4 logo(vec2 p){ return textureLod(uTex,(p-vec2(0.,uA.w))/(uC.z*uA.xy)*.5+.5,0.); } // 그림 밖은 가장자리(글자 없음)가 이어진다
+float occ(vec2 p){ vec2 q=(p-vec2(0.,uA.w))/(uC.z*uA.xy)*.5+.5; return clamp(textureLod(uTex,q,0.).r*.33+.5,0.,1.)*mix(uB.w,1.,step(uD.y,q.y)); }
+float motes(vec2 p,float s,float sp){ p=p/s+vec2(uTime*sp*.35,-uTime*sp); vec2 id=floor(p), f=fract(p)-.5; float h=hash12(id), h2=hash12(id+7.7); vec2 q=f-vec2(h-.5,h2-.5)*.6-.08*vec2(sin(uTime+h*20.),cos(uTime*.8+h2*20.)); return step(.80,h2)*exp(-dot(q,q)*mix(500.,2200.,h))*(.55+.45*sin(uTime*2.+h*30.)); }
+void main(){
+  vec2 p=vP, L=uC.xy; float W=uHalf.x, H=uHalf.y; vec2 d=L-p; float R=W*mix(.17,.24,uB.y);
+  float j=hash12(gl_FragCoord.xy+vec2(fract(uTime*7.3)*91.,fract(uTime*3.1)*37.)), ray=0., wt=0.;
+  for(int i=0;i<30;i++){ float u=(float(i)+j)/30., w=1.-.55*u; vec2 q=p+d*u*.96; ray+=(1.-occ(q))*exp(-length((q-L)*vec2(1.,1.35))/R)*w; wt+=w; }
+  ray/=wt; float near=exp(-length(d*vec2(1.,1.5))/R), fog=fbm(p*.0042+vec2(uTime*.10,-uTime*.05)+.9*fbm(p*.0065-uTime*.06)), fg2=fbm(p*.011+vec2(-uTime*.16,uTime*.07));
+  vec3 cold=vec3(.22,.085,1.0), warm=vec3(1.1,.40,.10), hue=mix(cold,mix(cold,warm,smoothstep(.05,.75,p.x/W+.35*(fog-.4))),uB.y*.8);
+  float vol=ray*(.16+2.3*fog*fog*fog+.22*fg2*fg2); vec3 c=hue*vol*uB.x*1.15+vec3(.62,.50,1.15)*pow(ray,2.6)*uB.x*1.7*(1.-.62*uB.y);
+  c+=mix(cold,warm,.35)*pow(fog,3.)*uB.y*.045*smoothstep(1.1,.0,length(p/vec2(W,H)));
+  float ring=length(p*vec2(1.,1.25))/W-uD.x*1.25; c+=mix(cold,vec3(1.2,.8,.5),.5)*exp(-ring*ring*260.)*exp(-uD.x*3.2)*step(.001,uD.x)*(.1+fog)*.30; // 타격 고리
+  c+=(motes(p,95.,.32)+motes(p+313.,61.,.21)*.7)*(hue*.8+.16)*(.03+1.5*ray+.06*uB.y);
+  vec4 t=logo(p); float sd=t.r/uA.z, fw=max(fwidth(sd),1e-4)*.62, sub=step((p.y-uA.w)/(uC.z*uA.y)*.5+.5,uD.y);
+  float show=mix(1.,smoothstep(0.,.10,uB.w*1.08-abs(p.x)/(uA.x*uC.z)),sub), cov=smoothstep(-fw,fw,sd)*show;
+  c*=1.-.72*exp(-max(-sd,0.)/7.)*uB.y*show; // 글자 둘레의 그늘
+  if(cov>.001){
+    vec3 V=normalize(uEye-vW); float wear=fbm(p*.16), sc=vnoise(p*vec2(.35,3.1))-.5; vec2 g=t.gb*1.15; vec3 N=normalize(vec3(-g+vec2(sc*.05,(wear-.5)*.16),1.));
+    float up=clamp(.5+(p.y-uA.w)/uA.y*.9,0.,1.), on=clamp(uB.y*1.9-abs(p.x)/W*1.1,0.,1.); on=on*on*(3.-2.*on);
+    vec3 m=metal(N,V,vW,mix(vec3(.98,.60,.23),vec3(1.,.80,.46),up),mix(.18,.34,wear)); m*=mix(.55,1.,smoothstep(0.,2.2,sd)); m+=GOLD*.045+GOLD*uB.z*1.4*(.4+max(N.y,0.));
+    vec3 B=normalize(vec3(d,-W*.10)); float edge=pow(max(dot(normalize(vec3(-g*1.8,.18)),B),0.),1.6)*near; // 뒤에서 넘어온 테두리 빛
+    vec3 s=vec3(.0025,.0016,.006)+(hue*3.2+.5)*edge*uB.x*(1.-.6*uB.y); c=mix(c,s+m*on,cov); }
+  float fl=exp(-abs(p.y-uA.w)/(H*.016))*exp(-abs(p.x)/(W*.42)); c+=vec3(1.,.80,.55)*uB.z*(fl*1.3+exp(-length(p/vec2(W,H*1.2))*5.5)*.42);
+  c*=smoothstep(1.30,.25,length(p/vec2(W,H))); o=vec4(max(tone(max(c,0.)*uC.w)*smoothstep(0.,.08,uC.w)+(j-.5)*.014,0.),1.)*uAlpha; }
+)";
+
 /** 동전: 광선을 원기둥에 쏘아 앞/뒤/톱니 옆면을 그린다. uRot[i] = 회전 + (x, y, _, 반지름), 여러 자세를 평균 내 번짐을 만든다.
  *  uTex / uTex2 = 앞뒤 돋을새김, uTint / uHotC = 앞뒤 칠보 색, uA = 자세 수, 두께, 화면 px, 빛남 */
 static const char FG_COIN[] = NOISE_FN FG_COMMON R"(

@@ -209,12 +209,18 @@ void main(){
 static const char PIECE_VS[] = R"(
 layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNrm; layout(location=2) in vec2 aUv; layout(location=3) in vec3 aMat;
 layout(location=4) in vec4 iPos; layout(location=5) in vec4 iA; layout(location=6) in vec4 iB; layout(location=7) in vec4 iC;
-uniform mat4 uVP; uniform float uMirror,uTime; out vec3 vP,vN,vMat,vL; out vec2 vUv; flat out vec4 vA,vI;
+uniform mat4 uVP; uniform float uMirror,uTime; const float TAG_TILT=.82; out vec3 vP,vN,vMat,vL; out vec2 vUv; flat out vec4 vA,vI;
 vec3 rx(vec3 p,float a){ float c=cos(a),s=sin(a); return vec3(p.x,p.y*c-p.z*s,p.y*s+p.z*c); }
 vec3 rz(vec3 p,float a){ float c=cos(a),s=sin(a); return vec3(p.x*c-p.y*s,p.x*s+p.y*c,p.z); }
 vec3 ry(vec3 p,float a){ float c=cos(a),s=sin(a); return vec3(p.x*c+p.z*s,p.y,-p.x*s+p.z*c); }
 void main(){
   vec3 p=aPos,n=aNrm; float m=aMat.x, t=uTime+iA.w*17.;
+  if(m>=16.){ // 번호 명패: 받침 앞에 비스듬히 선다. 글자 그림은 8 x 4 칸
+    p=rx(p,TAG_TILT)+vec3(0.,.090,.452); n=rx(n,TAG_TILT); vL=p+vec3(0.,.5,0.); p+=iPos.xyz; vP=p; vN=n; vMat=aMat; vUv=(vec2(mod(iC.x,8.),floor(iC.x/8.))+aUv)/vec2(8.,4.); vA=iA; vI=iB;
+    if(uMirror>.5) p.y=-p.y; gl_Position=uVP*vec4(p,1.);
+    if(abs(uMirror)<.5){ vec4 q=uVP*vec4(p+vec3(0.,.788,.616)*1.35,1.); gl_Position.z=q.z/q.w*gl_Position.w; } // 앞줄 말의 두건에 가려도 번호는 읽히게 깊이만 당긴다
+    return;
+  }
   if(m>=14.){ // 메모 인장: 뒤집기 -> 카메라 쪽으로 세우기 -> 살짝 흔들리기
     float b=.66+.09*sin(t*.83+1.), w=.17*sin(t*1.1); p=rz(p*iC.y,iC.x); n=rz(n,iC.x); p=rx(p,b); n=rx(n,b); p=ry(p,w); n=ry(n,w);
     vL=p+vec3(0.,1.,0.); p+=iPos.xyz; vP=p; vN=n; vMat=aMat; vUv=aUv; vA=iA; vI=iB; if(uMirror>.5) p.y=-p.y; gl_Position=uVP*vec4(p,1.); return;
@@ -238,7 +244,7 @@ void main(){
 }
 )";
 static const char PIECE_FS[] = NOISE_FN LIGHT_FN BUMP_FN R"(
-in vec3 vP,vN,vMat,vL; in vec2 vUv; flat in vec4 vA,vI; out vec4 o; uniform float uMirror;
+in vec3 vP,vN,vMat,vL; in vec2 vUv; flat in vec4 vA,vI; out vec4 o; uniform float uMirror; uniform sampler2D uTag; const float TAG_TILT=.82;
 void main(){
   if(uMirror>.5&&vP.y<.0) discard;
   float m=floor(vMat.x+.5), red=vA.x, real=vA.y; vec3 V=normalize(uEye-vP), N=normalize(vN);
@@ -283,6 +289,19 @@ void main(){
     extra=vec3(.40,.10,1.35)*(low*low*.42*p+v*.60*p*low+f*.30)+vec3(.65,.35,1.6)*pow(abs(vUv.x*2.-1.),24.)*.7*0.; }
   else if(m==10.){ float n=noise3(vL*18.); s.alb=mix(vec3(.025,.02,.035),vec3(.10,.085,.13),n); s.rough=.7; }
   else if(m==11.){ float f=pow(1.-max(dot(N,V),0.),2.); s.alb=vec3(.3,.12,.7); s.rough=.05; extra=vec3(.55,.22,1.6)*(1.0+1.8*f)+vec3(1.1,.8,1.8)*pow(.5+.5*sin(uTime*1.2+vA.w*20.),10.); }
+  else if(m>=16.){ // 번호 명패: 팀 색 칠보 위로 솟은 금 글자. 본체는 금판에 새긴 글자
+    float n=fbm(vL.xy*30.+vL.z*23.+vA.w*5.), on=max(vI.x,vI.y*.35);
+    if(m>16.5){ s.alb=GOLD*(.78+.32*n); s.metal=1.; s.rough=.20+.20*n; extra=GOLD*(.05+.22*real+.16*on); }
+    else {
+      vec2 px=1.4/vec2(textureSize(uTag,0)); float L=texture(uTag,vUv,-.7).r; vec2 g=vec2(texture(uTag,vUv+vec2(px.x,0.)).g-texture(uTag,vUv-vec2(px.x,0.)).g,texture(uTag,vUv+vec2(0.,px.y)).g-texture(uTag,vUv-vec2(0.,px.y)).g);
+      N=normalize(N-(vec3(1.,0.,0.)*g.x+vec3(0.,-sin(TAG_TILT),cos(TAG_TILT))*g.y)*mix(2.6,-2.2,real)); vec2 q=abs(fract(vUv*vec2(8.,4.))-.5)*vec2(.448,.224);
+      float ed=min(min(.219-q.x,.081-q.y),(.271-q.x-q.y)*.7071), under=texture(uTag,vUv-vec2(0.,px.y*2.2)).g; // 테두리 안쪽과 글자 아래의 그늘
+      vec3 enamel=team*mix(.10,.34,smoothstep(.0,.05,ed))*(.75+.5*n), plate=vec3(1.,.72,.34)*(.80+.25*vnoise(vec2(vUv.x*60.,vUv.y*900.)));
+      s.alb=mix(mix(enamel*(1.-.55*under),plate,real),mix(vec3(1.,.80,.46),vec3(.055,.026,.010),real),L); s.metal=mix(L,1.-L*.8,real); s.rough=mix(mix(.12,.22,L),.30,real); s.ao=smoothstep(-.004,.022,ed)*.65+.35;
+      extra=mix(vec3(1.,.80,.48)*L*(.42+.35*on)+team*(.05+.10*on)*(1.-L),vec3(1.,.66,.24)*(1.-L)*(.24+.14*on),real);
+    }
+    extra+=vec3(1.,.12,.06)*vI.z*(.25+.2*sin(uTime*6.)); if(vI.w>0.){ s.alb*=1.-.35*vI.w; extra*=1.-.5*vI.w; }
+  }
   else if(m>=14.){ // 메모 인장: 1 = X(아님), 2 = ?(의심), 3 = !(확신)
     float k=vI.x; vec3 g=k<1.5?vec3(.50,.66,1.):k<2.5?vec3(.66,.26,1.):vec3(1.,.50,.10);
     if(m>14.5){ float n=fbm(vL.xy*26.+vL.z*19.); s.alb=mix(GOLD,vec3(.62,.66,.78),k<1.5?.85:0.)*(.80+.30*n); s.metal=1.; s.rough=.20+.18*n; extra=s.alb*.05; }

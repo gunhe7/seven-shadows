@@ -147,6 +147,39 @@ export async function createBoard3D(board, opts) {
     opts.onLost();
   });
 
+  // 번호 명패의 글자: 말 하나에 한 칸 (8 x 4). R = 또렷한 글자, G = 번진 글자(돋을새김 높이)
+  const FONT = "800 62px Cinzel, 'Times New Roman', serif";
+  let tagKey = '';
+  let tagTex = null;
+  function drawLabels(names) {
+    const [W, H] = [160, 80];
+    const sheet = (blur) => {
+      const g = Object.assign(document.createElement('canvas'), { width: W * 8, height: H * 4 }).getContext('2d', { willReadFrequently: true });
+      Object.assign(g, { font: FONT, fillStyle: '#fff', textAlign: 'center', textBaseline: 'alphabetic', filter: blur ? `blur(${blur}px)` : 'none' });
+      names.forEach((t, i) => {
+        const m = g.measureText(t);
+        const k = Math.min(1, (W - 34) / m.width);
+        g.setTransform(k, 0, 0, 1, (i % 8) * W + W / 2, (i >> 3) * H + H / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+        g.fillText(t, 0, 0);
+      });
+      return g.getImageData(0, 0, W * 8, H * 4);
+    };
+    const a = sheet(0);
+    const b = sheet(2.6).data;
+    for (let i = 0; i < b.length; i += 4) [a.data[i], a.data[i + 1], a.data[i + 2], a.data[i + 3]] = [a.data[i + 3], b[i + 3], 0, 255];
+    if (tagTex) gl.deleteTexture(tagTex);
+    tagTex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE6);
+    gl.bindTexture(gl.TEXTURE_2D, tagTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, a);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    x.set_tags(put(tagTex));
+    dirty = true;
+  }
+
   const api = {
     canvas,
     layout,
@@ -165,6 +198,14 @@ export async function createBoard3D(board, opts) {
     unit(i, r, c, team, flags) {
       x.set_unit(i, r, c, team, flags);
       dirty = true;
+    },
+    /** 명패에 새길 이름들 (말 번호 순서) */
+    labels(names) {
+      const key = names.join();
+      if (key === tagKey) return;
+      tagKey = key;
+      drawLabels(names);
+      document.fonts?.load(FONT, 'AB0123456789').then(() => alive && key === tagKey && drawLabels(names), () => {}); // 글꼴이 늦게 오면 다시 새긴다
     },
     /** list: [{ r, c, kind, team }] */
     marks(list) {

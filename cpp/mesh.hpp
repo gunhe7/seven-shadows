@@ -5,7 +5,7 @@
 /** 말 / 장식 재질 번호 (셰이더의 MAT_* 와 같은 값) */
 enum Mat {
   M_CLOTH = 0, M_ROBE = 1, M_GOLD = 2, M_GEM = 3, M_VOID = 4, M_EYE = 5, M_RIBBON = 6, M_BASE = 7, M_CROWN = 8,
-  M_CRYSTAL = 9, M_ROCK = 10, M_FLOAT = 11, M_STOLE = 12, M_IRON = 13, M_SEAL = 14, M_SEALRIM = 15
+  M_CRYSTAL = 9, M_ROCK = 10, M_FLOAT = 11, M_STOLE = 12, M_IRON = 13, M_SEAL = 14, M_SEALRIM = 15, M_TAG = 16, M_TAGRIM = 17
 };
 
 struct Vtx {
@@ -357,6 +357,30 @@ inline void buildOrnament(Builder& b) {
     b.smoothNormals(is, 5);
   }
   b.octa({0, .62f, 0}, {.12f, .26f, .12f}, M_FLOAT);
+}
+
+// ---------------------------------------------------------------- 번호 명패: 받침 앞에 붙는 금테 칠보판 (글자는 셰이더가 새긴다)
+/** 눕힌 채로 만든다: 앞면이 +y, 글자의 위쪽이 -z. 세우는 일은 PIECE_VS 가 맡는다. 앞면의 uv 는 글자 그림 한 칸 */
+inline void buildTag(Builder& b) {
+  const float W = .252f, H = .114f, C = .048f, FW = .224f, FH = .112f;
+  static const V2 ring[] = {{.014f, -.034f}, {0, -.016f}, {0, .010f}, {.011f, .026f}, {.021f, .026f}, {.033f, .007f}}; // 안쪽으로 들어온 폭, 높이
+  auto pt = [&](int i, V2 q) -> V3 {
+    float w = W - q.x, h = H - q.x, c = C - q.x * .586f;
+    const float X[8] = {w - c, w, w, w - c, c - w, -w, -w, c - w}, Z[8] = {-h, c - h, h - c, h, h, h - c, c - h, -h};
+    return {X[i & 7], q.y, Z[i & 7]};
+  };
+  for (int k = 0; k < 5; k++)
+    for (int i = 0; i < 8; i++) {
+      V3 a = pt(i, ring[k]), e = pt(i + 1, ring[k]), c = pt(i, ring[k + 1]), d = pt(i + 1, ring[k + 1]);
+      b.facet(a, c, e, M_TAGRIM), b.facet(e, c, d, M_TAGRIM);
+    }
+  int s = b.vtx({0, ring[5].y, 0}, .5f, .5f, M_TAG, 9, 1, {0, 1, 0});
+  for (int i = 0; i < 8; i++) {
+    V3 p = pt(i, ring[5]);
+    b.vtx(p, .5f + p.x / (2 * FW), .5f + p.z / (2 * FH), M_TAG, 9, 1, {0, 1, 0});
+  }
+  for (int i = 0; i < 8; i++) b.tri(s, s + 1 + (i + 1) % 8, s + 1 + i);
+  for (int k = -1; k <= 1; k += 2) b.octa({k * W, .010f, 0}, {.030f, .026f, .044f}, M_TAGRIM); // 양 끝의 금 못
 }
 
 // ---------------------------------------------------------------- 메모 인장: 말의 가슴에 달리는 금테 브로치 (글자는 셰이더가 새긴다)

@@ -373,6 +373,43 @@ export function coinSound(impacts) {
   }
 }
 
+/**
+ * 시작 로고 소리: 낮은 울림이 차오르다가 hit 초에 북과 금관이 터진다.
+ * 브라우저가 누르기 전 소리를 막으면 (설치한 앱은 대개 허용) 조용히 넘어간다. 돌려주는 함수는 소리를 빨리 줄인다.
+ */
+export async function introSound(hit) {
+  if (muted || !sfxVol) return null;
+  const began = performance.now();
+  try {
+    const c = ac();
+    if (!c) return null;
+    if (c.state !== 'running') await Promise.race([c.resume(), new Promise((r) => setTimeout(r, 250))]);
+    if (c.state !== 'running') return null;
+    const at = hit - (performance.now() - began) / 1000;
+    const up = Math.max(0.3, at);
+    // 차오름: 깊은 현의 울림 + 멀리서 다가오는 바람
+    for (const [f, v] of [[55, 0.2], [55.6, 0.16], [82.4, 0.08], [110.3, 0.05]]) tone(c, { freq: f, dur: up, type: 'triangle', vol: v, attack: up * 0.9, rev: 0.5 });
+    noise(c, { dur: up, vol: 0.06, freq: 180, to: 1900, q: 1.2, attack: up * 0.92, rev: 0.5, pan: -0.7, panTo: 0.1 });
+    // 타격: 큰 북 + 금속을 때린 울림 + 단조 금관
+    boom(c, { at, vol: 1.3, low: 31, dur: 1.5, rev: 0.55 });
+    noise(c, { at, dur: 0.5, vol: 0.2, type: 'highpass', freq: 2600, to: 5200, attack: 0.002, rev: 0.5 });
+    brass(c, [N.D3 / 2, N.A2, N.D3, N.F3, N.A3], { at: at + 0.01, dur: 2.3, vol: 0.085, bright: 2100, attack: 0.02, rev: 0.6 });
+    bell(c, 293.7, { at, dur: 3, vol: 0.12, rev: 0.7 });
+    // 빛이 글자를 훑고 갈 때의 반짝임
+    [N.D6, N.A5, N.F5].forEach((f, i) => bell(c, f, { at: at + 0.62 + i * 0.16, dur: 1.5, vol: 0.026, pan: i * 0.4 - 0.4, rev: 0.8 }));
+    return () => {
+      const t = c.currentTime;
+      const v = out.gain.value;
+      out.gain.setValueAtTime(v, t);
+      out.gain.linearRampToValueAtTime(0.0001, t + 0.25);
+      out.gain.setValueAtTime(0.0001, t + 3);
+      out.gain.linearRampToValueAtTime(0.52 * sfxVol, t + 3.1);
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function sfx(name) {
   if (muted || !SFX[name]) return;
   const now = performance.now();
@@ -427,6 +464,13 @@ function syncMusic() {
   // 사람 귀는 음량을 로그로 느끼므로 막대 값을 제곱해서 쓴다
   bgm.volume = Math.min(1, bgmVol * bgmVol * 0.9);
   if (bgm.paused) bgm.play().catch(() => {});
+}
+
+/** 브라우저가 소리를 이미 허용했다면 (설치한 앱 등) 누르지 않아도 배경음을 시작한다 */
+export function wakeMusic() {
+  if (ctx?.state !== 'running') return;
+  unlocked = true;
+  syncMusic();
 }
 
 /** 첫 터치 / 클릭 / 키 입력에서 배경음을 시작하고, 앱을 내리면 멈춘다 */

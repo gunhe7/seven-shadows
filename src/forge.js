@@ -6,7 +6,7 @@ import WASM_URL from './forge.wasm?url';
 import { glImports } from './glbridge.js';
 import { ORB_ART, ORB_ORDER } from './orbart.js';
 
-const KIND = { relief: 0, plate: 1, glow: 2, band: 3, coin: 4, orb: 5 };
+const KIND = { relief: 0, plate: 1, glow: 2, band: 3, coin: 4, orb: 5, intro: 6 };
 const GROUP = { fix: 0, front: 1, back: 2, behind: 3, slide: 4, band: 5, slab: 6, ring: 7 };
 const SCENE = { flat: 0, card: 1, coin: 2 };
 const MAT = { gold: 0, ivory: 1, ink: 2, metal: 3, glow: 4 };
@@ -44,8 +44,7 @@ async function start() {
   x = instance.exports;
   x._initialize?.();
   x.init();
-  x.warm(KIND.relief);
-  x.warm(KIND.plate);
+  for (const k of ['intro', 'glow', 'relief', 'plate']) x.warm(KIND[k]);
   if (gl.isContextLost()) return null;
 
   // -- 마스크 -> 돋을새김 텍스처 (같은 글자는 다시 만들지 않는다) --
@@ -301,6 +300,86 @@ async function start() {
     c.closePath();
     c.fill();
   };
+  // ================================================================ 시작 로고
+  /** host 를 가득 채운 어둠에서 SHADOWS 가 드러난다. hit = 타격 순간(초), end = 사라지기 시작(초). skip = 건너뛰기 약속. 화면이 완전히 어두워지면 끝난다 */
+  api.intro = async (host, { hit, end, skip, onStart }) => {
+    const LATIN = "800 100px Cinzel, 'Times New Roman', serif";
+    const HAN = "800 100px 'Nanum Myeongjo', serif";
+    await Promise.race([Promise.all([document.fonts.load(LATIN, 'SHADOWS'), document.fonts.load(HAN, '섀도우즈')]).catch(() => 0), new Promise((r) => setTimeout(r, 2000))]);
+    const keep = detail;
+    let logo = null;
+    const layout = () => {
+      const box = host.getBoundingClientRect();
+      center = null;
+      mount(host, box, 2.6e6);
+      x.begin(SCENE.flat, box.width, box.height, 0);
+      const lw = Math.min(box.width * 0.62, box.height * 1.3);
+      const fs = lw / 5.05; // 글자 크기 (자간 포함 로고 너비가 lw 가 되도록 아래에서 맞춘다)
+      const pad = fs * 0.22;
+      const w = lw + pad * 2;
+      const h = fs * 1.42 + pad * 2;
+      const k = Math.min(K * 1.1, 2100 / w);
+      const base = pad + fs * 0.93; // 제목 밑줄
+      const sub = pad + fs * 1.36;
+      const row = (c, font, size, text, gap, cx, y, width) => {
+        c.font = font.replace('100px', `${size}px`);
+        const adv = [...text].map((ch) => c.measureText(ch).width + size * gap);
+        const total = adv.reduce((a, b) => a + b, 0) - size * gap;
+        const q = width ? width / total : 1;
+        c.save();
+        c.translate(cx, y);
+        c.scale(q, q);
+        [...text].reduce((at, ch, i) => (c.fillText(ch, at, 0), at + adv[i]), -total / 2);
+        c.restore();
+        return total * q;
+      };
+      const tex = relief('intro', w, h, k, fs * 0.075, 1, (c) => {
+        const m = w / 2;
+        row(c, LATIN, fs, 'SHADOWS', 0.05, m, base, lw);
+        const half = row(c, HAN, fs * 0.19, '섀도우즈', 0.9, m, sub) / 2 + fs * 0.2;
+        for (const s of [-1, 1]) {
+          // 부제 양옆: 끝으로 갈수록 가늘어지는 금줄과 네 갈래 별
+          const [a, b, y] = [m + s * (half + fs * 0.1), m + s * lw * 0.49, sub - fs * 0.07];
+          c.beginPath();
+          c.moveTo(a, y - fs * 0.014);
+          c.lineTo(b, y);
+          c.lineTo(a, y + fs * 0.014);
+          c.fill();
+          STAR4(c, m + s * half, y, fs * 0.075, fs * 0.022);
+        }
+      });
+      logo = { tex, hw: w / 2, hh: h / 2, k, split: 1 - (base + fs * 0.12) / h };
+    };
+    layout();
+    api.onDetail = layout;
+    window.addEventListener('resize', layout);
+    let quit = 0; // 건너뛴 순간 (초)
+    let t0 = 0;
+    skip.then(() => (quit = Math.max((performance.now() - t0) / 1000, 0.001)));
+    api.introAt = (t, dt, light = 1) => x.intro(t, dt, hit, light, logo.tex, logo.hw, logo.hh, logo.k, logo.split, canvas.width, canvas.height); // 정지 화면 확인용
+    // 처음 그릴 때 그래픽 카드가 셰이더를 준비하느라 멈춘다. 시계를 켜기 전에 어둠 속에서 미리 겪는다
+    api.introAt(hit + 0.01, 0.02, 0);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    layout();
+    await new Promise((done) => {
+      run((dt, now) => {
+        if (!t0) {
+          t0 = now;
+          host.classList.add('play');
+          onStart?.();
+        }
+        const t = (now - t0) / 1000;
+        const out = quit ? (t - quit) / 0.28 : (t - end) / 0.6;
+        api.introAt(t, dt, Math.min(1, Math.max(0, 1 - out)));
+        if (out >= 1) done();
+      });
+      skip.then(() => setTimeout(done, 700)); // 창이 가려져 그리기가 멈춰 있어도 넘어간다
+    });
+    window.removeEventListener('resize', layout);
+    api.stop();
+    detail = keep;
+  };
+
   let homeEl = null;
   let homeOff = null;
   api.home = async (host) => {

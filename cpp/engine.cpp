@@ -14,10 +14,10 @@
 // ---------------------------------------------------------------- 셰이더 프로그램
 enum Uni {
   U_VP, U_Flip, U_Eye, U_KeyPos, U_LightVP, U_Shadow, U_Env, U_Time, U_EnvOn, U_ShadowPx, U_Taps, U_A, U_B, U_Refl, U_Ext, U_Res, U_ReflOn,
-  U_Mirror, U_Right, U_Up, U_T, U_Px, U_First, U_K, U_Bloom, U_Exposure, U_Slab, U_Cut, U_COUNT
+  U_Mirror, U_Right, U_Up, U_T, U_Px, U_First, U_K, U_Bloom, U_Exposure, U_Slab, U_Cut, U_Tag, U_COUNT
 };
 static const char* const UNAME[U_COUNT] = {"uVP", "uFlip", "uEye", "uKeyPos", "uLightVP", "uShadow", "uEnv", "uTime", "uEnvOn", "uShadowPx", "uTaps", "uA", "uB", "uRefl", "uExt", "uRes", "uReflOn",
-                                           "uMirror", "uRight", "uUp", "uT", "uPx", "uFirst", "uK", "uBloom", "uExposure", "uSlab", "uCut"};
+                                           "uMirror", "uRight", "uUp", "uT", "uPx", "uFirst", "uK", "uBloom", "uExposure", "uSlab", "uCut", "uTag"};
 struct Prog {
   int id = 0, u[U_COUNT];
   void make(const char* vs, const char* fs) {
@@ -59,7 +59,7 @@ static struct {
 } rt;
 static int quality = 2; // 2 = PC, 1 = 휴대폰, 0 = 느린 기기
 static Tex shadowTex, texA, texB;
-static int shadowFbo = 0, envTex = 0, emptyVao = 0;
+static int shadowFbo = 0, envTex = 0, tagTex = 0, emptyVao = 0;
 static bool envReady = false;
 
 // ---------------------------------------------------------------- 도형 버퍼
@@ -100,7 +100,7 @@ struct Model {
     glDrawElementsInstanced(GL_TRIANGLES, n, GL_UNSIGNED_INT, 0, k);
   }
 };
-static Model mBoard, mPiece, mBarrier, mOrn, mSeal;
+static Model mBoard, mPiece, mBarrier, mOrn, mSeal, mTag;
 struct Quads { // 점 4개 + 인스턴스 자료
   int vao = 0, buf = 0;
   void make(int maxInst) {
@@ -291,6 +291,7 @@ EXPORT(init) void init(int q, int hasFloat) {
   b = Builder(), buildBarrier(b), mBarrier.upload(b, MAXB);
   b = Builder(), buildOrnament(b), mOrn.upload(b, 4);
   b = Builder(), buildSeal(b), mSeal.upload(b, MAXU);
+  b = Builder(), buildTag(b), mTag.upload(b, MAXU);
   qDecal.make(MAXD), qPart.make(MAXP);
   pBoard.make(BOARD_VS, BOARD_FS), pPiece.make(PIECE_VS, PIECE_FS), pDepth.make(PIECE_VS, DEPTH_FS);
   pDecal.make(DECAL_VS, DECAL_FS), pPart.make(PART_VS, PART_FS);
@@ -310,6 +311,8 @@ EXPORT(init) void init(int q, int hasFloat) {
 }
 /** 배경 그림(이미 올린 텍스처)을 반사에 쓴다 */
 EXPORT(set_env) void set_env(int tex) { envTex = tex, envReady = true; }
+/** 번호 명패의 글자 그림 (8 x 4 칸, i번째 말 = i번째 칸. R = 글자, G = 번진 높이) */
+EXPORT(set_tags) void set_tags(int tex) { tagTex = tex; }
 /** 낮출 때만 부른다: 그림자 표본 수와 반사를 줄인다 */
 EXPORT(set_quality) void set_quality(int q) {
   quality = q;
@@ -396,7 +399,7 @@ EXPORT(burst) void burst(int r, int c, int kind, int team) {
 }
 
 // ---------------------------------------------------------------- 매 장면 계산
-static Inst instP[MAXU], instB[MAXB], instO[4], instS[MAXU];
+static Inst instP[MAXU], instB[MAXB], instO[4], instS[MAXU], instT[MAXU];
 static Quad decals[MAXD], quads[MAXP];
 static int nP = 0, nB = 0, nD = 0, nQ = 0, nS = 0;
 static bool busy = false;
@@ -475,6 +478,7 @@ static void stepUnits(float dt) {
     float y = air + u.sel * (.17f + .022f * sinf(now * 3.1f)), dis = clampf(u.dis, 0, 1.2f);
     Inst& q = instP[nP++];
     q = {{u.pos.x, y, u.pos.z, 1.f}, {(float)(u.team & 1), u.real, dis, u.phase}, {u.sel, u.pick, u.targ, u.ghost}, {0, squash, u.leanX, u.leanZ}};
+    instT[nP - 1] = {{q.pos[0], q.pos[1], q.pos[2], 1}, {q.a[0], q.a[1], q.a[2], q.a[3]}, {q.b[0], q.b[1], q.b[2], q.b[3]}, {(float)i, 0, 0, 0}};
     stepSeal(u, {u.pos.x, y, u.pos.z}, dt);
     // 바닥: 닿은 그림자 + 팀 색 빛 웅덩이
     float vis = 1 - clampf(dis, 0, 1), up = 1 / (1 + y * 2.2f);
@@ -551,13 +555,14 @@ static void lightUniforms(const Prog& p, bool withShadow) {
   glUniformMatrix(p.u[U_LightVP], lightVP.m);
   glUniform1f(p.u[U_Time], now), glUniform1f(p.u[U_EnvOn], envReady ? 1.f : 0.f);
   glUniform1f(p.u[U_ShadowPx], 1.f / shadowTex.w), glUniform1f(p.u[U_Taps], quality == 2 ? 10.f : quality == 1 ? 5.f : 3.f);
-  glUniform1i(p.u[U_Shadow], 0), glUniform1i(p.u[U_Env], 1);
+  glUniform1i(p.u[U_Shadow], 0), glUniform1i(p.u[U_Env], 1), glUniform1i(p.u[U_Tag], 6);
   glActiveTexture(0), glBindTexture(GL_TEXTURE_2D, withShadow ? shadowTex.id : 0);
   glActiveTexture(1), glBindTexture(GL_TEXTURE_2D, envTex);
+  glActiveTexture(6), glBindTexture(GL_TEXTURE_2D, tagTex);
 }
 static void drawPieces(const Prog& p, const M4& vp, float mirror) {
   glUniformMatrix(p.u[U_VP], vp.m), glUniform1f(p.u[U_Mirror], mirror), glUniform1f(p.u[U_Time], now);
-  mPiece.draw(nP), mBarrier.draw(nB), mOrn.draw(4), mSeal.draw(nS);
+  mPiece.draw(nP), mBarrier.draw(nB), mOrn.draw(4), mSeal.draw(nS), mTag.draw(tagTex ? nP : 0);
 }
 static void fullscreen(int fbo, int w, int h) {
   glBindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -569,14 +574,14 @@ static void fullscreen(int fbo, int w, int h) {
 EXPORT(frame) int frame(float t, float dt) {
   now = t;
   stepScene(clampf(dt, 0, .25f));
-  mPiece.fill(instP, nP), mBarrier.fill(instB, nB), mOrn.fill(instO, 4), mSeal.fill(instS, nS);
+  mPiece.fill(instP, nP), mBarrier.fill(instB, nB), mOrn.fill(instO, 4), mSeal.fill(instS, nS), mTag.fill(instT, nP);
   // 1) 그림자 지도
   glEnable(GL_DEPTH_TEST), glDisable(GL_BLEND), glDepthMask(1), glDisable(GL_CULL_FACE);
   glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo), glViewport(shadowTex.w, shadowTex.h);
   glClear(0, 0, 0, 0, GL_DEPTH_BUFFER_BIT);
   glEnable(GL_POLYGON_OFFSET_FILL), glPolygonOffset(1.6f, 3.f);
   pDepth.use();
-  drawPieces(pDepth, lightVP, 0);
+  drawPieces(pDepth, lightVP, -1);
   glDisable(GL_POLYGON_OFFSET_FILL);
   // 2) 바닥에 비친 말 (위아래를 뒤집어 그려 돌판이 읽는다)
   bool refl = quality >= 1;
