@@ -214,7 +214,12 @@ vec3 rx(vec3 p,float a){ float c=cos(a),s=sin(a); return vec3(p.x,p.y*c-p.z*s,p.
 vec3 rz(vec3 p,float a){ float c=cos(a),s=sin(a); return vec3(p.x*c-p.y*s,p.x*s+p.y*c,p.z); }
 vec3 ry(vec3 p,float a){ float c=cos(a),s=sin(a); return vec3(p.x*c+p.z*s,p.y,-p.x*s+p.z*c); }
 void main(){
-  vec3 p=aPos,n=aNrm; float m=aMat.x, t=uTime+iA.w*17.; bool base=m==7.||m==13.||(m==2.&&aPos.y<.105);
+  vec3 p=aPos,n=aNrm; float m=aMat.x, t=uTime+iA.w*17.;
+  if(m>=14.){ // 메모 인장: 뒤집기 -> 카메라 쪽으로 세우기 -> 살짝 흔들리기
+    float b=.66+.09*sin(t*.83+1.), w=.17*sin(t*1.1); p=rz(p*iC.y,iC.x); n=rz(n,iC.x); p=rx(p,b); n=rx(n,b); p=ry(p,w); n=ry(n,w);
+    vL=p+vec3(0.,1.,0.); p+=iPos.xyz; vP=p; vN=n; vMat=aMat; vUv=aUv; vA=iA; vI=iB; if(uMirror>.5) p.y=-p.y; gl_Position=uVP*vec4(p,1.); return;
+  }
+  bool base=m==7.||m==13.||(m==2.&&aPos.y<.105);
   if(m==8.){ // 왕관: 본체만
     if(iA.y<.01){ p=vec3(0.); } else { float a=uTime*.8+iA.w*6.; p.y-=1.36; p=ry(p*iA.y,a); n=ry(n,a); p.y+=1.36+.03*sin(t*1.7); }
   }
@@ -278,12 +283,30 @@ void main(){
     extra=vec3(.40,.10,1.35)*(low*low*.42*p+v*.60*p*low+f*.30)+vec3(.65,.35,1.6)*pow(abs(vUv.x*2.-1.),24.)*.7*0.; }
   else if(m==10.){ float n=noise3(vL*18.); s.alb=mix(vec3(.025,.02,.035),vec3(.10,.085,.13),n); s.rough=.7; }
   else if(m==11.){ float f=pow(1.-max(dot(N,V),0.),2.); s.alb=vec3(.3,.12,.7); s.rough=.05; extra=vec3(.55,.22,1.6)*(1.0+1.8*f)+vec3(1.1,.8,1.8)*pow(.5+.5*sin(uTime*1.2+vA.w*20.),10.); }
+  else if(m>=14.){ // 메모 인장: 1 = X(아님), 2 = ?(의심), 3 = !(확신)
+    float k=vI.x; vec3 g=k<1.5?vec3(.50,.66,1.):k<2.5?vec3(.66,.26,1.):vec3(1.,.50,.10);
+    if(m>14.5){ float n=fbm(vL.xy*26.+vL.z*19.); s.alb=mix(GOLD,vec3(.62,.66,.78),k<1.5?.85:0.)*(.80+.30*n); s.metal=1.; s.rough=.20+.18*n; extra=s.alb*.05; }
+    else {
+      vec2 p=vUv; float d;
+      if(k<1.5){ vec2 q=abs(p); d=length(q-vec2(min((q.x+q.y)*.5,.43)))-.125; }
+      else if(k<2.5){ vec2 q=p-vec2(0.,.22); const float r=.265; float a=(q.x<0.&&q.y<0.)?min(length(q+vec2(r,0.)),length(q+vec2(0.,r))):abs(length(q)-r), t=length(vec2(q.x,q.y-clamp(q.y,-r-.13,-r))); d=min(min(a,t)-.110,length(p-vec2(0.,-.53))-.135); }
+      else { float y=clamp(p.y,-.10,.55); d=min(length(p-vec2(0.,y))-mix(.080,.165,(y+.10)/.65),length(p-vec2(0.,-.50))-.145); }
+      float aa=max(fwidth(d),.002), i=1.-smoothstep(-aa,aa,d), rr=length(p), n=fbm(p*5.+k*9.);
+      // 앞면은 흑요석 접시, 글자는 그 위로 솟은 금속
+      float h=smoothstep(.0,-.085,d); N=normalize(N-slope(N,vP,h)*.030*step(d,.02));
+      float ring=smoothstep(.05,.0,abs(rr-.87));
+      s.alb=mix(vec3(.014,.011,.024)+g*.030*n,mix(GOLD,g,.45)*1.05,max(i,ring*.6)); s.metal=max(i,ring*.6); s.rough=mix(.16+.2*n,.26,i);
+      float p2=.85+.15*sin(uTime*2.2+vA.w*20.); extra=mix(g,vec3(1.),.22)*i*(k<1.5?1.15:1.7)*p2+g*(exp(-max(d,0.)*15.)*(1.-i)*.26*p2+ring*.10);
+      s.ao=mix(smoothstep(1.15,.70,rr)*.8+.2,1.,i);
+    }
+    extra+=g*vI.y*1.6; // 새로 찍거나 바꾼 순간의 번쩍임
+  }
   float sh=uMirror>.5?.8:shadowAt(vP,N); if(fabric) sh=mix(sh,1.,.12);
   s.emis=extra; vec3 c=shade(s,vP,N,V,sh,vec3(0.),0.);
   // 뒤에서 넘어오는 테두리 빛: 검은 배경에서 윤곽이 살아난다
   if(fabric||m==13.){ float rim=pow(1.-max(dot(N,V),0.),2.6)*smoothstep(-.1,.9,dot(N,normalize(vec3(-.35,.75,-.6)))); c+=mix(vec3(.62,.56,1.25),teamHi*1.3,.6)*rim*.42; }
   c*=mix(.62,1.,smoothstep(.0,.35,vL.y));
-  if(m<9.||m>=12.){ // 상태 표시
+  if(m<9.||(m>=12.&&m<14.)){ // 상태 표시
     float fr=pow(1.-max(dot(N,V),0.),1.8);
     if(m==4.||(fabric&&!front)) fr=0.;
     c+=vec3(1.,.78,.36)*fr*real*.50; c+=mix(teamHi,vec3(1.),.5)*fr*(vI.x*.34+vI.y*.12*(.6+.4*sin(uTime*3.)));

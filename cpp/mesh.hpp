@@ -5,7 +5,7 @@
 /** 말 / 장식 재질 번호 (셰이더의 MAT_* 와 같은 값) */
 enum Mat {
   M_CLOTH = 0, M_ROBE = 1, M_GOLD = 2, M_GEM = 3, M_VOID = 4, M_EYE = 5, M_RIBBON = 6, M_BASE = 7, M_CROWN = 8,
-  M_CRYSTAL = 9, M_ROCK = 10, M_FLOAT = 11, M_STOLE = 12, M_IRON = 13
+  M_CRYSTAL = 9, M_ROCK = 10, M_FLOAT = 11, M_STOLE = 12, M_IRON = 13, M_SEAL = 14, M_SEALRIM = 15
 };
 
 struct Vtx {
@@ -357,6 +357,41 @@ inline void buildOrnament(Builder& b) {
     b.smoothNormals(is, 5);
   }
   b.octa({0, .62f, 0}, {.12f, .26f, .12f}, M_FLOAT);
+}
+
+// ---------------------------------------------------------------- 메모 인장: 말의 가슴에 달리는 금테 브로치 (글자는 셰이더가 새긴다)
+/** 눕힌 채로 만든다: 앞면이 +y, 글자의 위쪽이 -z. 세우고 돌리는 일은 PIECE_VS 가 맡는다 */
+inline void buildSeal(Builder& b) {
+  const float R = .160f; // 글자가 새겨진 앞면의 반지름
+  V2 p[] = {{.0f, -.030f}, {.168f, -.030f}, {.200f, -.012f}, {.206f, .010f}, {.196f, .030f}, {.180f, .036f}, {.166f, .028f}, {R, .010f}};
+  float m[] = {M_SEALRIM, M_SEALRIM, M_SEALRIM, M_SEALRIM, M_SEALRIM, M_SEALRIM, M_SEALRIM};
+  b.lathe(p, m, 8, 44);
+  { // 앞면: 가운데가 살짝 솟은 원판
+    b.part();
+    const int seg = 44, ring = 5;
+    int s = b.m.nv;
+    for (int j = 0; j < ring; j++)
+      for (int i = 0; i <= seg; i++) {
+        float a = 2 * PI * i / seg, k = 1 - (float)j / (ring - 1), x = sinf(a) * k, z = cosf(a) * k;
+        b.vtx({x * R, .010f + .014f * (1 - k * k), z * R}, x, -z, M_SEAL, 9, 1, norm({x * .17f, 1, z * .17f}));
+      }
+    b.grid(s, seg + 1, ring);
+  }
+  // 대각선 네 방향으로 뻗은 뾰족한 금 장식 (얼굴과 이름표를 가리지 않게)
+  auto face = [&](V3 a, V3 q, V3 c, float up) {
+    if (cross(q - a, c - a).y * up < 0) b.facet(a, c, q, M_SEALRIM);
+    else b.facet(a, q, c, M_SEALRIM);
+  };
+  for (int i = 0; i < 4; i++) {
+    float a = i * PI / 2 + PI / 4;
+    V3 d = {sinf(a), 0, -cosf(a)}, t = {cosf(a), 0, sinf(a)};
+    V3 l = d * .186f - t * .056f, r = d * .186f + t * .056f, tip = d * .285f;
+    for (int side = 0; side < 2; side++) {
+      float up = side ? -1.f : 1.f;
+      V3 top = d * .200f + V3{0, .030f * up, 0};
+      face(top, l, tip, up), face(top, tip, r, up);
+    }
+  }
 }
 
 // ---------------------------------------------------------------- 판: 육각 돌 81개 + 석판 받침

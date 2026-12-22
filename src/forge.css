@@ -99,6 +99,77 @@
 /* 게임 화면 제목 */
 #game .hud-title { background: none; -webkit-text-fill-color: transparent; color: transparent; animation: none; filter: none; text-shadow: none; }
 #game .hud-title::after { content: ''; position: absolute; left: 50%; top: 50%; width: 6.725em; height: 1.6em; transform: translate(-50%, -50%); background: url('/assets/ui-title.webp') center / contain no-repeat; }
+/* -- 네모 모서리 없애기: 판 모양은 그림이 정하므로, 상태가 바뀔 때 상자 모양 그림자 / 테두리 / 윤곽선이 다시 붙지 않게 한다 -- */
+#game .turn-panel .gbtn:not(:disabled):hover, #game .turn-panel .gbtn:active, #game .turn-panel .gbtn.active, #game .turn-panel .gbtn.hero:hover, #game .turn-panel .btn.primary.block:hover, #app .real-ok:hover {
+  border-color: transparent !important; box-shadow: none !important; background: none !important;
+}
+/* 켜 둔 버튼 (메모 모드, 처형 고르는 중) */
+#game .turn-panel .gbtn.active:not(.hero) { border-image-source: url('/assets/ui-stone-hot.webp') !important; filter: brightness(1.3) drop-shadow(0 4px 5px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 8px rgba(255, 214, 130, 0.75)); }
+button, .card, .slot { -webkit-tap-highlight-color: transparent; }
+button:focus, button:focus-visible, .card:focus-visible, .slot:focus-visible { outline: none; }
+.btn:focus-visible::before { filter: brightness(1.35); }
+#game .turn-panel .gbtn:focus-visible, #game .turn-panel .btn.primary.block:focus-visible, #app .real-ok:focus-visible, #game .hud-tools .icon-btn:focus-visible { filter: brightness(1.3) drop-shadow(0 4px 5px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 7px rgba(255, 214, 130, 0.8)); }
+.card:focus-visible .card-art { filter: drop-shadow(0 0 7px #ffe3a0) brightness(1.15); }
+/* 버튼 위로 스쳐 가는 빛도 판과 같은 여덟모 안에서만 */
+#game .turn-panel .btn.primary.block::after, #game .real-ok::after, #game .turn-panel .gbtn.hero.live::after {
+  inset: 1px; width: auto; transform: none; mix-blend-mode: normal;
+  clip-path: polygon(11px 0, calc(100% - 11px) 0, 100% 11px, 100% calc(100% - 11px), calc(100% - 11px) 100%, 11px 100%, 0 calc(100% - 11px), 0 11px);
+  background: linear-gradient(112deg, transparent 44%, rgba(255, 246, 220, 0.34) 50%, transparent 56%) 130% 0 / 320% 100% no-repeat; animation: plateSheen 4.6s ease-in-out infinite;
+}
+@keyframes plateSheen { 0%, 58% { background-position: 130% 0; } 90%, 100% { background-position: -30% 0; } }
+/* 끌어 옮기는 구슬: 마우스를 따라다니는 둥근 구슬 (자리는 ui.js 가 translate 로 준다) */
+.drag-orb {
+  position: fixed; left: -32px; top: -32px; width: 64px; height: 64px; z-index: 999; pointer-events: none; border-radius: 50%; background: var(--orb-bg);
+  filter: drop-shadow(0 10px 9px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 10px color-mix(in srgb, var(--tint) 75%, white)); animation: orbLift 0.16s ease-out;
+}
+@keyframes orbLift { from { scale: 0.6; opacity: 0.4; } }
+@media (min-width: 761px) and (min-height: 721px) { #game .hand-slot .hand .card .card-art { width: 46px; height: 46px; } } /* 옆 구슬과 겹치지 않게 */
+
+/* -- 화면 위: 차례판 / 모드, 턴 이름표 / 남은 시간 / 안내 띠 (양 끝이 뾰족한 3조각 금속판) -- */
+#game .hud-mode, #game .hud-sub, #game .hud-turn, #game .hint, #game .hud-clock .hc-bar { background: none !important; border: 0 solid transparent !important; border-radius: 0; box-shadow: none !important; }
+#game .hud-sub::before, #game .hud-sub::after, #game .hint::before, #game .hint::after { content: none; }
+#game .hud-banner { gap: 0; width: min(100%, 620px); }
+#game .hud-sub {
+  border-image: url('/assets/ui-crest-violet.webp') 0 84 fill / 0 42px / 0 stretch !important; z-index: 1; min-width: 244px; height: 50px; padding: 0 50px;
+  color: #fff3d2; letter-spacing: 0.04em; text-shadow: 0 1px 0 #000, 0 2px 3px rgba(0, 0, 0, 0.95), 0 0 9px rgba(0, 0, 0, 0.8);
+  filter: drop-shadow(0 4px 5px rgba(0, 0, 0, 0.65));
+}
+#game.my-turn .hud-sub { border-image-source: url('/assets/ui-crest.webp') !important; animation: crestGlow 2.4s ease-in-out infinite; }
+#game.foe-turn .hud-sub { border-image-source: url('/assets/ui-crest-red.webp') !important; color: #ffe6dc; }
+@keyframes crestGlow {
+  0%, 100% { filter: brightness(1.05) drop-shadow(0 4px 5px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 5px rgba(255, 176, 70, 0.4)); }
+  50% { filter: brightness(1.28) drop-shadow(0 4px 5px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 12px rgba(255, 176, 70, 0.75)); }
+}
+#game .hud-mode, #game .hud-turn {
+  border-image: url('/assets/ui-tab.webp') 0 40 fill / 0 20px / 0 stretch !important; height: 34px; padding: 0 22px; display: grid; place-items: center; text-align: center;
+  font-size: 15px; color: #f0dfb8; letter-spacing: 0.03em; text-shadow: 0 1px 0 #000, 0 0 6px rgba(0, 0, 0, 0.9); filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.6));
+}
+#game .hud-mode { margin-right: -7px; }
+#game .hud-turn { margin-left: -7px; }
+/* 남은 시간: 금테 홈 안을 흐르는 빛 */
+#game .hud-clock { gap: 8px; width: min(100%, 440px); }
+#game .hud-clock .hc-bar { height: 16px; overflow: visible; border-image: url('/assets/ui-bar.webp') 0 24 fill / 0 12px / 0 stretch !important; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6)); }
+#game .hud-clock .hc-bar i {
+  left: 7px; top: 5px; bottom: 5px; width: calc((100% - 14px) * var(--left, 1)); border-radius: 0;
+  clip-path: polygon(3px 0, calc(100% - 3px) 0, 100% 50%, calc(100% - 3px) 100%, 3px 100%, 0 50%); box-shadow: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), transparent 45%, rgba(0, 0, 0, 0.35)), linear-gradient(90deg, #3b25b8, #7b4dff 55%, #d9c2ff) !important;
+}
+#game .hud-clock.low .hc-bar i { background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), transparent 45%, rgba(0, 0, 0, 0.35)), linear-gradient(90deg, #8a4a0c, #f0a030 60%, #ffe0a0) !important; }
+#game .hud-clock.crit .hc-bar i { background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), transparent 45%, rgba(0, 0, 0, 0.35)), linear-gradient(90deg, #7a0d18, #ff3348 60%, #ffb0a8) !important; }
+#game .hud-clock b { flex: none; min-width: 0; width: 36px; height: 36px; margin: -10px 0; display: grid; place-items: center; text-align: center; font-size: 15px; line-height: 1; letter-spacing: 0; background: url('/assets/ui-round.webp') center / 100% 100% no-repeat; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.6)); text-shadow: 0 1px 0 #000; color: #fff0cc; }
+#game .hud-clock.low b { color: #ffcb6a; }
+#game .hud-clock.crit b { color: #ff8a90; }
+/* 안내 띠 */
+#game .hint { border-image: url('/assets/ui-band.webp') 0 72 fill / 0 36px / 0 stretch !important; padding: 0 46px; filter: drop-shadow(0 4px 5px rgba(0, 0, 0, 0.6)); }
+#game .hint b { border: 0 solid transparent; border-radius: 0; background: none !important; box-shadow: none !important; border-image: url('/assets/ui-gold.webp') 34 fill / 9px / 0 stretch; padding: 3px 12px; color: #2b1503 !important; text-shadow: 0 1px 0 rgba(255, 236, 180, 0.65); }
+
+/* -- 메모: 3D 판에서는 C++ 가 말의 가슴에 금테 인장을 단다. 2D 판에서는 같은 느낌의 작은 메달 -- */
+#game.board-3d .unit .memo { display: none !important; }
+#game:not(.board-3d) .memo { border-radius: 50%; color: #fff !important; text-shadow: 0 1px 1px #000; background: radial-gradient(circle at 50% 35%, #34284f, #0b0716 72%); box-shadow: 0 0 0 1.5px #f3d58e, 0 0 0 3px #6b4715, 0 2px 5px 2px rgba(0, 0, 0, 0.7); }
+#game:not(.board-3d) .memo-x { color: #cfdcff !important; }
+#game:not(.board-3d) .memo-q { color: #d3a6ff !important; }
+#game:not(.board-3d) .memo-e { color: #ffc05a !important; }
+
 /* -- 낮은 화면 (가로 휴대폰): 버튼 안 글자가 테두리에 걸리지 않게 -- */
 @media (min-width: 761px) and (max-height: 720px) {
   #game .turn-panel .gbtn.hero .gb-hero-text small { display: none; }
@@ -107,4 +178,16 @@
   #game .turn-panel .gbtn.hero .gb-hero-text b { font-size: 16px; letter-spacing: -0.04em; }
   html:not(.phone-land) #game .hud-tools .icon-btn { width: 34px; height: 34px; }
   .v-home .v-orbs { margin: 7px 0 3px; }
+}
+/* 키가 작은 창: 위쪽 판도 그만큼 낮춘다 */
+@media (min-width: 761px) and (max-height: 820px) {
+  #game .hud-sub { height: 40px; font-size: 18px; }
+  #game .hud-mode, #game .hud-turn { height: 30px; font-size: 14px; }
+}
+@media (min-width: 761px) and (max-height: 720px) {
+  #game .hud-sub { height: 34px; font-size: 16px; }
+  #game .hud-mode, #game .hud-turn { height: 26px; font-size: 13px; }
+  #game .hud-clock .hc-bar { height: 13px; }
+  #game .hud-clock .hc-bar i { top: 4px; bottom: 4px; }
+  #game .hud-clock b { width: 28px; height: 28px; font-size: 12px; }
 }

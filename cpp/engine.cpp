@@ -100,7 +100,7 @@ struct Model {
     glDrawElementsInstanced(GL_TRIANGLES, n, GL_UNSIGNED_INT, 0, k);
   }
 };
-static Model mBoard, mPiece, mBarrier, mOrn;
+static Model mBoard, mPiece, mBarrier, mOrn, mSeal;
 struct Quads { // 점 4개 + 인스턴스 자료
   int vao = 0, buf = 0;
   void make(int maxInst) {
@@ -124,13 +124,15 @@ struct Quad { float pos[4], col[4], s[4]; };
 
 // ---------------------------------------------------------------- 장면 상태
 constexpr int MAXU = 32, MAXB = 24, MAXMARK = 200, MAXP = 420, MAXD = 420;
-enum { F_ALIVE = 1, F_REAL = 2, F_EXPOSED = 4, F_SMOKED = 8, F_TRACKED = 16, F_SELECTED = 32, F_PICK = 64, F_TARGET = 128 };
+enum { F_ALIVE = 1, F_REAL = 2, F_EXPOSED = 4, F_SMOKED = 8, F_TRACKED = 16, F_SELECTED = 32, F_PICK = 64, F_TARGET = 128, F_MEMO = 256 /* 비트 8, 9 = 메모 0..3 */ };
 struct Unit {
   bool used = false, gone = false;
   int r = 0, c = 0, team = 0, flags = 0;
   V3 from{}, to{}, pos{};
   float t = 1, dur = .4f, hop = 0, land = 9, wait = 0;
   float sel = 0, pick = 0, targ = 0, ghost = 0, real = 0, dis = 1, leanX = 0, leanZ = 0, phase = 0, smokeT = 0;
+  int memo = 0;                               // 지금 보이는 메모 글자
+  float memoK = 0, memoTurn = 1, memoLit = 0; // 크기, 뒤집힌 정도, 번쩍임
 };
 static Unit units[MAXU];
 struct Barrier { bool used, keep; int r, c; float k, phase; };
@@ -155,6 +157,8 @@ static struct { int w = 1, h = 1; float bx = 0, by = 0, bw = 1, bh = 1; } view;
 static V3 cellPos(int r, int c) { return {cellX(r, (float)c) * flip, 0, cellZ((float)r) * flip}; }
 static const V3 TEAM[2] = {{.16f, .36f, 1.f}, {1.f, .12f, .10f}};
 static const V3 GOLDC = {1.f, .72f, .28f};
+static const V3 MEMOC[4] = {{0, 0, 0}, {.50f, .66f, 1.f}, {.66f, .26f, 1.f}, {1.f, .50f, .10f}};
+static const V3 SEAL_AT = {0, .675f, .44f}; // 말 발밑에서 가슴 앞 인장까지
 
 static Part* spawn() {
   static int at = 0;
@@ -286,6 +290,7 @@ EXPORT(init) void init(int q, int hasFloat) {
   b = Builder(), buildPiece(b), mPiece.upload(b, MAXU);
   b = Builder(), buildBarrier(b), mBarrier.upload(b, MAXB);
   b = Builder(), buildOrnament(b), mOrn.upload(b, 4);
+  b = Builder(), buildSeal(b), mSeal.upload(b, MAXU);
   qDecal.make(MAXD), qPart.make(MAXP);
   pBoard.make(BOARD_VS, BOARD_FS), pPiece.make(PIECE_VS, PIECE_FS), pDepth.make(PIECE_VS, DEPTH_FS);
   pDecal.make(DECAL_VS, DECAL_FS), pPart.make(PART_VS, PART_FS);
@@ -391,9 +396,9 @@ EXPORT(burst) void burst(int r, int c, int kind, int team) {
 }
 
 // ---------------------------------------------------------------- 매 장면 계산
-static Inst instP[MAXU], instB[MAXB], instO[4];
+static Inst instP[MAXU], instB[MAXB], instO[4], instS[MAXU];
 static Quad decals[MAXD], quads[MAXP];
-static int nP = 0, nB = 0, nD = 0, nQ = 0;
+static int nP = 0, nB = 0, nD = 0, nQ = 0, nS = 0;
 static bool busy = false;
 
 static void decal(V3 p, float size, V3 col, float alpha, int kind, float born = 1, float seed = 0) {
@@ -404,8 +409,30 @@ static float toward(float v, float goal, float dt, float speed) {
   if (fabsf(goal - n) > .01f) busy = true;
   return fabsf(goal - n) < .002f ? goal : n;
 }
+/** 메모 인장: 찍으면 튀어나오고, 바꾸면 동전처럼 뒤집히며 글자가 바뀌고, 지우면 줄어든다 */
+static void stepSeal(Unit& u, V3 at, float dt) {
+  int want = u.flags & F_ALIVE ? u.flags / F_MEMO & 3 : 0;
+  V3 p = at + SEAL_AT + V3{0, .010f * sinf(now * 1.9f + u.phase * 17), 0};
+  auto flash = [&](int n) { u.memoLit = 1, sparks(p, MEMOC[u.memo], n, .7f, 1.3f, .026f); };
+  if (want && !u.memo) u.memo = want, u.memoK = 0, u.memoTurn = 1, flash(9);
+  if (want && want != u.memo && u.memoTurn >= 1) u.memoTurn = 0;
+  if (u.memoTurn < 1) {
+    busy = true;
+    float was = u.memoTurn;
+    u.memoTurn = fminf(1, was + dt / .38f);
+    if (was < .5f && u.memoTurn >= .5f && want) u.memo = want, flash(7);
+  }
+  u.memoK = toward(u.memoK, want ? 1.f : 0.f, dt, want ? 9.f : 13.f), u.memoLit = toward(u.memoLit, 0, dt, 5);
+  if (!want && u.memoK < .02f) u.memo = 0, u.memoK = 0;
+  if (!u.memo) return;
+  float e = u.memoTurn * u.memoTurn * (3 - 2 * u.memoTurn), k = 1.15f * u.memoK * (1 + .45f * sinf(PI * u.memoK)) * (1 - .12f * sinf(PI * e));
+  instS[nS++] = {{p.x, p.y, p.z, 1}, {0, 0, 0, u.phase}, {(float)u.memo, u.memoLit, 0, 0}, {e < .5f ? e * PI : (e - 1) * PI, k, 0, 0}};
+  // 인장 뒤로 번지는 빛 (인장보다 살짝 뒤라 앞면을 덮지 않는다)
+  V3 back = p - V3{0, .62f, .78f} * .09f, col = MEMOC[u.memo];
+  if (nQ < MAXP) quads[nQ++] = {{back.x, back.y, back.z, .55f * k}, {col.x, col.y, col.z, (u.memo == 1 ? .30f : .55f) + .5f * u.memoLit}, {0, 0, 0, 0}};
+}
 static void stepUnits(float dt) {
-  nP = 0;
+  nP = nS = 0;
   for (int i = 0; i < MAXU; i++) {
     Unit& u = units[i];
     if (!u.used || u.gone) continue;
@@ -448,6 +475,7 @@ static void stepUnits(float dt) {
     float y = air + u.sel * (.17f + .022f * sinf(now * 3.1f)), dis = clampf(u.dis, 0, 1.2f);
     Inst& q = instP[nP++];
     q = {{u.pos.x, y, u.pos.z, 1.f}, {(float)(u.team & 1), u.real, dis, u.phase}, {u.sel, u.pick, u.targ, u.ghost}, {0, squash, u.leanX, u.leanZ}};
+    stepSeal(u, {u.pos.x, y, u.pos.z}, dt);
     // 바닥: 닿은 그림자 + 팀 색 빛 웅덩이
     float vis = 1 - clampf(dis, 0, 1), up = 1 / (1 + y * 2.2f);
     V3 foot = {u.pos.x, .004f, u.pos.z};
@@ -509,7 +537,7 @@ static void stepScene(float dt) {
     if (p.grav < 0 && p.p.y < .02f) p.p.y = .02f, p.v = {p.v.x * .5f, -p.v.y * .35f, p.v.z * .5f};
     float k = p.life / p.max, a = p.alpha * smooth(0, .35f, k) * smooth(1, .85f, k);
     if (p.grav < 0) a = p.alpha * smooth(0, .5f, k), busy = true;
-    quads[nQ++] = {{p.p.x, p.p.y, p.p.z, p.size}, {p.col.x, p.col.y, p.col.z, a}, {(float)p.kind, p.rot, p.seed, 0}};
+    if (nQ < MAXP) quads[nQ++] = {{p.p.x, p.p.y, p.p.z, p.size}, {p.col.x, p.col.y, p.col.z, a}, {(float)p.kind, p.rot, p.seed, 0}};
   }
   for (int i = 0; i < 4; i++) {
     float sx = i & 1 ? 1.f : -1.f, sz = i & 2 ? 1.f : -1.f;
@@ -529,7 +557,7 @@ static void lightUniforms(const Prog& p, bool withShadow) {
 }
 static void drawPieces(const Prog& p, const M4& vp, float mirror) {
   glUniformMatrix(p.u[U_VP], vp.m), glUniform1f(p.u[U_Mirror], mirror), glUniform1f(p.u[U_Time], now);
-  mPiece.draw(nP), mBarrier.draw(nB), mOrn.draw(4);
+  mPiece.draw(nP), mBarrier.draw(nB), mOrn.draw(4), mSeal.draw(nS);
 }
 static void fullscreen(int fbo, int w, int h) {
   glBindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -541,7 +569,7 @@ static void fullscreen(int fbo, int w, int h) {
 EXPORT(frame) int frame(float t, float dt) {
   now = t;
   stepScene(clampf(dt, 0, .25f));
-  mPiece.fill(instP, nP), mBarrier.fill(instB, nB), mOrn.fill(instO, 4);
+  mPiece.fill(instP, nP), mBarrier.fill(instB, nB), mOrn.fill(instO, 4), mSeal.fill(instS, nS);
   // 1) 그림자 지도
   glEnable(GL_DEPTH_TEST), glDisable(GL_BLEND), glDepthMask(1), glDisable(GL_CULL_FACE);
   glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo), glViewport(shadowTex.w, shadowTex.h);

@@ -708,6 +708,7 @@ export function createUI(root, ctl) {
       const cl = unitElFor(u).classList;
       let f = u.alive ? FLAG.alive : 0;
       for (const k of ['real', 'exposed', 'smoked', 'tracked', 'selected', 'pickable', 'targetable']) if (cl.contains(k)) f |= FLAG[k];
+      f |= memoOf(s, u) * FLAG.memo;
       b3.unit(i, u.r, u.c, seat(u.owner), f);
     });
     b3.barriers(activeBarriers(s));
@@ -981,6 +982,7 @@ export function createUI(root, ctl) {
         : `${playerName(s.winner)} 승리`;
     el.hudMode.textContent = { ai: '컴퓨터 대전', hotseat: '로컬 대전', online: '온라인 대전' }[s.mode] || '';
     el.game.classList.toggle('my-turn', s.phase === 'play' && (mine === null || s.current === mine));
+    el.game.classList.toggle('foe-turn', s.phase === 'play' && mine !== null && s.current !== mine);
     for (const p of [0, 1]) {
       const pc = s.cards[p];
       const left = CONFIG.REALS - realsLost(s, p); // 처형된 본체 수는 공개 정보
@@ -1041,6 +1043,13 @@ export function createUI(root, ctl) {
     return d;
   }
 
+  /** 내가 상대 말에 적어 둔 메모 번호 (0 = 없음). 끝나고 드러난 본체에는 붙이지 않는다 */
+  const memoOf = (s, u) => {
+    const vw = V_().viewer;
+    if (!isPlayer(vw) || u.owner === vw || (s.phase === 'over' && isReal(s, u.owner, u.id))) return 0;
+    return ui.memos[vw][u.id] || 0;
+  };
+
   function renderUnits(s, vw, h) {
     for (const u of s.units) {
       const d = unitElFor(u);
@@ -1067,7 +1076,7 @@ export function createUI(root, ctl) {
       d.classList.toggle('pickable', h.own.has(u.id) || (s.phase === 'setup' && vw === s.setupPlayer && u.owner === vw));
       d.classList.toggle('targetable', h.enemy.has(u.id));
       const memoEl = d.querySelector('.memo');
-      const m = isPlayer(vw) && u.owner !== vw ? ui.memos[vw][u.id] || 0 : 0;
+      const m = memoOf(s, u);
       memoEl.textContent = MEMO[m];
       memoEl.className = 'memo ' + MEMO_CLASS[m];
     }
@@ -2308,12 +2317,32 @@ export function createUI(root, ctl) {
     const i = Number(t.dataset.slot);
     return canDropOn(s, i) ? i : null;
   };
+  // 끌려오는 그림: 브라우저가 찍는 사진은 버튼을 네모나게 오려 내므로 숨기고, 둥근 구슬이 직접 마우스를 따라간다
+  const NO_IMAGE = new Image();
+  NO_IMAGE.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  let dragOrb = null;
+  const moveOrb = (e) => {
+    if (dragOrb && (e.clientX || e.clientY)) dragOrb.style.translate = `${e.clientX}px ${e.clientY}px`;
+  };
+  document.addEventListener('dragover', moveOrb);
+  el.tray.addEventListener('drag', moveOrb);
+  const dropOrb = () => {
+    dragOrb?.remove();
+    dragOrb = null;
+  };
   el.tray.addEventListener('dragstart', (e) => {
     const t = e.target.closest('[data-card]');
     if (!t || !canInteract() || t.classList.contains('locked')) return e.preventDefault();
     ui.drag = t.dataset.card;
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', t.dataset.card);
+    e.dataTransfer.setDragImage(NO_IMAGE, 0, 0);
+    dropOrb();
+    dragOrb = document.createElement('i');
+    dragOrb.className = 'drag-orb';
+    dragOrb.style.cssText = t.style.cssText;
+    document.body.append(dragOrb);
+    moveOrb(e);
     t.classList.add('dragging');
     // 렌더는 드래그 시작 직후에 (바로 DOM을 바꾸면 드래그가 취소된다)
     setTimeout(() => {
@@ -2326,6 +2355,7 @@ export function createUI(root, ctl) {
   });
   // 놓는 순간 다시 그려져 끌던 요소가 사라지므로 dragend 는 document 에서 받는다
   const endDrag = () => {
+    dropOrb();
     if (!ui.drag && !el.tray.classList.contains('dragging-card')) return;
     ui.drag = null;
     el.tray.classList.remove('dragging-card');
@@ -2334,6 +2364,8 @@ export function createUI(root, ctl) {
     render();
   };
   document.addEventListener('dragend', endDrag);
+  // 끄는 동안 화면이 새로 그려져 dragend 를 못 받은 경우: 마우스가 다시 움직이면 끝난 것이다
+  document.addEventListener('pointermove', () => dragOrb && endDrag());
   document.addEventListener('drop', () => setTimeout(endDrag, 0));
   el.dock.addEventListener('dragover', (e) => {
     const slot = slotFromEvent(e);

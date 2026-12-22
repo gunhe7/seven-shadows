@@ -10,7 +10,7 @@ const N = 9;
 // 캔버스는 판 상자보다 크다: 빛 번짐과 솟아오른 말이 잘리지 않도록 (상자 크기에 대한 비율)
 const PAD = { l: 0.09, r: 0.09, t: 0.16, b: 0.1 };
 
-export const FLAG = { alive: 1, real: 2, exposed: 4, smoked: 8, tracked: 16, selected: 32, pickable: 64, targetable: 128 };
+export const FLAG = { alive: 1, real: 2, exposed: 4, smoked: 8, tracked: 16, selected: 32, pickable: 64, targetable: 128, memo: 256 }; // memo 는 x1 = X, x2 = ?, x3 = !
 export const MARK = { target: 0, scan: 1, preview: 2, ghost: 3, next: 4, reveal: 5 };
 
 /**

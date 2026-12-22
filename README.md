@@ -76,13 +76,14 @@ node tools/simulate.mjs 300     # 헤드리스 AI vs AI 회귀/밸런스 테스�
 ## 그림 에셋
 - `public/assets/wheel-obsidian.webp` - 공용 원판 (7칸 고리 + 가운데 버튼). `tools/bake-wheel.html`이 돌/금 재질로 구운 그림이고, 구멍 자리는 처음 그림(`wheel.webp`)과 같다. 칸 위치는 CSS의 `--rad`(크기의 27.75%)로 그림 고리에 맞춤.
 - `public/assets/orbs-arcane.webp` - 구슬 13종 (1920 x 1152, 5 x 3칸). `tools/bake-orbs.html`이 C++ 렌더러로 굽는다. 순서는 `src/orbart.js`의 `ORB_ORDER`. (예전 그림 `orbs.webp`는 이제 쓰지 않는다)
-- `public/assets/ui-*.webp` - 게임 안 버튼 판과 제목. `tools/bake-ui.html`이 C++ 렌더러로 굽고, `src/forge.css`가 9조각 테두리 그림으로 쓴다.
+- `public/assets/ui-*.webp` - 게임 안 버튼 판과 제목. `tools/bake-ui.html`이 C++ 렌더러로 굽고, `src/forge.css`가 9조각 테두리 그림으로 쓴다. 위쪽 차례판(`ui-crest*`: 내 차례 금색 / 상대 차례 빨강 / 준비 보라), 이름표(`ui-tab`), 안내 띠(`ui-band`), 시간 막대(`ui-bar`)는 양 끝이 뾰족해 좌우만 나누는 3조각이다.
 - 그 밖의 아이콘은 모두 코드 안의 SVG.
 
 ## 3D 판 (C++ / WebAssembly)
 - 판과 말은 `cpp/`의 C++20 엔진이 그린다. `src/board3d.wasm`으로 미리 컴파일해 넣어 두므로 플레이하는 사람은 아무것도 설치하지 않는다.
 - 고친 뒤에는 `npm run build:3d` (Zig 0.17 필요: `winget install zig.zig`). 게임만 고칠 때는 필요 없다.
 - `cpp/mesh.hpp` 말/판/장애물 모양, `cpp/shaders.hpp` 재질과 빛, `cpp/engine.cpp` 장면/그림자/반사/빛 번짐/움직임, `src/board3d.js` 게임과의 연결.
+- 상대 말에 적은 메모(X / ? / !)도 엔진이 그린다: 말의 가슴에 달리는 금테 인장(`buildSeal`), 바꾸면 동전처럼 뒤집힌다. `set_unit` 깃발의 비트 8, 9로 넘긴다.
 - WebGL2가 없거나 설정에서 '3D 판'을 끄면 기존 2D 판이 그대로 나온다. 느린 기기에서는 해상도와 효과를 스스로 낮춘다.
 
 ## 금속/유리 화면 (C++ / WebAssembly)

@@ -34,6 +34,21 @@ save('ui-red', W, H, ({ plate }) => plate(box(W, H), { ...P, fill: FILL.enamel, 
 save('ui-violet', W, H, ({ plate }) => plate(box(W, H), { ...P, fill: FILL.enamel, beads: 1, seed: 0.4, tint: [0.1, 0.024, 0.36] }));
 save('ui-gold', W, H, ({ plate }) => plate(box(W, H), { ...P, fill: FILL.gold, seed: 0.6 }));
 save('ui-round', 60, 60, ({ plate }) => plate({ left: 1, top: 1, width: 58, height: 58 }, { u: 0.68, fill: FILL.obsidian, beads: 1, cut: 'round', seed: 0.2, shadow: 0, pad: 0.5 }));
+// 화면 위 차례판 / 모드, 턴 이름표 / 남은 시간 홈 / 안내 띠: 양 끝이 뾰족해서 좌우만 나누는 3조각 그림
+const tips = (name, w, h, tipW, o, gem) =>
+  save(name, w, h, ({ plate }) => {
+    plate(box(w, h), { u: 0.62, cut: [tipW, h / 2], shadow: 0, pad: 0, seed: 0.35, ...o });
+    if (!gem) return;
+    const s = gem.size;
+    for (const cx of [gem.at, w - gem.at]) plate({ left: cx - s, top: h / 2 - s, width: s * 2, height: s * 2 }, { u: 0.3, fill: FILL.enamel, cut: [s, s], shadow: 0.6, pad: 6, seed: 0.7, tint: gem.tint, hot2: gem.hot });
+  });
+const CREST = { size: 7, at: 31 };
+tips('ui-crest', 260, 50, 22, { fill: FILL.amber, beads: 1, u: 0.7 }, { ...CREST, tint: [1, 0.3, 0.03], hot: [1, 0.85, 0.5] });
+tips('ui-crest-red', 260, 50, 22, { fill: FILL.enamel, beads: 1, u: 0.7, tint: [0.26, 0.006, 0.016], hot2: [1, 0.42, 0.32] }, { ...CREST, tint: [1, 0.03, 0.05], hot: [1, 0.6, 0.45] });
+tips('ui-crest-violet', 260, 50, 22, { fill: FILL.enamel, beads: 1, u: 0.7, tint: [0.1, 0.024, 0.36] }, { ...CREST, tint: [0.3, 0.08, 1], hot: [0.8, 0.65, 1] });
+tips('ui-tab', 200, 36, 14, { fill: FILL.obsidian, u: 0.5 });
+tips('ui-band', 400, 42, 20, { fill: FILL.obsidian, u: 0.5, seed: 0.62 }, { size: 5.5, at: 25, tint: [0.3, 0.08, 1], hot: [0.8, 0.65, 1] });
+tips('ui-bar', 200, 16, 8, { fill: FILL.obsidian, u: 0.3 });
 // 게임 화면 위의 제목
 await document.fonts.load("800 40px 'Cinzel'", 'SHADOWS');
 const t = Object.assign(document.createElement('div'), { textContent: 'SHADOWS' });
