@@ -175,7 +175,7 @@ button:focus, button:focus-visible, .card:focus-visible, .slot:focus-visible { o
 }
 /* 시작 로고 (src/intro.js): 금속 렌더러가 없을 때의 글자 */
 #boot .forge-canvas { z-index: 0; }
-.boot-logo { position: absolute; inset: 0; margin: 0; display: grid; place-content: center; justify-items: center; gap: 0.25em; font: 800 clamp(56px, 11vw, 190px) / 1 Cinzel, 'Times New Roman', serif; letter-spacing: 0.05em; color: transparent; background: linear-gradient(180deg, #ffe9b8 30%, #c98a34 70%); -webkit-background-clip: text; background-clip: text; animation: boot-logo 1.1s ease-out; transition: opacity 0.28s; }
+.boot-logo { position: absolute; inset: 0; margin: 0; display: grid; place-content: center; justify-items: center; gap: 0.25em; font: 800 clamp(56px, 11vw, 190px) / 1 Cinzel, 'Times New Roman', serif; letter-spacing: 0.05em; color: transparent; background: linear-gradient(180deg, #8a5a22, #fff3cf 9%, #f0c469 34%, #a5651f 51%, #4d270b 53%, #b87a30 60%, #ffdf93 82%, #fff8e0 90%, #96591d) 50% calc(50% - 0.26em) / 100% 0.78em; -webkit-background-clip: text; background-clip: text; animation: boot-logo 1.1s ease-out; transition: opacity 0.28s; }
 .boot-logo small { font: 800 0.17em / 1 'Nanum Myeongjo', serif; letter-spacing: 0.9em; margin-right: -0.9em; }
 .boot-logo.out { opacity: 0; }
 @keyframes boot-logo { from { opacity: 0; } }

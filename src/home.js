@@ -3,6 +3,7 @@
 import { ICONS, asset, SHADOW_URLS } from './icons.js';
 import { TIERS, PLACEMENTS, NAME_MAX, rankOf, profile, setName } from './rank.js';
 import * as Cloud from './cloud.js';
+import { liveHall } from './hall.js';
 
 const L = 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
 const ic = (d) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -39,17 +40,13 @@ const modeCard = (m, big) => /* html */ `
   <b class="ft">${m.name}</b>${big ? `<small class="ft">${m.text}</small>` : ''}
 </button>`;
 
-/** 배경: 직접 만든 달의 성소 (tools/bake-scene.html) + 숨 쉬는 빛 */
+/** 배경: 직접 만든 달의 성소 (tools/bake-scene.html). hall.js 가 그 위에 움직이는 그림을 덮는다 */
 const HALL = /* html */ `
 <div class="v-scene v-home-hall" aria-hidden="true">
-  <div class="hall" style="background-image:url('${asset('home-hall.webp')}')">
-    <i class="gl star"></i><i class="gl kb"></i><i class="gl kr"></i><i class="gl cd"></i>
-  </div>
-  <div class="v-fog f1"></div>
+  <div class="hall" style="background-image:url('${asset('home-hall.webp')}')"><i class="hall-wheel" style="background-image:url('${asset('home-wheel.webp')}')"></i></div>
   <div class="v-embers">${Array.from({ length: 16 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--d:${6 + (i % 5)}s;--dl:${-(i * 0.7).toFixed(1)}s;--s:${2 + (i % 3)}px"></i>`).join('')}</div>
   <div class="hall-shade"></div>
 </div>`;
-
 export const HOME_HTML = (soundIcon) => /* html */ `
 <section id="menu" class="screen home v-home">
   ${HALL}
@@ -207,10 +204,12 @@ export function bindHome(host, onRename = () => {}) {
     getSelection()?.selectAllChildren(name);
     getSelection()?.collapseToEnd();
   });
-  // 마우스를 따라 배경이 아주 조금 움직인다
-  const hall = $('.hall');
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
-    host.addEventListener('pointermove', (e) => e.pointerType === 'mouse' && hall.style.setProperty('translate', `${((0.5 - e.clientX / innerWidth) * 14).toFixed(1)}px ${((0.5 - e.clientY / innerHeight) * 8).toFixed(1)}px`), { passive: true });
+  // 살아 있는 배경. 마우스를 따라 보는 자리가 아주 조금 움직여 기둥과 기사가 앞뒤로 어긋난다
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const live = liveHall($('.hall'), () => !host.classList.contains('hidden'));
+    if (import.meta.env.DEV) window.__hall = live;
+    host.addEventListener('pointermove', (e) => e.pointerType === 'mouse' && live?.look((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2), { passive: true });
+  }
   view('main');
   return { render, view };
 }

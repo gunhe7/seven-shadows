@@ -148,6 +148,8 @@ export async function createBoard3D(board, opts) {
       opts.onView?.();
     }
     if (!show) return;
+    const cue = show.onCue ? x.cine_cue() : 0; // 마지막 장면의 신호 (지나친 것도 차례로 알린다)
+    while (show.onCue && show.cue < cue) show.onCue(++show.cue);
     const at = x.cine_state();
     if (at >= 3 && !show.beat) {
       show.beat = true;
@@ -299,8 +301,8 @@ export async function createBoard3D(board, opts) {
           for (let i = 0; i < 6 && x.cine_state(); i++) x.frame((clock += 0.25), 0.25);
           if (!show.beat) show.onBeat?.();
           endShow();
-        }, 8000);
-        show = { done, guard, ...on };
+        }, on.onCue ? 14000 : 8000);
+        show = { done, guard, cue: 0, ...on };
         stage.prepend(canvas);
         layout();
         draw(0);

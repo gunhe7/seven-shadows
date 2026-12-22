@@ -32,10 +32,11 @@ export async function playIntro(forge) {
   skipped.then(() => ((gone = true), hush?.()));
   await Promise.race([loadIntro(), wait(1500), skipped]); // 음악이 먼저 와 있어야 터지는 순간이 맞는다
   try {
-    if (forge && !matchMedia('(prefers-reduced-motion: reduce)').matches) await forge.intro(boot, { hit: HIT, swell: SWELL, end: END, skip: skipped, onStart: sound });
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches; // 움직임 줄이기: 같은 금 로고를 멈춘 채 보여 준다
+    if (forge) await forge.intro(boot, { hit: HIT, swell: SWELL, end: still ? 2.4 : END, still, skip: skipped, onStart: sound });
     else {
       boot.classList.add('play');
-      boot.insertAdjacentHTML('beforeend', '<p class="boot-logo">SHADOWS<small>섀도우즈</small></p>'); // 금속 렌더러가 없는 기기 / 움직임 줄이기
+      boot.insertAdjacentHTML('beforeend', '<p class="boot-logo">SHADOWS<small>섀도우즈</small></p>'); // 금속 렌더러가 없는 기기
       await Promise.race([wait(2400), skipped]);
       boot.querySelector('.boot-logo').classList.add('out');
       await wait(300);

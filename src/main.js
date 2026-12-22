@@ -38,11 +38,12 @@ let session = 0; // 메뉴 복귀 시 진행 중인 비동기 루프 무효화
 let view = { viewer: null, locked: true };
 // 온라인 대전: { role: 'host'|'guest', me: 0|1, link: { send, close, code? }, kind: 'online'|'match'|'ranked', foe: 상대 소개, started: 판을 열었는지, settled: 결과를 적었는지 }
 let net = null;
+let seat = null; // 마지막 온라인 판에서 내 자리: 상대가 먼저 나가 연결이 닫혀도 결과 화면은 그대로 내 쪽에서 본다
 
 const ui = createUI(document.getElementById('app'), {
   getState: () => state,
   getView: () => view,
-  me: () => (net ? net.me : state && state.mode === 'ai' ? 0 : null),
+  me: () => (net ? net.me : state && state.mode === 'ai' ? 0 : state && state.mode === 'online' ? seat : null),
   startMode,
   confirmSetup,
   placeUnit,
@@ -293,12 +294,7 @@ async function act(action, force = false) {
   ui.render();
   ui.playFx(evs);
   extendClock(evs);
-  if (state.phase === 'over') {
-    await ui.cutinIdle();
-    await delay(1000);
-    if (my === session) finishGame();
-    return;
-  }
+  if (state.phase === 'over') return finishGame();
   if (turnChanged) {
     await delay(state.mode === 'hotseat' ? 1300 : state.phase === 'play' ? 700 : 350);
     if (my === session) await enterTurn();
@@ -323,6 +319,7 @@ async function runAI() {
     const evs = flush();
     ui.render();
     ui.playFx(evs);
+    if (state.phase === 'over') return finishGame();
     const slow = ['activate', 'execute'].includes(action.type);
     await delay(slow ? 1100 : AI_TUNING.THINK_DELAY_MS);
     await ui.cutinIdle(); // 능력 발동 컷인을 다 보여 준 뒤에 다음 행동
@@ -343,12 +340,18 @@ async function runAI() {
 }
 
 let finished = -1; // 결과 창을 이미 띄운 판 (session 번호)
-function finishGame() {
+async function finishGame() {
   if (finished === session) return;
   finished = session;
+  const my = session;
+  stopClock();
+  const change = settle(state.winner === (net ? net.me : 0)); // 장면을 보다가 창을 닫아도 결과가 남게 먼저 적는다
+  if (ui.showing()) await ui.cutinIdle(); // 본체가 드러나는 마지막 장면
+  else await delay(1000);
+  if (my !== session) return;
   view = { viewer: 'all', locked: true };
   ui.render();
-  ui.gameOver(settle(state.winner === (net ? net.me : 0)));
+  ui.gameOver(change);
 }
 
 // -- 전적과 경쟁전 결과 ----------------------------
@@ -379,6 +382,7 @@ async function sendResult(ranked, win, left) {
 // 방장 = P1(0), 참가자 = P2(1). 규칙은 방장 브라우저에서만 실행한다.
 
 function closeNet() {
+  if (net) seat = net.me;
   if (net) net.link.close();
   net = null;
 }
@@ -648,11 +652,7 @@ async function afterOnlineChange(evs) {
   push(evs);
   if (ACTIVE.includes(state.phase) && seatKey() !== clock.key) startClock(evs.some(isSkill) ? SCENE_MS + CARD_MS : 0);
   else extendClock(evs);
-  if (state.phase === 'over') {
-    await delay(1000);
-    if (my === session) finishGame();
-    return;
-  }
+  if (state.phase === 'over') return finishGame();
   if (state.phase === 'play' && seatKey() !== prevKey) ui.turnBanner(state.current);
 }
 
@@ -727,10 +727,11 @@ async function onGuestData(m) {
   if (key(prev) !== key(state)) ui.setClock(0);
   const me = net.me;
   if (state.phase === 'over') {
+    if (finished === session) return; // 이미 끝난 판의 상태가 다시 왔다
+    view = { viewer: me, locked: true };
     ui.render();
     ui.playFx(m.evs || []);
-    await delay(1000);
-    if (net && state.phase === 'over') finishGame();
+    finishGame();
     return;
   }
   const locked = state.phase === 'setup' ? state.real[me].length > 0 : !ACTIVE.includes(state.phase) || state.current !== me;

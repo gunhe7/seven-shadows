@@ -392,8 +392,8 @@ button { font: inherit; color: inherit; }
 .unit.smoked .badge-smoke { display: grid; }
 .unit.smoked .token { opacity: 0.55; }
 .ring-track {
-  position: absolute; width: 96%; height: 96%; border-radius: 50%; border: 2px dashed var(--purple);
-  display: none; animation: spin 6s linear infinite;
+  position: absolute; z-index: 4; width: 108%; height: 108%; border-radius: 50%; border: 3px dashed #63ffa8; box-shadow: 0 0 12px rgba(70, 255, 150, 0.8), inset 0 0 10px rgba(70, 255, 150, 0.5);
+  display: none; animation: spin 6s linear infinite; pointer-events: none;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 .unit.tracked .ring-track { display: block; }

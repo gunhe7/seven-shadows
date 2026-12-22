@@ -7,23 +7,20 @@
 /* -- 배경 -- */
 .hall {
   position: absolute; left: calc((100% - var(--side)) / 2); top: -3.4vh; width: max(calc(100% - var(--side) + 30px), 168vh); aspect-ratio: 1920 / 1058; transform: translateX(-50%);
-  background: #0b0918 center / 100% 100% no-repeat; transition: translate 0.5s ease-out;
+  background: #060410 center / 100% 100% no-repeat;
 }
-.hall .gl { position: absolute; border-radius: 50%; mix-blend-mode: screen; transform: translate(-50%, -50%); animation: hallGlow 4.5s ease-in-out infinite; }
-.hall .star { left: 50%; top: 38.4%; width: 30%; aspect-ratio: 1; background: radial-gradient(closest-side, rgba(255, 226, 170, 0.42), rgba(190, 150, 255, 0.14) 45%, transparent); }
-.hall .kb { left: 27.2%; top: 42%; width: 15%; aspect-ratio: 1; background: radial-gradient(closest-side, rgba(70, 150, 255, 0.36), transparent); animation-delay: -1.4s; }
-.hall .kr { left: 72.8%; top: 42%; width: 15%; aspect-ratio: 1; background: radial-gradient(closest-side, rgba(255, 60, 40, 0.34), transparent); animation-delay: -2.9s; }
-.hall .cd { left: 50%; top: 76%; width: 44%; height: 15%; background: radial-gradient(closest-side, rgba(255, 170, 70, 0.3), transparent); animation: hallCandle 2.3s linear infinite; }
-@keyframes hallGlow { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
-@keyframes hallCandle { 0%, 100% { opacity: 0.6; } 17% { opacity: 0.9; } 31% { opacity: 0.55; } 48% { opacity: 1; } 63% { opacity: 0.7; } 80% { opacity: 0.95; } }
-.v-home-hall .v-fog { opacity: 0.4; bottom: -10%; }
+/* 움직이는 그림(hall.js)이 못 뜰 때 대신 도는 원판 */
+.hall-wheel { position: absolute; left: 50%; top: 38.7%; width: 23.85%; aspect-ratio: 1; margin: calc(23.85% / -2) 0 0 calc(23.85% / -2); background: center / 100% 100% no-repeat; animation: hallWheel 114s linear infinite; }
+@keyframes hallWheel { to { rotate: 360deg; } }
+.hall canvas { position: absolute; inset: 0; width: 100%; height: 100%; animation: hallIn 0.8s ease-out; }
+@keyframes hallIn { from { opacity: 0; } }
+.hall.live .hall-wheel, .hall.live ~ .v-embers { display: none; }
 .hall-shade {
   position: absolute; inset: 0; transition: background-color 0.35s;
-  background: linear-gradient(180deg, rgba(6, 4, 16, 0.55), transparent 22%), linear-gradient(0deg, rgba(5, 3, 14, 0.94) 4%, rgba(6, 4, 18, 0.72) 26%, transparent 52%), radial-gradient(90% 90% at 42% 40%, transparent 50%, rgba(4, 3, 10, 0.7));
+  background: linear-gradient(180deg, rgba(4, 3, 12, 0.5), transparent 18%), linear-gradient(0deg, rgba(4, 3, 11, 0.92) 3%, rgba(5, 3, 14, 0.5) 22%, transparent 42%);
 }
-.v-home[data-view='play'] .hall-shade { background-color: rgba(6, 4, 18, 0.74); }
-.v-home[data-view='rank'] .hall-shade { background-color: rgba(6, 4, 18, 0.7); }
-
+.v-home[data-view='play'] .hall-shade { background-color: rgba(5, 3, 14, 0.66); }
+.v-home[data-view='rank'] .hall-shade { background-color: rgba(5, 3, 14, 0.66); }
 /* -- 뼈대 -- */
 .lb { position: absolute; inset: 0; z-index: 2; display: grid; grid-template: var(--top) minmax(0, 1fr) / minmax(0, 1fr) var(--side); }
 .lb-top { grid-column: 1 / -1; display: flex; align-items: center; gap: clamp(14px, 1.6vw, 30px); padding: 0 clamp(14px, 1.5vw, 26px); }
@@ -207,4 +204,4 @@ html:not(.forge-on) .lb-tab.on::after { content: ''; position: absolute; left: 1
 
 /* -- 게임 안 위쪽 판의 이름 / 티어 -- */
 #game .plate-id .rk { display: inline-block; width: 26px; height: 26px; margin: -8px 4px -7px -3px; vertical-align: middle; filter: drop-shadow(0 1px 2px #000); }
-@media (prefers-reduced-motion: reduce) { .hall .gl, .rk-big .rk, .rr-ray { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .hall-wheel, .rk-big .rk, .rr-ray { animation: none !important; } }

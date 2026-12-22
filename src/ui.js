@@ -5,13 +5,13 @@ import { planCoin, animateCoin } from './coin.js';
 import { guideHTML, bindGuide } from './guide.js';
 import { createBoard3D, FLAG, MARK } from './board3d.js';
 import { createBoardCam } from './boardcam.js';
-import { isSkill, sceneSpec, sceneText } from './cine.js';
+import { isSkill, sceneSpec, sceneText, finaleSpec, finaleTimes } from './cine.js';
 import { loadForge } from './forge.js';
 import { playIntro } from './intro.js';
 import * as Cloud from './cloud.js';
 import { HOME_HTML, bindHome, emblem, vsHTML, resultHTML, playResult } from './home.js';
 import { rankOf } from './rank.js';
-import { sfx, skillSound, coinSound, isMuted, setMuted, initMusic, setMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
+import { sfx, skillSound, finaleSound, duckMusic, coinSound, isMuted, setMuted, initMusic, setMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
 import {
   N,
   COL_LABELS,
@@ -1036,7 +1036,7 @@ export function createUI(root, ctl) {
       d.classList.toggle('real', isMyReal);
       d.classList.toggle('exposed', u.exposed);
       d.classList.toggle('smoked', isSmoked(s, u) && (vw === 'all' || vw === u.owner));
-      d.classList.toggle('tracked', s.phase === 'play' && trackedBy(s, u) !== null);
+      d.classList.toggle('tracked', s.phase === 'play' && trackedBy(s, u) !== null && (vw === 'all' || vw === trackedBy(s, u))); // 붙인 사람에게만 보인다
       d.classList.toggle('selected', h.sel.has(u.id));
       d.classList.toggle('pickable', h.own.has(u.id) || (s.phase === 'setup' && vw === s.setupPlayer && u.owner === vw));
       d.classList.toggle('targetable', h.enemy.has(u.id));
@@ -1207,6 +1207,23 @@ export function createUI(root, ctl) {
     const uid = (ui.pending && ui.pending.uid) || ui.drag;
     const card = uid && s.cards[s.current].hand.find((c) => c.uid === uid);
     return !card || canPutType(s, s.current, card.type, i);
+  }
+  /** 고른(끌고 있는) 구슬이 같은 구슬 한도에 걸려 이 칸에 놓을 수 없으면 그 구슬의 종류. 칸을 정하지 않으면 놓을 칸이 하나도 없을 때 */
+  function tooMany(s, i = null) {
+    const uid = (ui.pending && ui.pending.uid) || ui.drag;
+    const card = uid && s.cards[s.current].hand.find((c) => c.uid === uid);
+    if (!card) return null;
+    if (i === null) return s.wheel.some((_, k) => canDropOn(s, k)) ? null : card.type;
+    const open = s.phase === 'placement' ? !s.wheel[i] : s.phase === 'play' && i !== 0;
+    return open && !canDropOn(s, i) ? card.type : null;
+  }
+  /** 왜 놓을 수 없는지 알린다. 원판에 이미 놓인 같은 구슬들이 붉게 빛난다 */
+  function explainMany(type) {
+    const n = CONFIG.WHEEL_SAME_MAX;
+    toast(`원판에는 같은 구슬을 ${n}개까지만 놓을 수 있습니다. ${CARD_DEFS[type].name} 구슬이 이미 ${n}개 있습니다`, 'warn');
+    sfx('error');
+    const slots = el.dock.querySelectorAll('.slot[data-slot]');
+    S_().wheel.forEach((x, i) => x && x.card.type === type && slots[i]?.animate({ boxShadow: ['0 0 0 3px #ff6a5e, 0 0 26px 9px rgba(255, 50, 44, 0.9), inset 0 0 20px rgba(255, 60, 50, 0.8)', '0 0 0 1px rgba(255, 90, 80, 0.2), 0 0 6px 1px rgba(255, 50, 44, 0.1), inset 0 0 0 transparent'] }, { duration: 620, iterations: 3, easing: 'ease-out' }));
   }
 
   function renderTray(s, vw, interact) {
@@ -1594,7 +1611,7 @@ export function createUI(root, ctl) {
         return {
           tag: '치환',
           main: `${W} ${logOrb(e.card, '으로/로')} 말 ${logUnit(d.a, '과/와')} ${logUnit(d.b, '을/를')} 골랐습니다.`,
-          sub: '두 말의 정체(본체 / 분신)를 정말 바꿨는지는 쓴 사람만 압니다.',
+          sub: '두 말의 정체(본체 / 분신)를 정말 바꿨는지는 쓴 사람과 그 말에 표식을 붙인 사람만 압니다.',
         };
       case 'card':
         switch (e.card) {
@@ -1605,11 +1622,11 @@ export function createUI(root, ctl) {
               sub: d.from ? `${logCell(d.from)}에서 ${logCell(d.dest, '으로/로')}` : '',
             };
           case 'smoke':
-            return { tag: '전술', main: `${W} ${logOrb(e.card, '으로/로')} 자기 말 하나를 숨겼습니다.`, sub: `턴 ${d.until}이 끝날 때까지 그 말은 정보 구슬에 분신처럼 보입니다. 어떤 말인지는 비밀입니다.` };
+            return { tag: '전술', main: `${W} ${logOrb(e.card, '으로/로')} 자기 말 하나를 숨겼습니다.`, sub: `${d.until}턴이 끝날 때까지 그 말은 정보 구슬에 분신처럼 보입니다. 어떤 말인지는 비밀입니다.` };
           case 'tracker':
-            return { tag: '전술', main: `${W} 상대 말 ${logUnit(d.target)}에 ${logOrb(e.card, '을/를')} 붙였습니다.`, sub: '이 말이 치환되면 진짜인지 가짜인지 표식을 붙인 사람이 알게 됩니다.' };
+            return { tag: '전술', main: `${W} 상대 말 하나에 ${logOrb(e.card, '을/를')} 붙였습니다.`, sub: `${d.until}턴이 끝날 때까지 그 말이 치환되면 붙인 사람이 진짜인지 압니다. 어떤 말인지는 비밀입니다.` };
           case 'barrier':
-            return { tag: '전술', main: `${W} ${logCell(coordLabel(d.r, d.c))}${d.r2 !== undefined ? `, ${logCell(coordLabel(d.r2, d.c2))}` : ''} 칸에 ${logOrb(e.card, '을/를')} 세웠습니다.`, sub: `턴 ${d.until}이 끝날 때까지 아무도 그 칸에 들어갈 수 없습니다.` };
+            return { tag: '전술', main: `${W} ${logCell(coordLabel(d.r, d.c))}${d.r2 !== undefined ? `, ${logCell(coordLabel(d.r2, d.c2))}` : ''} 칸에 ${logOrb(e.card, '을/를')} 세웠습니다.`, sub: `${d.until}턴이 끝날 때까지 아무도 그 칸에 들어갈 수 없습니다.` };
         }
         return null;
       case 'execute':
@@ -1660,7 +1677,11 @@ export function createUI(root, ctl) {
 
   function playFxEvents(evs, vw, s, markSpun) {
     let spun = false;
+    const me = meOf(s);
+    const fin = sceneReady() && evs.some((e) => e.type === 'gameOver') ? finaleSpec(s, evs, me, seat, s.mode === 'ai' ? '컴퓨터' : '상대') : null;
+    if (fin) cutin({ fin, spec: fin.spec });
     for (const ev of evs) {
+      if (fin && ['execute', 'gameOver'].includes(ev.type)) continue; // 마지막 처형은 장면이 보여 준다
       // 구슬 능력: 3D 판에서는 누가 쓰든 카메라가 날아가는 장면으로, 상대가 쓰면 그 앞에 큰 카드를 먼저
       const skill = prefOn('cutin') && isSkill(ev);
       const foe = s.mode === 'hotseat' || ev.player !== vw;
@@ -1873,25 +1894,37 @@ export function createUI(root, ctl) {
     home.render();
   }
 
+  /** 판이 끝난 까닭을 보는 사람의 말로 */
+  function endReason(s, me) {
+    const foe = s.mode === 'ai' ? '컴퓨터' : '상대';
+    const won = me === null || s.winner === me;
+    if (s.winReason === 'chances') return won ? `${foe}의 남은 처형 기회로는 내 본체를 모두 쓰러뜨릴 수 없습니다.` : `남은 처형 기회로는 ${foe}의 본체를 모두 쓰러뜨릴 수 없습니다.`;
+    return won ? `${foe}의 본체 ${CONFIG.REALS}기를 모두 처형했습니다.` : `내 본체 ${CONFIG.REALS}기가 모두 처형되었습니다.`;
+  }
+  let titled = false; // 이번 판의 승패를 큰 글씨로 이미 알렸는지
   function gameOver(change = null) {
     const s = S_();
-    const reason =
-      s.winReason === 'chances'
-        ? `${playerName(1 - s.winner)}의 남은 처형 기회로는 본체를 모두 쓰러뜨릴 수 없습니다.`
-        : `${playerName(s.winner)}가 상대 본체 ${CONFIG.REALS}기를 모두 처형했습니다.`;
     const me = meOf(s);
-    const title = me === null ? `${playerName(s.winner)} 승리` : s.winner === me ? '승리' : '패배';
-    const lost = me !== null && s.winner !== me;
-    el.modal.querySelector('.alert').className = `alert result ${lost ? 'lose' : 'win'}`;
-    sfx(lost ? 'lose' : 'win');
-    const hidden = (p) => s.units.filter((u) => u.owner === p && u.alive && isReal(s, p, u.id)).map((u) => `${u.id}(${coordLabel(u.r, u.c)})`);
-    const foe = me === null ? null : 1 - me;
-    const left = lost && hidden(foe).length ? `<br><b>찾지 못한 상대 본체: ${hidden(foe).join(', ')}</b> - 보드 보기에서 위치를 확인하세요.` : '';
-    modal(title, `${reason}<br>본체 - P1 ${s.real[0].join(', ')} / P2 ${s.real[1].join(', ')}${left}`, [
+    const seenBy = me === null ? s.winner : me;
+    const lost = s.winner !== seenBy;
+    if (!titled) sfx(lost ? 'lose' : 'win');
+    titled = false;
+    duckMusic(1);
+    // 양쪽의 본체가 누구였고 어떻게 되었는지
+    const camp = (p) => {
+      const chips = s.real[p].map((id) => {
+        const u = getUnit(s, id);
+        return `<i class="${u.alive ? 'hid' : 'dead'}"><b>${id}</b><small>${u.alive ? `${coordLabel(u.r, u.c)}에 생존` : '처형됨'}</small></i>`;
+      });
+      const mine = p === seenBy;
+      return `<span class="re-camp ${mine ? 'me' : 'foe'}"><em>${mine ? '내' : s.mode === 'ai' ? '컴퓨터의' : '상대의'} 본체</em>${chips.join('')}</span>`;
+    };
+    modal(lost ? '패배' : '승리', `<span class="re-why">${endReason(s, seenBy)}</span><span class="re-camps">${camp(seenBy)}${camp(1 - seenBy)}</span>`, [
       { label: change ? '새 상대 찾기' : '다시 하기', cls: 'primary', onClick: () => ctl.restart() },
       { label: '보드 보기' },
       { label: '홈으로', onClick: () => ctl.toMenu() },
     ]);
+    el.modal.querySelector('.alert').className = `alert result ${lost ? 'lose' : 'win'}`;
     showChange(change);
   }
 
@@ -1986,6 +2019,7 @@ export function createUI(root, ctl) {
     }
     if (!canInteract()) return;
     if (ui.pending && canDropOn(s, slot)) return loadInto(slot);
+    if (ui.pending && tooMany(s, slot)) return explainMany(ui.pending.type);
     if (slot === 0 && s.armed && s.phase === 'play') startUse(); // 12시 칸 클릭 = 능력 사용
   }
 
@@ -2267,7 +2301,7 @@ export function createUI(root, ctl) {
   const endDrag = () => {
     dropOrb();
     if (!ui.drag && !el.tray.classList.contains('dragging-card')) return;
-    ui.drag = null;
+    ui.drag = ui.warned = null;
     el.tray.classList.remove('dragging-card');
     ui.trayKey = '';
     ui.dockKey = '';
@@ -2280,6 +2314,11 @@ export function createUI(root, ctl) {
   el.dock.addEventListener('dragover', (e) => {
     const slot = slotFromEvent(e);
     el.dock.querySelectorAll('.slot.over').forEach((x) => x.classList.remove('over'));
+    if (slot === null && ui.drag) {
+      const over = e.target.closest('.slot[data-slot]');
+      const type = over && tooMany(S_(), Number(over.dataset.slot));
+      if (type && ui.warned !== ui.drag) explainMany(type), (ui.warned = ui.drag); // 한 번 끄는 동안 한 번만
+    }
     if (slot === null || !ui.drag) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
@@ -2306,6 +2345,7 @@ export function createUI(root, ctl) {
     ui.memoMode = false;
     ui.pending = { uid, type: card.type };
     render();
+    if (tooMany(s)) explainMany(card.type);
     mobileFocus(el.dock.querySelector('.wheel'));
   }
 
@@ -2982,6 +3022,7 @@ export function createUI(root, ctl) {
   /** job = { ev, card(큰 카드), spec(3D 장면), text, after } 또는 { view(도감에서 고른 구슬) } */
   function cutin(job) {
     if (cutinQueue.viewing) cutinSkip?.(); // 도감 카드를 보고 있었으면 닫는다
+    if (job.fin) titled = false;
     if (job.spec && !sceneHeld) {
       b3.armScene(job.spec); // 판이 먼저 바뀌어 보이지 않게 바로 붙잡는다
       job.armed = sceneHeld = true;
@@ -3021,7 +3062,63 @@ export function createUI(root, ctl) {
     sceneHeld = false;
     el.cine.className = 'cine hidden';
     el.cine.innerHTML = '';
-  }  /** 치환 장면: 고른 두 말이 화면 가운데에서 크게 엇갈려 자리를 바꾼다 + 보드의 두 말 강조 */
+  }
+  /** 마지막 장면: 본체가 드러나고, 큰 글씨가 승패를 알린다 */
+  async function playFinale({ fin, spec, armed }) {
+    if (!sceneReady()) {
+      b3?.dropScene();
+      sceneHeld = false;
+      return;
+    }
+    if (!armed) b3.armScene(spec);
+    sceneHeld = true;
+    const { win, kill, lines } = fin;
+    el.cine.className = `cine fin ${win ? 'win' : 'lose'}`;
+    el.cine.innerHTML = `
+      <i class="fin-tone"></i><i class="cn-bar top"></i><i class="cn-bar bottom"></i>
+      <p class="fin-who"><small></small><b></b><span></span></p>
+      <div class="fin-title"><p><small>${win ? 'VICTORY' : 'DEFEAT'}</small><b>${win ? '승리' : '패배'}</b><em>${endReason(S_(), meOf(S_()))}</em></p></div>
+      <span class="cn-skip">누르면 넘어갑니다</span>`;
+    const who = el.cine.querySelector('.fin-who');
+    const title = el.cine.querySelector('.fin-title');
+    const say = (line) => {
+      if (!line) return;
+      ['small', 'b', 'span'].forEach((t, i) => (who.querySelector(t).textContent = [line.top, line.main, line.sub][i]));
+      pulse(who, 'on', 60000);
+    };
+    const live = !!forge && !forge.dead;
+    duckMusic(0.3);
+    const hush = finaleSound(fin, finaleTimes(kill, lines.length > 1));
+    const done = b3.playScene(el.cine, {
+      onCue(k) {
+        if (k === 1) el.cine.classList.add('hit');
+        if (k === 2) say(lines[0]);
+        if (k === 3) say(lines[1]);
+        if (k !== 4) return;
+        titled = true;
+        el.cine.classList.add('titled');
+        sfx(win ? 'win' : 'lose');
+        const show = () => title.classList.add('in');
+        if (!live) return show();
+        title.classList.add('fg');
+        forge.finale(title, win).then(show, () => (title.classList.remove('fg'), show()));
+      },
+      onLeave: () => el.cine.classList.add('leave'),
+    });
+    cutinSkip = () => {
+      cutinSkip = null;
+      hush();
+      el.cine.classList.add('leave');
+      b3?.skipScene();
+    };
+    await done;
+    cutinSkip = null;
+    sceneHeld = false;
+    if (live && title.classList.contains('fg')) forge.stop();
+    el.cine.className = 'cine hidden';
+    el.cine.innerHTML = '';
+  }
+  /** 치환 장면: 고른 두 말이 화면 가운데에서 크게 엇갈려 자리를 바꾼다 + 보드의 두 말 강조 */
   async function swapScene(ev) {
     const s = S_();
     const mine = meOf(s);
@@ -3060,6 +3157,10 @@ export function createUI(root, ctl) {
   async function runCutins() {
     while (cutinQueue.length) {
       const job = cutinQueue.shift();
+      if (job.fin) {
+        await playFinale(job);
+        continue;
+      }
       const { ev, spec, view } = job;
       const type = view || ev.card;
       const def = CARD_DEFS[type];
@@ -3152,6 +3253,8 @@ export function createUI(root, ctl) {
     if (cutinSkip) cutinSkip();
     b3?.endScene();
     sceneHeld = false;
+    titled = false;
+    duckMusic(1);
     el.cine.classList.add('hidden');
   }
   function closeOverlays() {
@@ -3201,6 +3304,7 @@ export function createUI(root, ctl) {
     setClock,
     timeUp,
     cutinIdle,
+    showing: () => !!cutinRunning,
     turnBanner,
     openLobby,
     lobbyStatus,

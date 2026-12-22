@@ -9,6 +9,7 @@ uniform float uFov;    // 화면 절반 폭의 기울기
 uniform vec2 uShift;   // 렌즈 밀기 (세로선을 세운 채 구도만 옮긴다)
 uniform vec2 uLens;    // 조리개 반지름, 초점 거리
 uniform float uL[8];   // 빛 세기: 달, 정면, 파랑 / 빨강, 가운데 별, 구슬, 초, 안개 농도, 하늘
+uniform float uE[5];   // 스스로 빛나는 것의 세기: 색유리, 두 기사의 보석, 구슬, 가운데 별, 초
 #define FOG uL[6]
 const float PI = 3.14159265;
 
@@ -145,6 +146,13 @@ vec4 trace(vec3 ro, vec3 rd) {
   return vec4(min(C, vec3(CLAMP)), alpha);
 }
 
+uniform int uPart;
+/** 게임에서 빛을 새로 비출 때 쓰는 정보. 0: r = 깊이(로그, 1.5 ~ 24), g = 하늘, b = 매끈함 / 1: 면 방향 / 2: 재질 색(제곱근) */
+vec4 survey(vec3 ro, vec3 rd) {
+  float t = march(ro, rd, FAR); if (t >= FAR) return uPart == 0 ? vec4(1., 1., 0., 1.) : uPart == 1 ? vec4(.5, .5, 0., 1.) : vec4(0., 0., 0., 1.);
+  vec3 p = ro + rd * t, n = normalAt(p, .0006 * (1. + t)); map(p); int id = gM; float gi = gI; Mat m = material(p, n, id, gi); if (m.bump > 0.) n = bumpN(p, n, m.seed, m.bump);
+  return vec4(uPart == 0 ? vec3(clamp(log(max(p.z - ro.z, 1.5) / 1.5) / log(16.), 0., 1.), 0., 1. - m.rough) : uPart == 1 ? n * .5 + .5 : sqrt(m.alb), 1.);
+}
 void main() {
   S = uvec4(uvec2(gl_FragCoord.xy), uint(uFrame), 7u);
   vec4 r = rnd4(), l = rnd4();
@@ -155,5 +163,5 @@ void main() {
   vec3 d = f + rt * q.x * uFov + up * q.y * uFov;
   vec2 k = sqrt(l.x) * uLens.x * vec2(cos(6.2832 * l.y), sin(6.2832 * l.y));
   vec3 off = rt * k.x + up * k.y;
-  o = trace(uEye + off, normalize(d * uLens.y - off));
+  o = INFO ? survey(uEye, normalize(d)) : trace(uEye + off, normalize(d * uLens.y - off));
 }

@@ -49,14 +49,20 @@ function cast(s, ev, vw) {
       const own = ev.player === vw && s.units.find((u) => u.owner === vw && u.alive && u.smokeUntil === ev.until);
       return { units: some(own ? [own.id] : aliveUnits(s, ev.player).map((u) => u.id)) };
     }
-    case 'tracker':
-      return { units: some([ev.target]) };
+    case 'tracker': {
+      // 붙인 사람만 어느 말인지 안다. 당한 쪽에게는 진영 전체를 겨누는 장면
+      const t = marked(s, ev, vw);
+      return { units: some(t ? [t.id] : aliveUnits(s, 1 - ev.player).map((u) => u.id)) };
+    }
     case 'barrier':
       return { cells: [[ev.r, ev.c], [ev.r2, ev.c2]].filter(([r]) => r !== undefined) };
     default:
       return { units: some(ev.ids || []) };
   }
 }
+
+/** 추적 표식이 붙은 말. 붙인 사람이 아니면 undefined */
+const marked = (s, ev, vw) => (ev.player === vw ? s.units.find((u) => u.tracked && u.tracked.by === vw && u.tracked.until === ev.until) : undefined);
 
 /** 치환이 진짜였는지: 쓴 사람과, 추적 표식으로 알아낸 사람만 안다. 모르면 null */
 function truth(s, ev, vw) {
@@ -92,7 +98,7 @@ export function sceneText(s, ev, vw, foe, josa) {
   if (ev.type === 'swap') {
     const pair = `${ev.a}${josa(ev.a, '과/와')} ${ev.b}`;
     const real = truth(s, ev, vw);
-    if (mine) return { main: real ? '정체를 진짜로 바꿨습니다' : '바꾸는 척만 했습니다', sub: `${pair} / 상대는 진짜인지 모릅니다`, tone: real ? 'good' : 'plain' };
+    if (mine) return { main: real ? '정체를 진짜로 바꿨습니다' : '바꾸는 척만 했습니다', sub: `${pair} / 추적 표식이 붙어 있었다면 상대도 압니다`, tone: real ? 'good' : 'plain' };
     if (real !== null) return { main: real ? '진짜로 바꿨습니다' : '바꾸는 척만 했습니다', sub: `${pair} / 추적 표식이 알려 준 사실입니다`, tone: 'good' };
     return { main: `${pair}의 정체를 섞었습니다`, sub: `진짜로 바꿨는지는 ${foe}만 압니다`, tone: 'plain' };
   }
@@ -105,11 +111,50 @@ export function sceneText(s, ev, vw, foe, josa) {
         ? { main: `${own.id}${josa(own.id, '이/가')} 분신처럼 보입니다`, sub: `${ev.until}턴이 끝날 때까지`, tone: 'plain' }
         : { main: '말 하나가 안개에 숨었습니다', sub: `어떤 말인지는 ${foe}만 압니다`, tone: 'plain' };
     }
-    case 'tracker':
-      return { main: `${ev.target}에 표식을 붙였습니다`, sub: mine ? '이 말이 치환되면 진짜인지 알 수 있습니다' : '이 말을 치환하면 진짜인지 들킵니다', tone: 'plain' };
+    case 'tracker': {
+      const t = marked(s, ev, vw);
+      return t
+        ? { main: `${t.id}에 몰래 표식을 붙였습니다`, sub: `${ev.until}턴이 끝날 때까지 치환하면 진짜인지 알 수 있습니다`, tone: 'plain' }
+        : { main: '내 말 하나에 표식이 붙었습니다', sub: `어떤 말인지는 ${foe}만 압니다. 그 말을 치환하면 진짜인지 들킵니다`, tone: 'plain' };
+    }
     case 'barrier':
       return { main: '길이 막혔습니다', sub: `${ev.until}턴이 끝날 때까지 지나갈 수 없습니다`, tone: 'plain' };
     default:
       return null;
   }
+}
+
+// ---------------------------------------------------------------- 마지막 장면
+/** 마지막 장면의 시각 (초). cpp/cine.hpp 의 F_HIT, F_BEAT, F_NEXT, F_TITLE 과 같은 값 */
+export const finaleTimes = (kill, two) => {
+  const beat = kill ? 2.35 : 2.75;
+  return { hit: kill ? 1.15 : 0.95, beat, next: two ? beat + 1.25 : 0, title: beat + 1.55 + (two ? 1.25 : 0) };
+};
+/**
+ * 판이 끝나는 장면. 마지막 본체가 처형되면 그 본체가, 처형 기회가 떨어지면 끝내 숨은 본체가 주인공이다.
+ * me = 보는 사람, seat = 화면 색으로 바꾸는 함수, foe = 상대를 부르는 말. 보여 줄 수 없으면 null
+ */
+export function finaleSpec(s, evs, me, seat, foe) {
+  const index = (id) => s.units.findIndex((u) => u.id === id);
+  const kill = s.winReason === 'chances' ? null : evs.find((e) => e.type === 'execute' && e.hit);
+  const owner = kill ? 1 - s.winner : s.winner; // 드러나는 본체의 주인
+  const stars = kill ? [kill.target] : s.units.filter((u) => u.owner === owner && u.alive && s.real[owner].includes(u.id)).map((u) => u.id);
+  if (!stars.length || stars.some((id) => index(id) < 0)) return null;
+  const win = me === null || s.winner === me;
+  const mine = owner === me;
+  const who = mine ? '내' : `${foe}의`;
+  const lines = stars.map((id) => {
+    const u = s.units[index(id)];
+    return {
+      top: kill ? '마지막 본체' : mine ? '끝까지 들키지 않은 본체' : '끝내 찾지 못한 본체',
+      main: `${who} 본체 ${id}`,
+      sub: kill ? (win ? '모든 본체를 쓰러뜨렸습니다' : '모든 본체가 쓰러졌습니다') : `${coordLabel(u.r, u.c)}에 숨어 있었습니다`,
+    };
+  });
+  return {
+    win,
+    kill: !!kill,
+    lines,
+    spec: { kind: 13, team: seat(owner), res: win ? 1 : 0, real: kill ? 1 : 0, units: [...stars, ...(kill ? [kill.attacker] : [])].map(index).filter((i) => i >= 0) },
+  };
 }

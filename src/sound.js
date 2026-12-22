@@ -447,8 +447,8 @@ const SKILL = {
   },
 };
 /** 장면 하나의 소리를 한꺼번에 예약한다. 돌려주는 함수를 부르면 잦아든다 (장면을 넘겼을 때) */
-export function skillSound(type, res = -1) {
-  if (muted || !SKILL[type]) return () => {};
+function onLane(play) {
+  if (muted) return () => {};
   try {
     const c = ac();
     if (!c) return () => {};
@@ -456,6 +456,23 @@ export function skillSound(type, res = -1) {
     my.dry.connect(bus);
     my.wet.connect(wet);
     lane = my;
+    play(c);
+    return () => {
+      const t = c.currentTime;
+      for (const g of [my.dry, my.wet]) {
+        g.gain.setValueAtTime(1, t);
+        g.gain.linearRampToValueAtTime(0, t + 0.18);
+      }
+    };
+  } catch {
+    return () => {}; // 소리 실패는 게임 진행에 영향 없음
+  } finally {
+    lane = null;
+  }
+}
+export function skillSound(type, res = -1) {
+  if (!SKILL[type]) return () => {};
+  return onLane((c) => {
     const B = BEAT[type];
     // 카메라가 날아드는 바람, 떠오르는 구슬, 구슬이 터지는 순간
     noise(c, { dur: 0.85, vol: 0.24, freq: 180, to: 1500, q: 1.1, attack: 0.5, rev: 0.35 });
@@ -469,18 +486,42 @@ export function skillSound(type, res = -1) {
       clink(c, { base: 2600, vol: 0.12, dur: 0.7, at: B + 0.02, hit: 0.15 });
     }
     if (!['shockwave', 'smoke', 'tracker', 'barrier'].includes(type)) verdictSound(c, B, res);
-    return () => {
-      const t = c.currentTime;
-      for (const g of [my.dry, my.wet]) {
-        g.gain.setValueAtTime(1, t);
-        g.gain.linearRampToValueAtTime(0, t + 0.18);
+  });
+}
+
+/** 마지막 장면: 처형이나 무너지는 분신 -> 정체가 드러나는 순간 -> 내려오는 금관. at = finaleTimes(). 큰 글씨의 팡파르는 화면이 낸다 */
+export function finaleSound({ win, kill }, at) {
+  return onLane((c) => {
+    tone(c, { freq: 55, to: 62, dur: at.beat, type: 'sine', vol: 0.3, attack: 0.6, rev: 0.4 });
+    noise(c, { dur: at.beat, vol: 0.12, type: 'lowpass', freq: 240, to: 900, attack: at.beat * 0.8, rev: 0.4 });
+    for (let t = 0.1; t < at.hit - 0.1; t += 0.42) boom(c, { at: t, vol: 0.32, low: 44, dur: 0.28, rev: 0.2 }); // 심장 소리
+    if (kill) {
+      noise(c, { dur: 0.3, vol: 0.34, freq: 500, to: 5200, q: 1.8, at: at.hit - 0.27, attack: 0.2, pan: 0.6, panTo: -0.6, rev: 0.25 });
+      boom(c, { at: at.hit, vol: 1, low: 34, dur: 0.9, rev: 0.45 });
+      for (const [i, m] of [1, 1.41, 2.3].entries()) bell(c, 620 * m, { dur: 1.1, vol: 0.075, at: at.hit + i * 0.012, rev: 0.55 });
+      noise(c, { dur: 0.7, vol: 0.3, type: 'highpass', freq: 3400, to: 1400, at: at.hit, attack: 0.002, rev: 0.5 });
+    } else {
+      // 분신이 하나씩 재가 된다
+      for (let i = 0; i < 9; i++) {
+        const t = at.hit + i * 0.115;
+        const pan = ((i * 0.618) % 1) * 1.6 - 0.8;
+        noise(c, { dur: 0.5, vol: 0.13, freq: 2600 - i * 120, to: 300, q: 1.1, at: t, attack: 0.02, pan, rev: 0.45 });
+        bell(c, 1500 - i * 85, { dur: 0.4, vol: 0.028, at: t, pan, rev: 0.5 });
       }
-    };
-  } catch {
-    return () => {}; // 소리 실패는 게임 진행에 영향 없음
-  } finally {
-    lane = null;
-  }
+    }
+    for (const [k, b] of [at.beat, at.next].entries()) {
+      if (!b) continue;
+      riser(c, { dur: k ? 0.7 : 1.0, vol: 0.3, at: b - (k ? 0.7 : 1.0), from: 220, to: 6400 });
+      for (let i = 0; i < 6; i++) zap(c, b - 0.75 + i * 0.12, 0.05 + i * 0.022, i % 2 ? 0.5 : -0.5); // 갈라지는 껍데기
+      boom(c, { at: b, vol: 1, low: 30, dur: 1.4, rev: 0.6 });
+      noise(c, { dur: 1.5, vol: 0.2, type: 'highpass', freq: 5600, at: b, attack: 0.003, rev: 0.7 });
+      const chord = win ? [N.D4, N.Fs4, N.A4, N.D5] : [N.A2, N.D3, N.F3, N.Bb3];
+      brass(c, chord, { dur: 1.3, vol: 0.075, at: b, bright: win ? 3800 : 1500, rev: 0.55 });
+      const glint = win ? [N.D6, N.Fs4 * 4, N.A6] : [N.D5, N.F5, N.Bb4 * 2];
+      glint.forEach((f, i) => bell(c, f, { dur: 1.5, vol: 0.06, at: b + 0.28 + i * 0.08, pan: (i - 1) * 0.35, rev: 0.65 })); // 머리 위에 멈추는 금관
+    }
+    if (!win && kill) for (const [i, t] of [0.55, 0.78, 0.92, 1.02].entries()) clink(c, { base: 1500 - i * 60, vol: 0.13 - i * 0.025, dur: 0.6, at: at.title + t, hit: 0.1 }); // 굴러떨어지는 금관
+  });
 }
 
 /** 효과음 재생. 같은 소리가 너무 촘촘히 겹치지 않도록 40ms 간격 제한 */
@@ -615,7 +656,13 @@ export function setMusic(name) {
 }
 
 // 사람 귀는 음량을 로그로 느끼므로 막대 값을 제곱해서 쓴다
-const loud = (m) => (m.el.volume = Math.min(1, bgmVol * bgmVol * 0.9 * m.mix));
+const loud = (m) => (m.el.volume = Math.min(1, bgmVol * bgmVol * 0.9 * m.mix * hush));
+let hush = 1; // 마지막 장면 동안 배경음을 낮춘다
+let hushGoal = 1;
+export function duckMusic(level) {
+  hushGoal = level;
+  syncMusic();
+}
 function syncMusic() {
   clearInterval(fading);
   const on = unlocked && !muted && bgmVol > 0 && !document.hidden;
@@ -638,7 +685,8 @@ function syncMusic() {
     const now = performance.now();
     const step = Math.min(120, now - at) / FADE_MS; // 화면이 잠깐 멈춰도 뚝 끊기지 않게
     at = now;
-    let busy = false;
+    hush = hushGoal > hush ? Math.min(hushGoal, hush + step) : Math.max(hushGoal, hush - step);
+    let busy = hush !== hushGoal;
     for (const [name, m] of Object.entries(music)) {
       const goal = name === track ? 1 : 0;
       m.mix = goal ? Math.min(1, m.mix + step) : Math.max(0, m.mix - step);

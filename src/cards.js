@@ -86,7 +86,7 @@ export const CARD_DEFS = Object.freeze({
   },
   tracker: {
     name: '추적 표식',
-    desc: '상대 유닛 1기에 표식을 붙입니다(상대 턴 2회). 그 유닛이 치환에 쓰이면 진짜/가짜 여부를 나만 알 수 있습니다.',
+    desc: '상대 유닛 1기에 5턴 동안 몰래 표식을 붙입니다. 그 유닛이 치환에 쓰이면 진짜/가짜를 알 수 있습니다. 상대는 어느 말인지 모릅니다.',
     steps: ['표식을 붙일 상대 유닛 선택'],
   },
   barrier: {
@@ -333,7 +333,10 @@ function resolveTactic(s, p, type, params, api) {
       const t = enemyAlive(s, p, params.target);
       if (!t) return fail('상대 유닛을 선택하세요.');
       t.tracked = { by: p, until: s.turn + CONFIG.TRACKER_TURNS };
-      api.emit({ type: 'card', card: type, player: p, target: t.id }, `${name} 추적 표식 - ${t.id}`);
+      // 어느 말인지는 공개 이벤트/로그에 남기지 않는다 (알면 그 말을 치환하지 않는다)
+      api.emit({ type: 'card', card: type, player: p, until: t.tracked.until }, `${name} 추적 표식 사용`, [
+        { player: p, text: `대상 ${t.id}`, kind: 'card' },
+      ]);
       return OK;
     }
     case 'barrier': {

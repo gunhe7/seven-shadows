@@ -41,7 +41,7 @@ export function createGame(mode, rand = Math.random) {
       alive: true,
       exposed: false,
       smokeUntil: -1, // 비밀: 소유자만 앎
-      tracked: null, // { by, until } - 공개
+      tracked: null, // { by, until } - 비밀: 붙인 사람만 앎
     })),
     real: [[], []], // 비밀: 각 플레이어 본체 id 목록 (처형된 본체도 남는다)
     cards: [

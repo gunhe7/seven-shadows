@@ -50,7 +50,7 @@ export const CONFIG = Object.freeze({
   ZONE_RADIUS: 2, // 2칸 반경 = 최대 19칸
   // 지속 시간 (발동 턴 기준 +n 턴까지 유효, 1턴 = 한 플레이어의 차례)
   SMOKE_TURNS: 3, // 쓴 턴 이후 3턴 동안 (턴 번호 기준 = 상대 턴 2번이 끝날 때까지)
-  TRACKER_TURNS: 3, // 상대 턴 2회
+  TRACKER_TURNS: 5, // 붙인 턴 이후 5턴 동안 (상대 턴 3번)
   BARRIER_TURNS: 6, // 3라운드
 
   PLAYER_NAMES: ['P1', 'P2'],

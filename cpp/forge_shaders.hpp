@@ -53,11 +53,11 @@ void main(){
   vec3 c; float up=clamp(vUv.y*1.5-.25,0.,1.);
   if(mat<.5){ c=metal(N,V,vW,mix(vec3(.98,.60,.23),vec3(1.,.80,.46),up),mix(.20,.34,wear)); c*=mix(.62,1.,smoothstep(0.,1.6,sd)); c+=GOLD*(.035+.10*uHot); }
   else if(mat<1.5){ c=metal(N,V,vW,vec3(.98,.92,.80),.30)*.72+vec3(.98,.90,.76)*(.42+.18*up)*(.72+.28*N.y+.14*N.x); c+=uTint*uHot*.30; } // 상아빛 은
-  else if(mat<3.5){ c=metal(N,V,vW,uTint,.22)*.9+uHotC*(.35+.5*t.a); } // 색 금속
+  else if(mat<3.5){ c=metal(N,V,vW,uTint,.22)*.9+uHotC*(.35+.5*t.a); if(uHotC.r>.5*uTint.r) c*=mix(.10,1.25,smoothstep(.12,.95,vUv.y+(wear-.5)*.7))*mix(.45,1.,smoothstep(.25,.6,wear))*mix(.55,1.,smoothstep(0.,2.2,sd)); } // 색 금속. 속빛이 있으면 위는 달아오르고 아래는 식은 쇠
   else { c=uHotC*(.9+.8*t.a); } // 스스로 빛나는 무늬
   float a=cov;
   if(rim>.01){ float so=sd+rim, co=smoothstep(-fw,fw,so); vec2 px=1.5/vec2(textureSize(uTex,0)); vec2 dg=vec2(texture(uTex,vUv+vec2(px.x,0.)).r-texture(uTex,vUv-vec2(px.x,0.)).r,texture(uTex,vUv+vec2(0.,px.y)).r-texture(uTex,vUv-vec2(0.,px.y)).r);
-    dg/=max(length(dg),1e-3); float x=clamp(so/rim,0.,1.); vec3 n=normalize(Q*vec3(-dg*(1.-x*1.7)*1.5,1.)); vec3 r=metal(n,V,vW,mat<.5?BRONZE*.85:vec3(.20,.16,.26),.30)*mix(.95,.22,smoothstep(.5,1.,x)); c=mix(rim<2.4?vec3(.004,.002,.009):r,c,cov); a=co; }
+    dg/=max(length(dg),1e-3); float x=clamp(so/rim,0.,1.); vec3 n=normalize(Q*vec3(-dg*(1.-x*1.7)*1.5,1.)); vec3 r=metal(n,V,vW,mat<.5?BRONZE*.85:mat>2.5?uTint*.35+vec3(.055,.040,.042):vec3(.20,.16,.26),.30)*mix(.95,.22,smoothstep(.5,1.,x)); c=mix(rim<2.4?vec3(.004,.002,.009):r,c,cov); a=co; }
   c=tone(c); vec2 so=uB.xy*uA.z/vec2(textureSize(uTex,0)); float ds=texture(uTex,vUv-so).r/uA.z+rim, sh=uA.w*smoothstep(-uB.z,uB.z*.35,ds); float tight=.75*uA.w*exp(-max(-sd-rim,0.)/1.4); sh=max(sh,tight);
   float gl=uC.w>0.?exp(-max(-sd-rim,0.)/uC.w):0.; o=vec4(c*a+uC.rgb*gl*(1.-a)*(1.+.8*uHot),a+sh*(1.-a))*uAlpha; }
 )";
@@ -141,6 +141,19 @@ uniform vec2 uHalf;
 vec4 logo(vec2 p){ return textureLod(uTex,(p-vec2(0.,uA.w))/(uC.z*uA.xy)*.5+.5,0.); } // 그림 밖은 가장자리(글자 없음)가 이어진다
 float occ(vec2 p){ vec2 q=(p-vec2(0.,uA.w))/(uC.z*uA.xy)*.5+.5; return clamp(textureLod(uTex,q,0.).r*.33+.5,0.,1.)*mix(uB.w,1.,step(uD.y,q.y)); }
 float motes(vec2 p,float s,float sp){ p=p/s+vec2(uTime*sp*.35,-uTime*sp); vec2 id=floor(p), f=fract(p)-.5; float h=hash12(id), h2=hash12(id+7.7); vec2 q=f-vec2(h-.5,h2-.5)*.6-.08*vec2(sin(uTime+h*20.),cos(uTime*.8+h2*20.)); return step(.80,h2)*exp(-dot(q,q)*mix(500.,2200.,h))*(.55+.45*sin(uTime*2.+h*30.)); }
+/** 광낸 금에 비치는 것: 거의 검은 방에 조명 띠 몇 줄과 지평선. 어둠과 빛의 차이가 커야 금속으로 보인다. ro = 거칠기, a = 방이 도는 각 */
+vec3 studio(vec3 R,float ro,float a){
+  float c=cos(a),s=sin(a),e=.018+ro*.30; R=vec3(c*R.x+s*R.z,R.y,c*R.z-s*R.x);
+  vec3 k=vec3(.012,.007,.010)+vec3(.10,.075,.13)*smoothstep(.1,1.,R.y);
+  k+=vec3(1.45,1.12,.78)*smoothstep(-e,e,R.y-.04)*exp(-max(R.y-.04,0.)*4.2)*1.15;                       // 지평선 위의 밝은 띠
+  k+=vec3(.62,.25,.07)*smoothstep(e,-e,R.y-.02)*exp(min(R.y,0.)*3.4)*.55;                                // 아래는 촛불이 물든 바닥
+  float u=R.x*.94+R.y*.34, v=R.x*.90-R.y*.44;
+  k+=vec3(1.50,1.32,1.05)*(smoothstep(.30-e,.30+e,u)*smoothstep(.50+e,.50-e,u))*4.6/(1.+ro*3.);          // 오른쪽 큰 조명
+  k+=vec3(1.25,1.12,1.02)*(smoothstep(-.66-e,-.66+e,v)*smoothstep(-.55+e,-.55-e,v))*3.4/(1.+ro*3.);      // 왼쪽 가는 조명
+  k+=vec3(.16,.12,.62)*smoothstep(-.80,-1.,u)*.55+vec3(1.30,.42,.10)*smoothstep(.80,1.,u)*1.1;          // 양옆: 보랏빛 / 주황빛 안개
+  return k; }
+/** 모서리에서 터지는 네 갈래 반짝임 */
+float glint(vec2 q,float r){ q=abs(q)/r; return exp(-q.x*26.-q.y*2.6)+exp(-q.y*26.-q.x*2.6)+.9*exp(-dot(q,q)*34.); }
 void main(){
   vec2 p=vP, L=uC.xy; float W=uHalf.x, H=uHalf.y; vec2 d=L-p; float R=W*mix(.17,.24,uB.y);
   float j=hash12(gl_FragCoord.xy+vec2(fract(uTime*7.3)*91.,fract(uTime*3.1)*37.)), ray=0., wt=0.;
@@ -155,11 +168,24 @@ void main(){
   float show=mix(1.,smoothstep(0.,.10,uB.w*1.08-abs(p.x)/(uA.x*uC.z)),sub), cov=smoothstep(-fw,fw,sd)*show;
   c*=1.-.72*exp(-max(-sd,0.)/7.)*uB.y*show; // 글자 둘레의 그늘
   if(cov>.001){
-    vec3 V=normalize(uEye-vW); float wear=fbm(p*.16), sc=vnoise(p*vec2(.35,3.1))-.5; vec2 g=t.gb*1.15; vec3 N=normalize(vec3(-g+vec2(sc*.05,(wear-.5)*.16),1.));
-    float up=clamp(.5+(p.y-uA.w)/uA.y*.9,0.,1.), on=clamp(uB.y*1.9-abs(p.x)/W*1.1,0.,1.); on=on*on*(3.-2.*on);
-    vec3 m=metal(N,V,vW,mix(vec3(.98,.60,.23),vec3(1.,.80,.46),up),mix(.18,.34,wear)); m*=mix(.55,1.,smoothstep(0.,2.2,sd)); m+=GOLD*.045+GOLD*uB.z*1.4*(.4+max(N.y,0.));
+    // 금: 단면을 둥글게 깎아(가장자리는 가파르고 등줄기는 완만하게) 한 획 안에서도 비치는 것이 흐른다
+    vec2 lp=(p-vec2(0.,uA.w))/uC.z; float wear=fbm(p*.16), sc=vnoise(p*vec2(.22,2.6))-.5, x=clamp(sd/(uA.y*.081),0.,1.); vec2 g=t.gb*.6; float gw=.6;
+    for(int i=0;i<12;i++){ float a=float(i)*2.3999632, r=uA.y*.0052*sqrt(float(i)+1.); vec2 b=r*vec2(cos(a),sin(a)); vec4 k=logo(p+b); float w=smoothstep(-.5,1.5,k.r/uA.z); g+=k.gb*w; gw+=w; } // 기울기 자료의 계단을 고른다
+    g/=gw; float gm=length(g); g=g/max(gm,1e-3)*min(gm*1.2,1.)*mix(1.75,.40,sqrt(x));
+    vec2 dent=vec2(vnoise(p*.030+3.1),vnoise(p*.030+9.7))-.5; vec3 N=normalize(vec3(-g+dent*.26+vec2(sc*.030,(wear-.5)*.035),1.)); // 두들겨 편 듯한 완만한 물결 + 솔질 결
+    float on=clamp(uB.y*1.9-abs(p.x)/W*1.1,0.,1.); on=on*on*(3.-2.*on);
+    vec3 V=normalize(vec3(-lp.x/uA.x*.42,-lp.y/uA.y*.30,1.)), R=reflect(-V,N); float ro=mix(.07,.17,smoothstep(.35,.75,wear)), nv=max(dot(N,V),0.);
+    vec3 f0=vec3(1.,.655,.255), F=f0+(1.-f0)*pow(1.-nv,5.)*.7, e=studio(R,ro,-.62+uD.x*.30+lp.x/uA.x*.38);
+    vec3 m=e*F; m=mix(m,m*f0*1.25,smoothstep(.9,.15,dot(e,vec3(.33)))); // 어두운 반사일수록 금끼리 되비쳐 짙은 호박색이 된다
+    vec3 K=normalize(uKey-vW); m+=f0*vec3(1.2,1.05,.88)*max(dot(N,K),0.)*(.05+min(ggx(max(dot(N,normalize(K+V)),0.),max(ro*ro,.012))*.10,5.));
+    float sw=(lp.x+lp.y*.55)/uA.x-uSweep, face=.30+1.1*pow(max(dot(N,vec3(-.36,.48,.80)),0.),4.); m+=vec3(1.45,1.20,.82)*(exp(-sw*sw*900.)*4.2+exp(-sw*sw*60.)*.55)*face*(1.+sc*.8); // 훑고 가는 빛
+    m*=mix(.30,1.,smoothstep(.2,2.4,sd)); m+=vec3(1.3,1.0,.62)*smoothstep(1.3,.5,abs(sd-1.5))*max(N.y*.9+.25,0.)*.55; // 바깥 모서리의 가는 빛줄
+    m+=GOLD*uB.z*1.5*(.25+max(N.y,0.)+face*.5);
     vec3 B=normalize(vec3(d,-W*.10)); float edge=pow(max(dot(normalize(vec3(-g*1.8,.18)),B),0.),1.6)*near; // 뒤에서 넘어온 테두리 빛
-    vec3 s=vec3(.0025,.0016,.006)+(hue*3.2+.5)*edge*uB.x*(1.-.6*uB.y); c=mix(c,s+m*on,cov); }
+    vec3 s=vec3(.0025,.0016,.006)+(hue*3.2+.5)*edge*uB.x*(1.-.88*uB.y); c=mix(c,s+m*on,cov); }
+  // 빛이 지나는 순간 글자 모서리가 반짝인다 (자리는 로고 반크기 기준)
+  if(uB.y>0.){ const vec2 G[6]=vec2[6](vec2(-.772,.405),vec2(-.318,.44),vec2(-.10,.405),vec2(.215,.43),vec2(.700,.41),vec2(.845,.385)); vec2 lp=(p-vec2(0.,uA.w))/uC.z;
+    for(int i=0;i<6;i++){ vec2 a=G[i]*uA.xy; float q=(a.x+a.y*.55)/uA.x-uSweep, k=exp(-q*q*130.)+.55*exp(-uD.x*4.5)*step(.001,uD.x); if(k>.004) c+=vec3(1.5,1.22,.80)*glint(lp-a,uA.x*(.10+.05*fract(float(i)*.618))*(.5+.5*k))*k*1.7; } }
   float fl=exp(-abs(p.y-uA.w)/(H*.016))*exp(-abs(p.x)/(W*.42)); c+=vec3(1.,.80,.55)*uB.z*(fl*1.3+exp(-length(p/vec2(W,H*1.2))*5.5)*.42);
   c*=smoothstep(1.30,.25,length(p/vec2(W,H))); o=vec4(max(tone(max(c,0.)*uC.w)*smoothstep(0.,.08,uC.w)+(j-.5)*.014,0.),1.)*uAlpha; }
 )";

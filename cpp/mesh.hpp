@@ -304,6 +304,46 @@ inline void buildPiece(Builder& b) {
   }
 }
 
+// ---------------------------------------------------------------- 마지막 장면의 큰 금관
+/** 두 겹 테, 여덟 갈래 백합 뿔, 구슬과 보석. 바닥이 y = .11 (그 아래는 셰이더가 받침으로 본다) */
+inline void buildCrown(Builder& b) {
+  constexpr float Y = .11f, R = .25f;
+  auto ring = [&](float y, float r, float w, float h) { // 둥근 테 하나
+    V2 p[9];
+    float m[8];
+    for (int i = 0; i < 9; i++) p[i] = {r + w * cosf(-i * PI / 4), y + h * sinf(-i * PI / 4)};
+    for (float& q : m) q = M_GOLD;
+    b.lathe(p, m, 9, 56);
+  };
+  ring(Y + .020f, R + .006f, .020f, .018f), ring(Y + .108f, R + .012f, .013f, .012f);
+  // 테 사이의 띠: 안팎 두 겹
+  V2 band[] = {{R - .004f, Y + .10f}, {R + .006f, Y + .10f}, {R + .001f, Y + .03f}, {R - .010f, Y + .03f}, {R - .004f, Y + .10f}};
+  float bm[] = {M_GOLD, M_GOLD, M_GOLD, M_GOLD};
+  b.lathe(band, bm, 5, 56);
+  for (int i = 0; i < 8; i++) {
+    float a = i * PI / 4, big = i & 1 ? .66f : 1.f;
+    V3 out = {sinf(a), 0, cosf(a)}, side = {cosf(a), 0, -sinf(a)};
+    // 뿔: 아래가 넓고 잘록해졌다가 창끝처럼 솟는다. 살짝 바깥으로 벌어진다
+    const float hs[] = {.0f, .16f, .34f, .50f, .66f, .82f, 1.f}, ws[] = {.078f, .046f, .026f, .040f, .046f, .024f, .001f};
+    for (int sgn : (const int[]){1, -1}) {
+      b.part();
+      int is = b.m.ni, st = b.m.nv;
+      for (int j = 0; j < 7; j++)
+        for (int k = 0; k < 3; k++) {
+          float h = hs[j] * .27f * big, w = ws[j] * (i & 1 ? .85f : 1.f) * (k - 1), lean = .010f + .060f * hs[j] * hs[j];
+          b.vtx(out * (R + lean + (k == 1 ? .017f * sgn * (1 - hs[j] * .8f) : 0)) + side * w + V3{0, Y + .112f + h, 0}, k * .5f, hs[j], M_GOLD);
+        }
+      b.grid(st, 3, 7, sgn < 0);
+      b.smoothNormals(is);
+    }
+    float top = Y + .112f + .27f * big;
+    b.octa(out * (R + .070f) + V3{0, top + .022f, 0}, {.020f, .030f, .020f}, M_GOLD);
+    b.octa(out * (R + .030f) + V3{0, Y + .112f + .165f * big, 0}, {.018f, .028f * big + .006f, .018f}, M_GEM);
+    float a2 = a + PI / 8; // 테에 박힌 보석
+    b.octa({sinf(a2) * (R + .010f), Y + .066f, cosf(a2) * (R + .010f)}, {.022f, .026f, .022f}, i & 1 ? M_GOLD : M_GEM);
+  }
+}
+
 // ---------------------------------------------------------------- 장애물: 솟아오른 흑수정 무리
 inline void crystal(Builder& b, V3 foot, V3 dir, float h, float r, float mat, int seg, float twist) {
   dir = norm(dir);

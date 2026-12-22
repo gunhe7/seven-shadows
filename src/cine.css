@@ -63,6 +63,63 @@
   .cn-result span { font-size: 15px; }
 }
 
+/* -- 마지막 장면: 본체가 드러나고 큰 글씨가 승패를 알린다 -- */
+.fin { --tone: 255, 190, 84; }
+.fin.lose { --tone: 214, 28, 34; }
+.fin .cn-bar.top { height: 15vh; background: linear-gradient(180deg, #030109 46%, rgba(3, 1, 9, 0)); }
+.fin .cn-bar.bottom { height: 34vh; background: linear-gradient(0deg, rgba(3, 1, 9, 0.98) 26%, rgba(3, 1, 9, 0)); }
+.fin .board3d-canvas { transition: filter 1.1s ease-out; }
+.fin.lose.titled .board3d-canvas { filter: saturate(0.62) contrast(1.08) brightness(0.86) sepia(0.12); }
+.fin.win.titled .board3d-canvas { filter: saturate(1.08) brightness(1.05); }
+/* 화면 가장자리에 스미는 빛: 이기면 금빛, 지면 핏빛 */
+.fin-tone { position: absolute; inset: 0; z-index: 1; opacity: 0; pointer-events: none; background: radial-gradient(82% 78% at 50% 46%, transparent 52%, rgba(var(--tone), 0.34) 108%); transition: opacity 0.9s; }
+.fin.titled .fin-tone { opacity: 1; }
+.fin.lose.titled .fin-tone { animation: finPulse 2.2s ease-in-out infinite; }
+@keyframes finPulse { 50% { opacity: 0.55; } }
+.fin.hit .fin-tone { animation: none; }
+.fin.leave .fin-tone { opacity: 0; animation: none; }
+.fin-who {
+  position: absolute; z-index: 3; left: 50%; bottom: 6.5vh; transform: translateX(-50%); margin: 0; display: flex; flex-direction: column; align-items: center; gap: 9px;
+  font-family: var(--serif); text-align: center; white-space: nowrap; opacity: 0; transition: opacity 0.3s;
+}
+.fin-who small { font-size: 18px; font-weight: 800; line-height: 1; letter-spacing: 0.1em; color: #e8d7b4; text-shadow: 0 1px 0 #000, 0 0 10px #000; }
+.fin-who b { font-size: 60px; font-weight: 800; line-height: 1.08; color: #ffe9b0; text-shadow: 0 2px 0 #2a1200, 0 0 7px rgba(16, 6, 0, 0.95), 0 0 34px rgba(var(--tone), 0.95); }
+.fin.lose .fin-who b { color: #ffd9d2; text-shadow: 0 2px 0 #2a0303, 0 0 7px rgba(16, 0, 0, 0.95), 0 0 34px rgba(var(--tone), 1); }
+.fin-who span { font-size: 19px; font-weight: 700; line-height: 1.2; color: #e6d9f5; text-shadow: 0 1px 0 #000, 0 0 9px #000, 0 0 15px #000; }
+.fin-who.on { opacity: 1; animation: finWho 0.55s cubic-bezier(0.15, 0.9, 0.3, 1.15); }
+@keyframes finWho { from { opacity: 0; transform: translateX(-50%) scale(1.9); filter: blur(9px); } }
+.fin.titled .fin-who, .fin.leave .fin-who { opacity: 0; animation: none; }
+.fin-title { position: absolute; inset: 0; z-index: 4; opacity: 0; transform-origin: 50% 76%; pointer-events: none; transition: opacity 0.35s; }
+.fin-title p { position: absolute; left: 50%; bottom: 4.2vh; transform: translateX(-50%); margin: 0; display: flex; flex-direction: column; align-items: center; white-space: nowrap; font-family: var(--serif); }
+.fin-title small { font-family: 'Cinzel', serif; font-weight: 700; font-size: clamp(17px, 2.7vh, 28px); line-height: 1.2; letter-spacing: 0.52em; margin-right: -0.52em; color: #f3e6c8; }
+.fin-title b { font-size: clamp(104px, 19vh, 210px); font-weight: 800; line-height: 1.14; letter-spacing: 0.14em; margin-right: -0.14em; }
+.fin-title em { margin-top: 1.1vh; font-style: normal; font-weight: 800; font-size: clamp(16px, 2.5vh, 24px); line-height: 1.3; color: #efe4cc; text-shadow: 0 1px 0 #000, 0 0 10px #000; }
+.fin.win .fin-title b { background: linear-gradient(180deg, #fff8e0, #f2d48e 45%, #b8862f); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 4px 0 #1c0d00) drop-shadow(0 0 30px rgba(var(--tone), 0.7)); }
+.fin.lose .fin-title b { background: linear-gradient(180deg, #ffb9b0, #c0202c 48%, #4c060d); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 4px 0 #0c0000) drop-shadow(0 0 30px rgba(var(--tone), 0.7)); }
+.fin-title.fg small, .fin-title.fg b, .fin-title.fg em { background: none !important; color: transparent !important; -webkit-text-fill-color: transparent; text-shadow: none; filter: none !important; }
+.fin-title .forge-canvas { z-index: 0; }
+.fin-title.in { opacity: 1; }
+.fin.win .fin-title.in { animation: finWin 0.62s cubic-bezier(0.16, 0.9, 0.3, 1.12); }
+.fin.lose .fin-title.in { animation: finLose 1.25s cubic-bezier(0.2, 0.75, 0.3, 1); }
+@keyframes finWin { from { opacity: 0; transform: scale(2.1); filter: blur(10px) brightness(2.6); } 60% { filter: brightness(1.7); } }
+@keyframes finLose { from { opacity: 0; transform: translateY(-7vh) scale(1.06); filter: blur(8px) brightness(0.4); } }
+.fin.leave .fin-title { opacity: 0; }
+
+/* 결과 창: 양쪽 본체가 누구였는지 */
+#app .alert.result { width: min(560px, 100%); padding: 26px 30px 24px; }
+#app .alert.result h3 { font-size: 66px; font-family: var(--serif); letter-spacing: 0.1em; margin: 0 -0.1em 10px 0; }
+#app .alert.result p { font-size: 15px; line-height: 1.5; margin-bottom: 18px; color: #e6dcf2; }
+.re-why { display: block; margin-bottom: 14px; }
+.re-camps { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.re-camp { --pc: 82, 150, 255; display: flex; flex-direction: column; align-items: stretch; gap: 7px; padding: 11px 12px 12px; background: linear-gradient(180deg, rgba(var(--pc), 0.2), rgba(var(--pc), 0.05)); box-shadow: inset 0 0 0 1px rgba(var(--pc), 0.42), inset 0 1px 0 1px rgba(255, 255, 255, 0.07); border-radius: 4px; }
+.re-camp.foe { --pc: 255, 74, 84; }
+.re-camp em { font-style: normal; font-weight: 800; font-size: 14px; color: rgb(var(--pc)); filter: brightness(1.35); }
+.re-camp i { font-style: normal; display: flex; align-items: baseline; justify-content: center; gap: 10px; padding: 7px 8px 8px; background: rgba(7, 4, 16, 0.62); box-shadow: inset 0 0 0 1px rgba(214, 178, 112, 0.3); border-radius: 3px; }
+#app .re-camp i b { font-family: 'Cinzel', var(--serif); font-size: 21px; line-height: 1; color: #ffe3a6; }
+.re-camp i small { font-size: 13.5px; font-weight: 700; color: #cfe3c4; white-space: nowrap; }
+.re-camp i.dead b { color: #a99bb8; text-decoration: line-through; text-decoration-color: #d3414a; text-decoration-thickness: 2px; }
+.re-camp i.dead small { color: #ff9d94; }
+
 /* -- 판 시점: 확대한 판은 캔버스 가장자리에서 부드럽게 사라진다 -- */
 .stage-row { position: relative; }
 #game.board-3d .board.zoomed { clip-path: inset(-16% -8% -10% -8%); cursor: grab; }

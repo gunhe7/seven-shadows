@@ -5,12 +5,12 @@
 // 비밀 정보는 게임 쪽(ui.js)이 걸러서 넘긴다. res / real 이 -1 이면 '모른다'이고, 그때의 장면은 어느 경우든 똑같다.
 #pragma once
 
-enum { C_SCAN, C_LINE, C_ZONE, C_SONAR, C_COMPARE, C_CHAIN, C_PIN, C_SWAP, C_REMOTE, C_SHOCK, C_SMOKE, C_TRACK, C_BARRIER, C_KINDS };
+enum { C_SCAN, C_LINE, C_ZONE, C_SONAR, C_COMPARE, C_CHAIN, C_PIN, C_SWAP, C_REMOTE, C_SHOCK, C_SMOKE, C_TRACK, C_BARRIER, C_FINALE, C_KINDS };
 static const V3 CCOL[C_KINDS] = {{.22f, .62f, 1.f}, {.20f, .95f, .92f}, {.32f, 1.f, .36f}, {1.f, .62f, .14f}, {.42f, .52f, 1.f}, {.20f, 1.f, .72f}, {1.f, .24f, .14f},
-                                 {.52f, .36f, 1.f}, {.86f, .36f, 1.f}, {1.f, .50f, .12f}, {.62f, .66f, .92f}, {.35f, 1.f, .62f}, {.50f, .26f, 1.f}};
+                                 {.52f, .36f, 1.f}, {.86f, .36f, 1.f}, {1.f, .50f, .12f}, {.62f, .66f, .92f}, {.35f, 1.f, .62f}, {.50f, .26f, 1.f}, {1.f, .74f, .28f}};
 constexpr float C_IN = .85f, C_ORB = .95f, C_OUT = .75f;
-static const float CBEAT[C_KINDS] = {2.25f, 2.45f, 2.20f, 2.50f, 2.15f, 2.15f, 2.35f, 2.45f, 2.80f, 2.15f, 1.95f, 1.45f, 1.60f};
-static const float CHOLD[C_KINDS] = {.85f, .75f, .85f, .85f, .90f, .85f, 1.05f, .65f, .60f, .70f, .90f, .90f, .75f}; // 결과를 보여 주는 시간
+static const float CBEAT[C_KINDS] = {2.25f, 2.45f, 2.20f, 2.50f, 2.15f, 2.15f, 2.35f, 2.45f, 2.80f, 2.15f, 1.95f, 1.45f, 1.60f, 2.2f};
+static const float CHOLD[C_KINDS] = {.85f, .75f, .85f, .85f, .90f, .85f, 1.05f, .65f, .60f, .70f, .90f, .90f, .75f, 3.8f}; // 결과를 보여 주는 시간
 
 struct Shot { V3 at; float dist, az, el; };
 /** 말 하나에 얹는 연기. gold / ghost 는 -1 이면 원래 값 그대로 */
@@ -23,7 +23,9 @@ static struct Cine {
   V3 cell[MAXCELL]{}, mid{};
   float t = 0, beat = 0, end = 0, k = 0, shake = 0, spread = 0, side = 1, peak = 1;
   Shot shot{{0, 0, 0}, 25, 0, 1};
-  bool cut = false, fired[40]{}; // cut = 건너뛰는 중: 카메라를 그 자리에서 바로 되돌린다
+  int stars = 0;                                   // 마지막 장면: 드러낼 본체 수 (id 의 앞쪽). 나머지는 처형한 말
+  float hit = 0, title = 0, lum = 1;               // 마지막 장면: 처형 순간, 큰 글씨가 나오는 순간, 화면 밝기
+  bool cut = false, fired[96]{}; // cut = 건너뛰는 중: 카메라를 그 자리에서 바로 되돌린다
 } cine;
 
 static float ease(float x) { return x = clampf(x, 0, 1), x * x * x * (x * (x * 6 - 15) + 10); }
@@ -92,11 +94,21 @@ static bool starring(int i) {
   if (cine.kind == C_ZONE) return cine.nc && len(p - cine.cell[0]) < 2.3f;
   return false;
 }
+/** 마지막 장면이 끝날 때까지 서 있어야 하는, 방금 처형된 말인가 */
+static bool fallen(int i) { return cine.play && cine.kind == C_FINALE && cine.real == 1 && i == cine.id[0]; }
 /** 카메라와 주인공 사이를 막고 선 말인가 */
 static bool blocking(int i) {
   if (!cine.play || cine.k < .25f || starring(i)) return false;
   V3 c = flat(units[i].to) + up(.5f);
   if (len(c - eye) < 2.1f) return true;
+  if (cine.kind == C_FINALE) { // 본체 둘레는 비운다: 앞과 옆에 선 말은 잠시 사라진다
+    if (cine.t > cine.hit + .35f && len(c - eye) < 3.7f) return true;
+    for (int j = 0; j < cine.stars; j++) {
+      V3 d = flat(units[i].to) - who(j), e = norm(flat(eye - who(j)));
+      if (cine.real != 1 && cine.t > cine.hit + .35f && dot(d, e) > .4f) return true; // 숨은 본체를 보여 줄 때는 카메라 앞을 모두 비운다
+      if (cine.t > cine.hit + .35f && (len(d) < 1.8f || (len(d) < 3.2f && dot(d, e) > -.2f))) return true;
+    }
+  }
   auto between = [&](V3 f) {
     V3 d = f - eye;
     float s = dot(c - eye, d) / dot(d, d);
@@ -146,6 +158,19 @@ EXPORT(cine_unit) void cine_unit(int i) {
 EXPORT(cine_cell) void cine_cell(int r, int c) {
   if (cine.nc < MAXCELL) cine.cell[cine.nc++] = cellPos(r, c);
 }
+// 마지막 장면의 시각 (초). src/sound.js 의 finaleSound 와 src/ui.js 가 같은 값을 쓴다
+constexpr float F_HIT = 1.15f, F_BEAT[2] = {2.75f, 2.35f}, F_NEXT = 1.25f, F_TITLE = 1.55f, F_END = 2.6f; // F_BEAT[1] = 처형으로 끝난 판
+static void armFinale() {
+  bool kill = cine.real == 1;
+  cine.stars = kill ? 1 : cine.n > 2 ? 2 : cine.n;
+  cine.hit = kill ? F_HIT : .95f, cine.beat = F_BEAT[kill], cine.title = cine.beat + F_TITLE + (cine.stars > 1 ? F_NEXT : 0), cine.end = cine.title + F_END;
+  for (int j = 0; j < cine.stars; j++) units[cine.id[j]].real = 0; // 드러나는 순간까지는 여느 말과 똑같이
+  if (!kill) return;
+  Unit& u = units[cine.id[0]];
+  u.gone = false, u.dis = 0;
+  for (Part& p : parts) p.life = 0; // 판에서 막 시작된 처형 불꽃은 장면이 다시 보여 준다
+  for (Wave& w : waves) w.t = w.dur;
+}
 EXPORT(cine_play) int cine_play() {
   if (!cine.on || cine.n + cine.nc == 0) return cine.on = false;
   V3 m{};
@@ -155,7 +180,13 @@ EXPORT(cine_play) int cine_play() {
   for (int j = 0; j < cine.n; j++) cine.spread = fmaxf(cine.spread, len(who(j) - cine.mid));
   cine.side = cine.mid.x > .3f ? -1.f : 1.f;
   cine.play = true;
+  if (cine.kind == C_FINALE) armFinale();
   return 1;
+}
+/** 마지막 장면이 지나온 신호 수: 1 = 처형, 2 = 본체가 드러남, 3 = 두 번째 본체, 4 = 큰 글씨 */
+EXPORT(cine_cue) int cine_cue() {
+  if (!cine.play || cine.kind != C_FINALE) return 0;
+  return cine.t >= cine.title ? 4 : cine.stars > 1 && cine.t >= cine.beat + F_NEXT ? 3 : cine.t >= cine.beat ? 2 : cine.t >= cine.hit;
 }
 /** 바로 돌아오기. 붙잡아 둔 변화는 이때 한꺼번에 보여 준다 */
 EXPORT(cine_skip) void cine_skip() {
@@ -454,8 +485,23 @@ static void sceneSmoke() {
   if (once(20, cine.beat)) wave(u, CCOL[C_SMOKE], .9f, 1.8f), dust(u, 14, .35f, .6f);
 }
 static void sceneTrack(V3 col) {
+  float p = cine.t / cine.end, q = seg(C_ORB - .30f, cine.beat);
+  if (cine.n > 1) { // 누구에게 붙었는지 모르는 쪽: 모든 말 위로 똑같은 조준 고리가 내려왔다가 함께 사라진다
+    float x0 = 9, x1 = -9, z = 0, k = ease(p), fade = cine.t > cine.beat ? expf(-(cine.t - cine.beat) * 5.f) : 1;
+    for (int j = 0; j < cine.n; j++) x0 = fminf(x0, who(j).x), x1 = fmaxf(x1, who(j).x), z += who(j).z / cine.n;
+    cine.shot = {{mixf(x0 * .45f, x1 * .45f, k) * cine.side, .45f, z}, 7.0f - .5f * p, cine.side * (.30f - .42f * p), .42f};
+    for (int j = 0; j < cine.n && q > 0; j++) {
+      V3 u = who(j);
+      float y = 2.4f * (1 - q * q * q);
+      air(u + up(y + .03f), mixf(1.2f, .66f, q), col, 1.3f * fade * q, 10), decal(u + up(.014f), .7f, col, .7f * q * fade, 8, 1, now * .8f);
+      streak(u + up(.02f), u + up(y + .25f), col, .04f, .45f * q * fade);
+      act[cine.id[j]].glow = .55f * fade * q;
+    }
+    if (once(20, cine.beat)) cine.shake = .05f;
+    return;
+  }
   V3 u = who(0);
-  float p = cine.t / cine.end, q = seg(C_ORB - .30f, cine.beat), y = 3.6f * (1 - q * q * q), jolt = cine.t > cine.beat ? expf(-(cine.t - cine.beat) * 6.f) : 0;
+  float y = 3.6f * (1 - q * q * q), jolt = cine.t > cine.beat ? expf(-(cine.t - cine.beat) * 6.f) : 0;
   cine.shot = {u + up(.62f + .55f * (1 - ease(q))), 4.9f - .8f * p, cine.side * (.52f - .62f * p), .42f - .10f * p};
   if (cine.t < cine.beat && q > 0) {
     float r = mixf(1.6f, .68f, q);
@@ -484,6 +530,141 @@ static void sceneBarrier(V3 col) {
   }
 }
 
+// ---------------------------------------------------------------- 마지막 장면: 본체가 드러나고 승패가 갈린다
+/** 승자가 보면 금빛, 패자가 보면 핏빛 */
+static V3 fate() { return cine.res ? V3{1.f, .74f, .28f} : V3{1.f, .13f, .09f}; }
+static void crownAt(V3 p, float size, float yaw, float tx = 0, float tz = 0) {
+  if (nC < 2 && size > .01f) instC[nC++] = {{p.x, p.y - .11f * size, p.z, size}, {cine.res ? 0.f : 1.f, cine.res ? 1.f : 0.f, 0, .3f}, {0, 0, 0, 0}, {yaw, 1, .13f + tx, tz}};
+}
+/** 본체 하나가 드러나는 순간과 그 뒤. b = 드러나는 시각 */
+static void unveil(int j, float b) {
+  int i = cine.id[j];
+  bool kill = cine.real == 1;
+  V3 u = who(j), col = fate(), gold = {1.f, .74f, .28f};
+  Act& q = act[i];
+  float t = cine.t, charge = seg(b - 1.05f, b), lift = ease(seg(b - .8f, b)), after = t > b ? t - b : 0, lit = seg(b - .06f, b + .14f), end = seg(cine.end, cine.end + .45f);
+  float fall = kill ? seg(cine.title - .15f, cine.title + 1.05f) : 0; // 처형된 본체는 큰 글씨와 함께 무너진다
+  float tall = !kill && !cine.res ? ease(seg(cine.title - .4f, cine.title + .9f)) : 0; // 못 찾은 상대 본체: 비웃듯 커진다
+  q.off.y = (.26f * lift + .10f * tall) * (1 - ease(end)) - .25f * fall * fall, q.yaw = 2 * PI * ease(seg(b - .95f, b + .25f)) + .10f * sinf(after * 1.3f), q.glow = 1.6f * charge * charge * (1 - lit) + .30f * lit * (1 - fall) * (1 - end);
+  q.gold = cine.res || kill ? lit : 0, q.size = 1 + .24f * tall * (1 - ease(end)), q.leanX = .10f * tall * (1 - end);
+  if (charge > 0 && charge < 1) q.leanZ = .05f * charge * sinf(now * 57), q.leanX += .05f * charge * cosf(now * 49);
+  V3 c = u + up(q.off.y), chest = c + up(.62f);
+  // 껍데기가 갈라지며 새어 나오는 빛
+  for (int k = 0; k < 11 && t < b + .5f; k++) {
+    float a0 = b - .95f + k * .075f, g = seg(a0, a0 + .30f) * (1 - seg(b, b + .45f));
+    V3 d = norm(V3{hashf(k * 7 + 1), .25f + .75f * hashf(k * 7 + 2), hashf(k * 7 + 3)});
+    streak(chest + d * .12f, chest + d * (.5f + 1.5f * g + 2.f * seg(b - .1f, b + .3f)), mix3(col, {1, 1, 1}, .25f), .05f + .03f * g, .85f * g);
+  }
+  if (charge > .25f && charge < 1 && rnd() < .55f) bolt(u + rotY({rnd(.7f, 1.25f), .02f, 0}, rnd(0, 2 * PI)), chest + V3{rnd(-.15f, .15f), rnd(-.3f, .3f), rnd(-.1f, .15f)}, col, .020f, .8f * charge, (int)(rnd() * 90));
+  for (int k = 0; k < 3; k++) { // 발밑에서 솟아 조여 드는 고리
+    float s = clampf(seg(b - .95f + k * .16f, b - .15f + k * .05f), 0, 1);
+    air(u + up(.10f + (.45f + .42f * k) * ease(s)), mixf(1.7f, .70f - .05f * k, ease(s)), col, 1.1f * hump(s), 13, 1, now * (k & 1 ? -2.f : 2.f));
+  }
+  decal(u + up(.012f), 1.95f, col, .95f * seg(b - 1.f, b - .5f) * (1 - end) * (1 - .4f * fall), 14, ease(seg(b - 1.f, b - .2f)), now * .35f);
+  glow(chest, .9f + .5f * charge, col, .55f * charge * charge * (1 - lit));
+  if (once(20 + j, b)) {
+    cine.shake = .13f;
+    wave(u, V3{1, .95f, .8f} * .5f, .5f, 1.6f), wave(u, col * .40f, .9f, 2.9f), wave(u, col * .16f, 1.5f, 4.4f);
+    sparks(chest, mix3(col, {1, 1, 1}, .2f), 84, 3.1f, 3.6f, .055f), dust(u, 22, .45f, .6f);
+  }
+  if (t > b) {
+    float hold = (1 - fall) * (1 - end), flash = expf(-after * 6);
+    glow(chest, 2.1f, {1.f, .88f, .66f}, 1.1f * flash);
+    V3 far = u - norm(flat(eye - u)) * .42f; // 하늘까지 닿는 기둥: 말 뒤에 세워 몸을 덮지 않는다
+    streak(far, far + up(7.f), col, .95f, .42f * hold + .8f * flash), streak(far, far + up(7.f), mix3(col, {1, 1, 1}, .45f), .30f, .50f * hold + flash);
+    decal(u + up(.016f), 1.05f, gold, .55f * hold, 5);
+    if (rnd() < .75f * hold) spark(u + rotY({rnd(.15f, .8f), rnd(0, .3f), 0}, rnd(0, 2 * PI)), {rnd(-.08f, .08f), rnd(.5f, 1.5f), rnd(-.08f, .08f)}, col, rnd(.018f, .045f), rnd(.9f, 1.8f), 0);
+  }
+  // 금관: 하늘에서 내려와 머리 위에 멈춘다
+  float down = seg(b - .30f, b + .42f), y0 = 1.33f + .10f * tall;
+  if (down > 0) {
+    float y = mixf(3.6f, y0 * q.size, 1 - (1 - down) * (1 - down) * (1 - down)) + q.off.y + .018f * sinf(now * 2), size = 1.08f;
+    if (fall > 0 && cine.res) y = mixf(y, 1.02f, ease(fall)), size += .55f * ease(fall); // 승자: 전리품으로 남는다
+    if (fall > 0 && !cine.res) { // 패자: 굴러떨어진다
+      float s = cine.t - cine.title + .15f, g = 1.55f - 2.6f * s * s;
+      V3 o = {cine.side * .34f * fminf(s, 1.1f), 0, .55f * fminf(s, 1.1f)};
+      if (g < .10f) g = .10f + .16f * fabsf(sinf((s - .75f) * 7)) * expf(-(s - .75f) * 4);
+      crownAt(u + o + up(g), size * (1 - end), now * .1f + fminf(s, 1.f) * 2, fminf(s * 1.9f, 1.25f), cine.side * -.5f * fminf(s, .8f));
+      if (once(30, cine.title + .60f)) sparks(u + o, gold, 14, 1.f, 1.2f, .03f);
+    } else crownAt(u + up(y), size * (1 - end), now * .7f);
+    if (once(24 + j, b + .30f)) wave(u, gold, .5f, 1.2f), sparks(u + up(y0 + .1f + q.off.y), gold, 20, .9f, 1.1f, .03f);
+  }
+  if (fall > 0) {
+    q.dis = 1.2f * fall;
+    if (once(31, cine.title - .10f)) sparks(chest, col, 60, 2.6f, 2.4f, .05f), dust(u, 18, .4f, .7f);
+    if (fall < .95f) {
+      for (int k = 0; k < 2; k++) spark(c + V3{rnd(-.25f, .25f), clampf(1 - fall, 0, 1) * 1.15f, rnd(-.2f, .2f)}, {rnd(-.3f, .3f), rnd(.5f, 1.5f), rnd(-.3f, .3f)}, col, rnd(.02f, .05f), rnd(.6f, 1.4f), .2f);
+      smoke(c + V3{rnd(-.25f, .25f), rnd(.1f, .9f), rnd(-.2f, .2f)}, {rnd(-.3f, .3f), rnd(.2f, .7f), rnd(-.3f, .3f)}, {.05f, .03f, .08f}, .2f, .45f, rnd(.9f, 1.6f), .5f);
+    }
+  }
+  if (tall > 0 && rnd() < .8f * (1 - end)) { // 검은 기운이 피어오른다
+    float a = rnd(0, 2 * PI);
+    smoke(u + V3{cosf(a) * .5f, .05f, sinf(a) * .5f}, {-sinf(a) * .5f, rnd(.35f, .9f), cosf(a) * .5f}, rnd() < .3f ? V3{.30f, .03f, .04f} : V3{.05f, .03f, .09f}, .26f, .5f, rnd(1.1f, 1.9f), .5f);
+    glow(c + V3{0, 1.02f * q.size, .30f}, .30f, col, .5f * tall);
+  }
+}
+static void sceneFinale() {
+  bool kill = cine.real == 1;
+  float t = cine.t, B = cine.beat, H = cine.hit, tail = seg(cine.title - .2f, cine.title + 1.f), drift = fmaxf(0, t - B);
+  V3 u = who(0);
+  auto log = [](float a, float b, float k) { return expf(mixf(logf(a), logf(b), k)); };
+  if (kill) {
+    // 1) 처형하는 말과 본체를 옆에서 잡고, 2) 본체로 파고든다
+    V3 a = cine.n > 1 ? who(1) : u + V3{0, 0, 1}, d = norm(u - a), n = {d.z, 0, -d.x};
+    if (n.z < 0) n = n * -1;
+    float in = ease(seg(H + .12f, B)), strike = seg(H - .30f, H), back = ease(seg(H + .05f, H + .65f));
+    cine.shot = {mix3((a + u) * .5f + up(.55f), u + up(1.02f - .50f * tail), in), log(4.7f - .7f * seg(0, H), 4.5f + .5f * tail, in), mixf(atan2f(n.x, n.z) * .8f, cine.side * (.38f - .11f * drift), in), mixf(.17f, .10f, in)};
+    if (cine.n > 1) {
+      Act& w = act[cine.id[1]];
+      float s = strike * strike * strike * (1 - back);
+      w.off = d * (.46f * s) + up(.16f * hump(strike)), w.leanX = .38f * d.z * s, w.leanZ = -.38f * d.x * s, w.glow = 1.2f * strike * (1 - back);
+    }
+    float cutA = t - H, fade = cutA > 0 ? expf(-cutA * 5.5f) : 0;
+    if (cutA > 0) for (int k = 0; k < 2; k++) { // 엇갈린 칼자국
+      float s = seg(H + k * .07f, H + k * .07f + .12f), g = k ? -1.f : 1.f;
+      V3 p0 = u + n * (.72f * g) + up(1.25f) + d * -.1f, p1 = u - n * (.72f * g) + up(.12f) + d * -.1f;
+      streak(p0, mix3(p0, p1, s), {1.f, .55f, .25f}, .085f, 1.5f * fade), streak(p0, mix3(p0, p1, s), {1, 1, 1}, .030f, 1.8f * fade);
+    }
+    if (once(10, H)) cine.shake = .17f, wave(u, {1.f, .42f, .14f}, .8f, 2.6f), sparks(u + up(.65f), {1.f, .60f, .24f}, 74, 3.1f, 2.8f, .05f), dust(u, 12, .3f, .55f);
+    act[cine.id[0]].leanX = -.22f * d.z * fade, act[cine.id[0]].leanZ = .22f * d.x * fade;
+    unveil(0, B);
+  } else {
+    // 1) 진영을 내려다보는 사이 가짜가 하나씩 무너지고, 2) 남은 본체로 날아든다
+    int team = units[cine.id[0]].team, m = 0;
+    V3 mid{};
+    for (int i = 0; i < MAXU; i++)
+      if (units[i].used && units[i].flags & F_ALIVE && units[i].team == team) mid = mid + flat(units[i].to), m++;
+    if (m) mid = mid * (1.f / m);
+    for (int i = 0; i < MAXU; i++) {
+      Unit& w = units[i];
+      if (!w.used || !(w.flags & F_ALIVE) || w.team != team) continue;
+      bool star = false;
+      for (int j = 0; j < cine.stars; j++) star |= cine.id[j] == i;
+      if (star) continue;
+      float a0 = H + .95f * w.phase, g = seg(a0, a0 + .60f) * (1 - seg(cine.end, cine.end + .6f));
+      act[i].dis = 1.2f * g, act[i].ghost = .8f * seg(.45f, H), act[i].tag = 1 - g;
+      V3 p = flat(w.to);
+      if (once(40 + i, a0)) wave(p, {.45f, .36f, .75f}, .6f, 1.2f), sparks(p + up(.5f), {.62f, .52f, 1.f}, 12, 1.4f, 1.8f, .035f), dust(p, 9, .28f, .6f);
+      if (g > 0 && g < 1 && rnd() < .5f) smoke(p + V3{rnd(-.2f, .2f), rnd(.1f, 1.f), rnd(-.2f, .2f)}, {rnd(-.3f, .3f), rnd(.3f, .8f), rnd(-.3f, .3f)}, {.09f, .07f, .16f}, .2f, .5f, rnd(.7f, 1.3f), .5f);
+    }
+    float in = ease(seg(H + .75f, B - .15f)), next = cine.stars > 1 ? ease(seg(B + .75f, B + F_NEXT - .1f)) : 0, low = cine.res ? 0 : tail;
+    V3 f = cine.stars > 1 ? mix3(u, who(1), next) : u;
+    if (cine.stars > 1) f = mix3(f, (u + who(1)) * .5f, .85f * tail); // 끝에는 두 본체를 함께 담는다
+    float wide = cine.stars > 1 ? len(u - who(1)) * .85f * tail : 0;
+    cine.shot = {mix3(mid + up(.2f), f + up(1.02f - (cine.res ? .56f : .34f) * tail), in), log(8.2f - .6f * seg(0, H), 4.4f + (cine.res ? .6f : 1.3f) * tail + wide, in), mixf(cine.side * .30f, cine.side * (.40f - .10f * drift), in), mixf(.52f, .11f - .07f * low, in)};
+    for (int j = 0; j < cine.stars; j++) unveil(j, B + j * F_NEXT);
+  }
+  // 빛: 어둠이 깔렸다가 드러나는 순간 터진다
+  float dark = mixf(1, .46f, seg(.1f, .8f)), pop = 0;
+  if (kill) pop += .9f * (t > H ? expf(-(t - H) * 7) : 0);
+  for (int j = 0; j < cine.stars; j++) if (t > B + j * F_NEXT) pop += 1.f * expf(-(t - B - j * F_NEXT) * 4.5f);
+  cine.lum = mixf(dark, cine.res ? .96f : .70f, seg(B - .05f, B + .3f)) + pop;
+  if (cine.res && tail > 0) // 승리: 금가루가 쏟아진다
+    for (int k = 0; k < 2; k++) spark(cine.shot.at + V3{rnd(-2.4f, 2.4f), rnd(1.4f, 2.6f), rnd(-1.4f, 1.2f)}, {rnd(-.15f, .15f), rnd(-.9f, -.35f), rnd(-.1f, .1f)}, rnd() < .25f ? V3{1, .95f, .8f} : V3{1.f, .70f, .24f}, rnd(.014f, .034f), rnd(1.4f, 2.4f), 0);
+  if (!cine.res && tail > 0 && rnd() < .8f) // 패배: 재가 가라앉는다
+    smoke(cine.shot.at + V3{rnd(-2.2f, 2.2f), rnd(1.0f, 2.2f), rnd(-1.2f, 1.f)}, {rnd(-.12f, .12f), rnd(-.45f, -.2f), 0}, {.20f, .17f, .19f}, rnd(.012f, .030f), 0, rnd(1.6f, 2.6f), .9f);
+}
+
 /** 장면 한 걸음. stepUnits 보다 먼저 부른다 */
 static void stepCine(float dt) {
   for (Act& q : act) q = Act();
@@ -494,9 +675,20 @@ static void stepCine(float dt) {
   cine.k = cine.t < cine.end ? ease(cine.t / C_IN) : cine.peak * (1 - ease((cine.t - cine.end) / back));
   Shot was = cine.shot;
   cine.shake *= expf(-dt * 7.f);
+  if (cine.kind == C_FINALE) {
+    sceneFinale();
+    if (cine.cut && cine.peak > 0) cine.shot = was;
+    if (cine.t >= cine.beat) cine.freed = true;
+    if (cine.t >= cine.end + back) {
+      if (cine.real == 1) units[cine.id[0]].gone = true;
+      cine = Cine();
+    }
+    return;
+  }
   V3 col = CCOL[cine.kind];
   // 구슬: 주인공 위에 떠올라 빛나다가 터지며 스킬이 시작된다
-  V3 f = cine.kind == C_SMOKE && cine.n > 1 ? cine.mid : cine.n ? cine.kind == C_SCAN || cine.kind == C_COMPARE || cine.kind == C_SWAP ? cine.mid : who(0) : cine.kind == C_LINE ? cine.cell[0] : cine.kind == C_ZONE ? cine.cell[0] : cine.mid;
+  bool crowd = (cine.kind == C_SMOKE || cine.kind == C_TRACK) && cine.n > 1; // 상대가 숨긴 대상: 진영 전체가 주인공
+  V3 f = crowd ? cine.mid : cine.n ? cine.kind == C_SCAN || cine.kind == C_COMPARE || cine.kind == C_SWAP ? cine.mid : who(0) : cine.kind == C_LINE ? cine.cell[0] : cine.kind == C_ZONE ? cine.cell[0] : cine.mid;
   if (cine.kind == C_SHOCK && cine.n > 1) f = who(1);
   float pop = seg(.18f, .55f), dive = seg(C_ORB - .22f, C_ORB), stay = cine.kind == C_PIN && cine.t < cine.beat ? 1.f : 0.f;
   float oy = 1.78f + .05f * sinf(now * 3) - (stay > 0 ? 0 : .60f * dive * dive), os = .40f * pop * (1 + .5f * hump(pop)) * (stay > 0 ? .8f : 1 - .55f * dive);
@@ -511,7 +703,7 @@ static void stepCine(float dt) {
   glow(f + up(1.15f), 1.5f, mix3(col, {1, 1, 1}, .4f), 1.3f * flash);
   // 발밑의 마법진
   float circle = seg(.35f, .95f) * (1 - seg(cine.beat + .15f, cine.beat + .65f));
-  if (cine.kind != C_LINE && cine.kind != C_BARRIER && cine.kind != C_REMOTE && cine.kind != C_ZONE && !(cine.kind == C_SMOKE && cine.n > 1))
+  if (cine.kind != C_LINE && cine.kind != C_BARRIER && cine.kind != C_REMOTE && cine.kind != C_ZONE && !crowd)
     decal(f + up(.010f), cine.kind == C_SWAP ? 1.75f : 1.45f, col, .85f * circle, 14, ease(seg(.35f, .95f)), now * .55f);
   switch (cine.kind) {
     case C_SCAN: sceneScan(col); break;

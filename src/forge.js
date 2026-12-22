@@ -303,7 +303,7 @@ async function start() {
   };
   // ================================================================ 시작 로고
   /** host 를 가득 채운 어둠에서 SHADOWS 가 드러난다. hit = 타격 순간(초), swell = 빛이 한 번 더 지나가는 순간(초), end = 사라지기 시작(초). skip = 건너뛰기 약속. 화면이 완전히 어두워지면 끝난다 */
-  api.intro = async (host, { hit, swell, end, skip, onStart }) => {
+  api.intro = async (host, { hit, swell, end, still = false, skip, onStart }) => {
     const LATIN = "800 100px Cinzel, 'Times New Roman', serif";
     const HAN = "800 100px 'Nanum Myeongjo', serif";
     await Promise.race([Promise.all([document.fonts.load(LATIN, 'SHADOWS'), document.fonts.load(HAN, '섀도우즈')]).catch(() => 0), new Promise((r) => setTimeout(r, 2000))]);
@@ -358,6 +358,7 @@ async function start() {
     let t0 = 0;
     skip.then(() => (quit = Math.max((performance.now() - t0) / 1000, 0.001)));
     api.introAt = (t, dt, light = 1) => x.intro(t, dt, hit, swell, light, logo.tex, logo.hw, logo.hh, logo.k, logo.split, canvas.width, canvas.height); // 정지 화면 확인용
+    if (import.meta.env.DEV) window.__intro = api;
     // 처음 그릴 때 그래픽 카드가 셰이더를 준비하느라 멈춘다. 시계를 켜기 전에 어둠 속에서 미리 겪는다
     api.introAt(hit + 0.01, 0.02, 0);
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
@@ -371,7 +372,8 @@ async function start() {
         }
         const t = (now - t0) / 1000;
         const out = quit ? (t - quit) / 0.28 : (t - end) / 0.6;
-        api.introAt(t, dt, Math.min(1, Math.max(0, 1 - out)));
+        const light = Math.min(1, Math.max(0, 1 - out));
+        still ? api.introAt(hit + 1.12, 0.016, light * Math.min(1, t / 0.5)) : api.introAt(t, dt, light);
         if (out >= 1) done();
       });
       skip.then(() => setTimeout(done, 700)); // 창이 가려져 그리기가 멈춰 있어도 넘어간다
@@ -723,6 +725,44 @@ async function start() {
     text(host.querySelector('small'), { mat: MAT.ivory, bevel: 0.08, rim: 0.07, delay: 0.16 });
     text(host.querySelector('b'), { bevel: 0.085, rim: 0.034, soft: 2, slope: 1.1, blur: 7, shadow: 1, off: [2, -6], glow: [0.16, 0.08, 0.03, 14], pad: 40, delay: 0.06 });
     text(host.querySelector('em'), { mat: MAT.ivory, bevel: 0.08, rim: 0.06, shadow: 1, delay: 0.22 });
+    sweepCache();
+    run((dt) => draw(dt));
+  };
+
+  /** 마지막 장면의 큰 글씨: 승리 = 빛살을 두른 순금, 패배 = 핏빛 쇠 */
+  api.finale = async (host, win) => {
+    x.warm(KIND.glow);
+    await fonts([...host.querySelectorAll('small, b, em')], 400);
+    const w = host.isConnected && textLines(host.querySelector('b'))[0];
+    if (!w) return;
+    center = null;
+    mount(host, { left: 0, top: 0, width: innerWidth, height: innerHeight }, 3.2e6);
+    x.begin(SCENE.flat, O.w, O.h, 0);
+    const at = { x: px((w.left + w.right) / 2), y: py(w.top + w.height / 2) };
+    const wide = w.right - w.left;
+    const [tint, hot2] = win ? [[1, 0.52, 0.13], [1, 0.86, 0.55]] : [[0.85, 0.03, 0.03], [1, 0.32, 0.16]];
+    const dim = (k) => tint.map((v) => v * k);
+    if (win) add({ kind: KIND.glow, group: GROUP.fix, ...at, hw: wide * 1.35, hh: wide * 1.35, a: [1], tint: dim(0.5), hot2, delay: 0.1 });
+    add({ kind: KIND.glow, group: GROUP.fix, ...at, hw: wide * 1.2, hh: w.height * 1.25, a: [4], tint: dim(win ? 0.5 : 0.42), hot2: dim(0.4) });
+    // 영문 양옆의 금선과 별
+    const en = host.querySelector('small');
+    const e = textLines(en)[0];
+    if (e) {
+      const len = wide * 0.55;
+      for (const s of [-1, 1]) {
+        const r = { left: s < 0 ? e.left - 22 - len : e.right + 22, top: e.top + e.height / 2 - 9, width: len, height: 18 };
+        carve(`finline${s}:${Math.round(len)}`, r, (c) => {
+          c.translate(s < 0 ? len : 0, 9);
+          c.scale(s < 0 ? -1 : 1, 1);
+          c.beginPath(), c.moveTo(10, -1.7), c.lineTo(len, -0.3), c.lineTo(len, 0.3), c.lineTo(10, 1.7), c.fill();
+          STAR4(c, 7, 0, 9, 3);
+        }, { bevel: 1.6, soft: 0.6, ...(win ? {} : { mat: MAT.metal, tint: [0.42, 0.05, 0.05], hot2: [0.12, 0.02, 0.02] }), delay: 0.12 });
+      }
+    }
+    text(en, { mat: MAT.ivory, bevel: 0.08, rim: 0.06, delay: 0.1 });
+    const big = { bevel: 0.082, rim: 0.034, soft: 2.4, slope: 1.12, blur: 9, shadow: 1, off: [3, -9], pad: 62 };
+    text(host.querySelector('b'), win ? { ...big, glow: [0.5, 0.26, 0.07, 6] } : { ...big, mat: MAT.metal, tint: [0.46, 0.014, 0.018], hot2: [0.26, 0.004, 0.006], glow: [0.34, 0.008, 0.01, 6] });
+    text(host.querySelector('em'), { mat: MAT.ivory, bevel: 0.07, rim: 0.06, shadow: 1, delay: 0.22 });
     sweepCache();
     run((dt) => draw(dt));
   };

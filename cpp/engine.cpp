@@ -100,7 +100,7 @@ struct Model {
     glDrawElementsInstanced(GL_TRIANGLES, n, GL_UNSIGNED_INT, 0, k);
   }
 };
-static Model mBoard, mPiece, mBarrier, mOrn, mSeal, mTag;
+static Model mBoard, mPiece, mBarrier, mOrn, mSeal, mTag, mCrown;
 struct Quads { // 점 4개 + 인스턴스 자료
   int vao = 0, buf = 0;
   void make(int maxInst) {
@@ -190,9 +190,9 @@ static void sparks(V3 p, V3 col, int n, float sp, float up, float size) {
   }
 }
 
-static Inst instP[MAXU], instB[MAXB], instO[4], instS[MAXU], instT[MAXU];
+static Inst instP[MAXU], instB[MAXB], instO[4], instS[MAXU], instT[MAXU], instC[2];
 static Quad decals[MAXD], quads[MAXQ], airs[MAXA]; // 바닥 문양, 떠 있는 빛과 연기, 말을 감싸는 고리
-static int nP = 0, nB = 0, nD = 0, nQ = 0, nS = 0, nA = 0;
+static int nP = 0, nB = 0, nD = 0, nQ = 0, nS = 0, nA = 0, nC = 0;
 static bool busy = false;
 static void decal(V3 p, float size, V3 col, float alpha, int kind, float born = 1, float seed = 0) {
   if (nD < MAXD) decals[nD++] = {{p.x, p.y, p.z, size}, {col.x, col.y, col.z, alpha}, {(float)kind, born, seed, 0}};
@@ -325,6 +325,7 @@ EXPORT(init) void init(int q, int hasFloat) {
   b = Builder(), buildOrnament(b), mOrn.upload(b, 4);
   b = Builder(), buildSeal(b), mSeal.upload(b, MAXU);
   b = Builder(), buildTag(b), mTag.upload(b, MAXU);
+  b = Builder(), buildCrown(b), mCrown.upload(b, 2);
   qDecal.make(MAXD), qPart.make(MAXQ);
   pBoard.make(BOARD_VS, BOARD_FS), pPiece.make(PIECE_VS, PIECE_FS), pDepth.make(PIECE_VS, DEPTH_FS);
   pDecal.make(DECAL_VS, DECAL_FS), pPart.make(PART_VS, PART_FS);
@@ -485,7 +486,7 @@ static void stepUnits(float dt) {
       if (u.wait > 0) u.wait -= dt;
       else u.dis = fmaxf(0, u.dis - dt * 1.5f);
     }
-    if (!alive) {
+    if (!alive && !fallen(i)) {
       busy = true;
       u.dis += dt * .95f;
       if (rnd() < dt * 60) spark(u.pos + V3{rnd(-.25f, .25f), clampf(1 - u.dis, 0, 1) * 1.1f, rnd(-.2f, .2f)}, {rnd(-.2f, .2f), rnd(.5f, 1.3f), rnd(-.2f, .2f)}, {1.f, .42f, .12f}, rnd(.02f, .05f), rnd(.5f, 1.2f), .3f);
@@ -515,7 +516,7 @@ static void stepUnits(float dt) {
     V3 vel = (u.pos - prev) * (1 / fmaxf(dt, .001f));
     u.leanX = toward(u.leanX, clampf(vel.z * .09f, -.4f, .4f), dt, 12), u.leanZ = toward(u.leanZ, clampf(-vel.x * .09f, -.4f, .4f), dt, 12);
     u.sel = toward(u.sel, u.flags & F_SELECTED ? 1.f : 0.f, dt, 10), u.pick = toward(u.pick, u.flags & F_PICK ? 1.f : 0.f, dt, 8);
-    u.targ = toward(u.targ, u.flags & F_TARGET ? 1.f : 0.f, dt, 10), u.real = mine && (cine.kind == C_SWAP || cine.kind == C_REMOTE) ? u.real : toward(u.real, u.flags & F_REAL ? 1.f : 0.f, dt, 7);
+    u.targ = toward(u.targ, u.flags & F_TARGET ? 1.f : 0.f, dt, 10), u.real = (mine && (cine.kind == C_SWAP || cine.kind == C_REMOTE)) || (held() && cine.kind == C_FINALE) ? u.real : toward(u.real, u.flags & F_REAL ? 1.f : 0.f, dt, 7);
     bool smoked = u.flags & F_SMOKED && !(mine && cine.kind == C_SMOKE), tracked = u.flags & F_TRACKED && !(mine && cine.kind == C_TRACK);
     u.ghost = toward(u.ghost, smoked ? 1.f : u.flags & F_EXPOSED ? .55f : 0.f, dt, 6);
     u.hide = toward(u.hide, blocking(i) ? 1.12f : 0.f, dt, 9);
@@ -525,7 +526,7 @@ static void stepUnits(float dt) {
     y = fmaxf(at.y, 0);
     float real = play.gold < 0 ? u.real : fmaxf(u.real, play.gold), ghost = play.ghost < 0 ? u.ghost : fmaxf(u.ghost, play.ghost);
     Inst& q = instP[nP++];
-    q = {{at.x, at.y, at.z, play.size}, {(float)(u.team & 1), real, dis, u.phase}, {u.sel + play.glow, u.pick, u.targ, ghost}, {play.yaw, squash, u.leanX + play.leanX, u.leanZ + play.leanZ}};
+    q = {{at.x, at.y, at.z, play.size}, {(float)(u.team & 1), cine.play && cine.kind == C_FINALE && starring(i) ? 2 + real : real, dis, u.phase}, {u.sel + play.glow, u.pick, u.targ, ghost}, {play.yaw, squash, u.leanX + play.leanX, u.leanZ + play.leanZ}};
     instT[nP - 1] = {{q.pos[0], q.pos[1], q.pos[2], 1}, {q.a[0], q.a[1], fmaxf(q.a[2], 1.2f * (1 - play.tag)), q.a[3]}, {q.b[0], q.b[1], q.b[2], q.b[3]}, {(float)i, 0, 0, 0}};
     stepSeal(u, at, dt, play.tag * (1 - clampf(u.hide, 0, 1)));
     // 바닥: 닿은 그림자 + 팀 색 빛 웅덩이
@@ -536,7 +537,15 @@ static void stepUnits(float dt) {
     decal({foot.x, .006f, foot.z}, .92f + .25f * u.sel, pool, (.20f + .26f * u.sel + .12f * real) * vis, 8);
     if (u.sel > .02f) decal({foot.x, .012f, foot.z}, .62f, {1.f, .84f, .5f}, u.sel, 6, 1, u.phase * 9);
     if (u.targ > .02f) decal({foot.x, .013f, foot.z}, .64f, {1.f, .16f, .10f}, u.targ, 7, 1, u.phase * 9);
-    if (tracked && alive) decal({foot.x, .010f, foot.z}, .62f, {.35f, 1.f, .62f}, .8f, 10, 1, u.phase * 9);
+    if (tracked && alive && !play.dis) { // 추적 표식: 머리 위의 조준 문양 + 몸을 감싸는 고리 + 받침 밖으로 넓은 바닥 고리
+      V3 c = {.30f, 1.f, .56f};
+      float beat = .5f + .5f * sinf(now * 3.4f + u.phase * 6), show = vis;
+      V3 top = at + V3{0, 1.60f + .035f * sinf(now * 2.1f + u.phase * 6), 0};
+      quad(top, .250f + .012f * beat, c, show, 4, now * .55f);
+      streak(at + V3{0, 1.16f, 0}, top - V3{0, .22f, 0}, c, .020f, (.55f + .3f * beat) * show);
+      ::air(at + V3{0, .50f, 0}, .60f, c, .85f * show, 13, 1, now * .4f);
+      decal({foot.x, .010f, foot.z}, .86f, c, 1.15f * show, 10, 1, u.phase * 9);
+    }
     if (smoked && alive) {
       u.smokeT -= dt;
       if (u.smokeT <= 0) {
@@ -548,7 +557,7 @@ static void stepUnits(float dt) {
   }
 }
 static void stepScene(float dt) {
-  nD = nQ = nB = nA = 0;
+  nD = nQ = nB = nA = nC = 0;
   busy = false;
   stepCine(dt);
   stepUnits(dt);
@@ -567,7 +576,7 @@ static void stepScene(float dt) {
   for (int i = 0; i < nMarks; i++) {
     Mark& m = marks[i];
     V3 p = cellPos(m.r, m.c), col = GOLDC;
-    if (m.kind == 1 && m.born == 0 && !markReady(p)) continue;
+    if ((m.kind == 1 || (m.kind == 5 && held() && cine.kind == C_FINALE)) && m.born == 0 && !markReady(p)) continue;
     if (m.born < 1) busy = true, m.born = fminf(1, m.born + dt * 3.2f);
     if (m.kind == 1 || m.kind == 2) col = TEAM[m.team & 1];
     if (m.kind == 3) col = {.75f, .55f, 1.f};
@@ -616,7 +625,7 @@ static void lightUniforms(const Prog& p, bool withShadow) {
 }
 static void drawPieces(const Prog& p, const M4& vp, float mirror) {
   glUniformMatrix(p.u[U_VP], vp.m), glUniform1f(p.u[U_Mirror], mirror), glUniform1f(p.u[U_Time], now);
-  mPiece.draw(nP), mBarrier.draw(nB), mOrn.draw(4), mSeal.draw(nS), mTag.draw(tagTex ? nP : 0);
+  mPiece.draw(nP), mBarrier.draw(nB), mOrn.draw(4), mSeal.draw(nS), mTag.draw(tagTex ? nP : 0), mCrown.draw(nC);
 }
 static void fullscreen(int fbo, int w, int h) {
   glBindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -640,7 +649,7 @@ EXPORT(frame) int frame(float t, float dt) {
   bool moved = stepView(dt), was = cine.k > 0;
   stepScene(dt);
   if (moved || was || cine.k > 0) updateCamera();
-  mPiece.fill(instP, nP), mBarrier.fill(instB, nB), mOrn.fill(instO, 4), mSeal.fill(instS, nS), mTag.fill(instT, nP);
+  mPiece.fill(instP, nP), mBarrier.fill(instB, nB), mOrn.fill(instO, 4), mSeal.fill(instS, nS), mTag.fill(instT, nP), mCrown.fill(instC, nC);
   // 1) 그림자 지도
   glEnable(GL_DEPTH_TEST), glDisable(GL_BLEND), glDepthMask(1), glDisable(GL_CULL_FACE);
   glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo), glViewport(shadowTex.w, shadowTex.h);
@@ -712,7 +721,7 @@ EXPORT(frame) int frame(float t, float dt) {
   glDisable(GL_BLEND);
   // 5) 화면으로
   pFinal.use();
-  glUniform1i(pFinal.u[U_T], 0), glUniform1i(pFinal.u[U_Bloom], 5), glUniform1f(pFinal.u[U_Time], now), glUniform1f(pFinal.u[U_Exposure], 1.f);
+  glUniform1i(pFinal.u[U_T], 0), glUniform1i(pFinal.u[U_Bloom], 5), glUniform1f(pFinal.u[U_Time], now), glUniform1f(pFinal.u[U_Exposure], cine.on ? mixf(1, cine.lum, clampf(cine.k * 3, 0, 1)) : 1.f);
   glBindTexture(GL_TEXTURE_2D, rt.color.id);
   glActiveTexture(5), glBindTexture(GL_TEXTURE_2D, rt.bloom[0].id);
   fullscreen(0, rt.w, rt.h);

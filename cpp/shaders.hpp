@@ -227,7 +227,7 @@ void main(){
   }
   bool base=m==7.||m==13.||(m==2.&&aPos.y<.105);
   if(m==8.){ // 왕관: 본체만
-    if(iA.y<.01){ p=vec3(0.); } else { float a=uTime*.8+iA.w*6.; p.y-=1.36; p=ry(p*iA.y,a); n=ry(n,a); p.y+=1.36+.03*sin(t*1.7); }
+    if(iA.y<.01||iA.y>1.5){ p=vec3(0.); } else { float a=uTime*.8+iA.w*6.; p.y-=1.36; p=ry(p*iA.y,a); n=ry(n,a); p.y+=1.36+.03*sin(t*1.7); }
   }
   if(m==11.){ float a=uTime*.6+iA.w*9.; p=ry(p,a); n=ry(n,a); p.y+=.035*sin(t*1.3); }
   if(m==0.||m==1.||m==12.){ float w=clamp((.66-p.y)*1.7,0.,1.); w*=w; p.x+=w*.014*sin(t*1.5+p.y*7.+p.z*3.); p.z+=w*.012*cos(t*1.25+p.x*6.); }
@@ -247,7 +247,7 @@ static const char PIECE_FS[] = NOISE_FN LIGHT_FN BUMP_FN R"(
 in vec3 vP,vN,vMat,vL; in vec2 vUv; flat in vec4 vA,vI; out vec4 o; uniform float uMirror; uniform sampler2D uTag; const float TAG_TILT=.82;
 void main(){
   if(uMirror>.5&&vP.y<.0) discard;
-  float m=floor(vMat.x+.5), red=vA.x, real=vA.y; vec3 V=normalize(uEye-vP), N=normalize(vN);
+  float m=floor(vMat.x+.5), red=vA.x, real=vA.y>1.5?vA.y-2.:vA.y; vec3 V=normalize(uEye-vP), N=normalize(vN);
   if(uMirror>.5) V=normalize(vec3(uEye.x,-uEye.y,uEye.z)-vP);
   bool front=gl_FrontFacing!=(uMirror>.5);
   float dz=vA.z, dn=noise3(vL*vec3(9.,7.,9.)+vA.w*31.)*.75+vL.y*.22; if(dz>0.&&dn<dz*1.1) discard;
@@ -397,6 +397,12 @@ void main(){ vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; vUv=q; float a=iS.
 static const char PART_FS[] = NOISE_FN R"(
 in vec2 vUv; flat in vec4 vC,vS; out vec4 o; uniform sampler2D uT;
 void main(){
+  if(vS.x>3.5){ // 추적 표식: 어두운 원판 위에서 도는 조준 문양
+    vec2 p=vUv; float r=length(p); if(r>1.) discard; float an=atan(p.y,p.x), q=abs(fract(an/1.5707963+.5)-.5), e=1.7*fwidth(r);
+    #define LN(d,w) (1.-smoothstep(w,w+e,abs(d)))
+    float ring=LN(r-.70,.045)*step(.10,q), in0=LN(r-.40,.030)*step(q,.30), tick=(1.-smoothstep(.040,.040+e,min(abs(p.x),abs(p.y))))*step(.52,r)*step(r,.94), dot0=1.-smoothstep(.135,.135+e,abs(p.x)+abs(p.y));
+    float a=max(max(ring,tick),max(in0*.85,dot0)), halo=exp(-abs(r-.70)*7.)*.34+exp(-r*r*7.)*.30, dark=(1.-smoothstep(.72,.99,r))*.62;
+    o=vec4((vC.rgb*a*1.9+vec3(1.)*dot0*.7+vC.rgb*halo)*vC.a,max(a,dark)*vC.a); return; }
   if(vS.x>2.5){ float y=vUv.y*vUv.y, a=(exp(-y*6.)*.55+exp(-y*60.)*1.9)*smoothstep(1.,1.-min(.6,vS.w*1.5+.02),abs(vUv.x))*(1.-y)*vC.a; o=vec4(vC.rgb*a,0.); return; } // 빛줄기
   float r=length(vUv); if(r>1.) discard;
   if(vS.x>1.5){ float i=vS.z; vec2 c=vec2(mod(i,5.),floor(i/5.)); vec4 q=texture(uT,(c+vec2(vUv.x*.5+.5,.5-vUv.y*.5))/vec2(5.,3.)); vec3 k=pow(q.rgb,vec3(2.2)); o=vec4(k*q.a*1.5+k*k*q.a*1.6,q.a)*vC.a; return; } // 구슬 그림
