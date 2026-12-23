@@ -105,10 +105,11 @@ export function createPouch({ sound, forge, calm }) {
   /** 주머니 칸을 만든다. host = 원판 판자의 맨 아래 칸 */
   function mount(host) {
     finish();
-    host.innerHTML = `<button class="pouch" type="button" data-pouch title="주머니에 남은 구슬 보기">
+    host.innerHTML = `<button class="pouch" type="button" data-pouch>
       <span class="tray-label">구슬 주머니</span>
-      <span class="pouch-n"><b>${left}</b><small>개 남음</small></span>
+      <span class="pouch-n" data-bag title="주머니에 남은 구슬 보기"><b>${left}</b><small>개 남음</small></span>
       <span class="pouch-pic"><i class="pouch-glow"></i><canvas width="${W}" height="${H}"></canvas><i class="pouch-dust">${'<i></i>'.repeat(6)}</i></span>
+      <span class="pouch-say">눌러서 구슬 뽑기</span>
     </button>`;
     box = host.querySelector('.pouch');
     cv = box.querySelector('canvas');
@@ -125,6 +126,29 @@ export function createPouch({ sound, forge, calm }) {
     if (n === 0) f3?.x?.warm(5);
     if (n > 40 || !host.isConnected || f3?.dead) return;
     setTimeout(() => (f3 && !job && f3.orbBrush('scan', 24)?.(0, 0, 0) ? 0 : prime(host, n + 1)), n ? 700 : 1500);
+  }
+  /** 지금 눌러서 뽑을 수 있는지 (빛과 글씨로 알린다). full = 보유 구슬이 가득 차서 못 뽑는지 */
+  function ready(can, full = false) {
+    if (!box) return;
+    box.classList.toggle('ready', can);
+    box.classList.toggle('full', full);
+    box.title = can ? '눌러서 구슬 뽑기' : full ? '보유 구슬이 가득 찼습니다. 하나를 여기로 끌어다 놓으면 버립니다' : '주머니에 남은 구슬 보기';
+    say();
+  }
+  const say = () => {
+    const t = box.classList.contains('aim') ? '여기에 놓으면 버립니다' : box.classList.contains('full') ? '가득 참, 끌어다 놓아 버리기' : '눌러서 구슬 뽑기';
+    const n = box.querySelector('.pouch-say');
+    if (n.textContent !== t) n.textContent = t;
+  };
+  /** 보유 구슬을 끄는 동안: 주머니가 입을 벌리고 기다린다. over = 바로 위에 왔는지 */
+  function aim(on, over = false) {
+    if (!box) return;
+    if (on !== box.classList.contains('aim')) {
+      box.classList.toggle('aim', on);
+      if (!job) lean(on ? 9 : N, on ? 320 : 460);
+      say();
+    }
+    box.classList.toggle('over', on && over);
   }
   function count(n) {
     left = n;
@@ -407,7 +431,7 @@ export function createPouch({ sound, forge, calm }) {
     );
   }
 
-  /** 원판에서 빠진 내 구슬이 주머니로 돌아간다. from = 빠져나온 칸 */
+  /** 원판에서 빠지거나 버린 내 구슬이 주머니로 돌아간다. from = 떠나는 자리 (요소 또는 화면 좌표 { x, y, r }) */
   function put({ type, from }) {
     if (!box?.isConnected || !pics || calm() || document.hidden || !from || !cv.clientHeight) return false;
     const { tint, hot } = ORB_ART[type];
@@ -417,7 +441,7 @@ export function createPouch({ sound, forge, calm }) {
     stage(
       (at, t) => {
         const { g, b, mouth: [mx, my] } = at;
-        start ||= spot(at, from);
+        start ||= from.nodeType ? spot(at, from) : { x: from.x - at.o.x, y: from.y - at.o.y, r: from.r };
         const k = span(t, 0, PUT.land);
         const pf = pose(PUT_POSE, t);
         const e = ease(k);
@@ -467,5 +491,5 @@ export function createPouch({ sound, forge, calm }) {
   }
 
   addEventListener('resize', finish);
-  return { mount, count, draw, put, foe, finish, busy: () => !!job };
+  return { mount, count, ready, aim, draw, put, foe, finish, busy: () => !!job };
 }

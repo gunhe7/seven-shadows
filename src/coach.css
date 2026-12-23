@@ -1,0 +1,135 @@
+/* ======================================================================
+   단계 모드: 길잡이 화살촉과 할 일 판 (src/coach.js), 홈의 단계 목록과 잠긴 모드 (src/home.js)
+   그림: kit-arrow / kit-seal / kit-chain (tools/bake-scene.html), trial-* / card-trial (tools/bake-guide.html)
+   ====================================================================== */
+
+/* -- 화살촉과 고리 -- */
+.co-pin { position: fixed; inset: 0; z-index: 56; pointer-events: none; }
+.co-pin[hidden], .co-ghost[hidden] { display: none; }
+.co-arrow {
+  position: absolute; width: 54px; height: 73px; margin: -73px 0 0 -27px; background: url('/assets/kit-arrow.webp') center / contain no-repeat;
+  filter: drop-shadow(0 7px 6px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 11px rgba(190, 120, 255, 0.85)); transition: left 0.22s ease-out, top 0.22s ease-out; animation: coBob 1.05s ease-in-out infinite;
+}
+.co-pin.up .co-arrow { margin-top: 0; rotate: 180deg; }
+@keyframes coBob { 0%, 100% { translate: 0 -4px; } 50% { translate: 0 -15px; } }
+.co-pin.up .co-arrow { animation-name: coBobUp; }
+@keyframes coBobUp { 0%, 100% { translate: 0 4px; } 50% { translate: 0 15px; } }
+.co-ring { position: absolute; border-radius: 10px; box-shadow: 0 0 0 2px #ffe3a0, 0 0 0 4px rgba(120, 74, 20, 0.85), 0 0 18px 5px rgba(255, 190, 90, 0.7), inset 0 0 14px rgba(255, 200, 110, 0.4); animation: coRing 1.05s ease-in-out infinite; }
+.co-pin.round .co-ring { border-radius: 50%; }
+/* 판 위에서는 바닥에 누운 고리. 말을 가리킬 때는 앞쪽만 보여 말을 감싼 듯하다 */
+.co-pin.flat .co-ring { box-shadow: none; }
+.co-pin.flat .co-ring::before { content: ''; position: absolute; inset: -22% -14%; background: radial-gradient(ellipse closest-side, transparent 58%, rgba(255, 176, 70, 0.28) 70%, #ffd787 79%, #fffbe9 84%, #ffd787 88%, rgba(255, 160, 50, 0.45) 92%, transparent 100%); }
+.co-pin.base .co-ring::before { -webkit-mask: linear-gradient(180deg, transparent 34%, #000 62%); mask: linear-gradient(180deg, transparent 34%, #000 62%); }
+@keyframes coRing { 50% { opacity: 0.6; scale: 1.06; } }
+.co-ghost { z-index: 57; animation: none; }
+
+/* -- 아직 배우지 않은 곳은 어둡게 -- */
+#game[data-dim~='dock'] .side-l, #game[data-dim~='tray'] .hand-slot, #game[data-dim~='pouch'] .pouch-slot, #game[data-dim~='execute'] [data-act='execute'], #game[data-dim~='draw'] [data-act='draw'], #game[data-dim~='use'] .gbtn.hero, #game[data-dim~='memo'] [data-act='memo'] {
+  opacity: 0.32 !important; filter: grayscale(0.7) brightness(0.7) !important; pointer-events: none; transition: opacity 0.4s;
+}
+
+/* -- 할 일 판: 전투 기록 자리 -- */
+#game .coach-panel { display: none; }
+#game.coaching .coach-panel { display: flex; flex-direction: column; gap: 12px; padding-bottom: 16px !important; }
+#game .coach-panel > :not(.panel-head) { margin-inline: 15px; }
+#game .coach-panel > .panel-head { margin-bottom: 2px; }
+#game.coaching:not(.coach-free) #logPanel { display: none; }
+#game.coach-free .coach-panel { flex: none; gap: 9px; }
+.co-art { position: relative; flex: 0 1 auto; aspect-ratio: 12 / 7; min-height: 84px; max-height: 26vh; background: center / cover no-repeat; border: 1px solid #0a0612; box-shadow: 0 0 0 1.5px #b98a45, 0 0 0 3px #1c1026, 0 5px 12px rgba(0, 0, 0, 0.6), inset 0 -60px 50px -20px rgba(6, 3, 16, 0.95); }
+#game .co-art h3 { position: absolute; left: 0; right: 0; bottom: 9px; margin: 0; text-align: center; font: 800 25px / 1.1 var(--serif); letter-spacing: 0.02em; color: transparent; background: linear-gradient(180deg, #fffaf0 10%, #f3dba4 48%, #c08c3c 92%); -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 2px 2px #000); }
+.coach-free .co-art { aspect-ratio: auto; height: 92px; min-height: 0; background-position: center 40%; }
+.co-goal { margin: 2px 2px 0; font-size: 14.5px; font-weight: 700; line-height: 1.5; color: #e9def5; word-break: keep-all; }
+.co-goal b { margin-right: 8px; color: #ffd98c; }
+.co-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
+.co-steps li { display: flex; align-items: center; gap: 9px; padding: 3px 8px 3px 5px; font-size: 15px; font-weight: 700; color: #8f82a8; border-radius: 4px; }
+.co-steps i { flex: none; width: 29px; aspect-ratio: 52 / 58; background: url('/assets/kit-hex-s.webp') 0 0 / 600% 100% no-repeat; }
+.co-steps .done { color: #b9cdf5; }
+.co-steps .done i { background-position-x: 20%; filter: drop-shadow(0 0 4px rgba(80, 150, 255, 0.7)); animation: coGem 0.5s cubic-bezier(0.2, 1.6, 0.4, 1); }
+.co-steps .on { color: #fff1cc; background: linear-gradient(90deg, rgba(255, 196, 96, 0.26), rgba(255, 196, 96, 0.03)); box-shadow: inset 2px 0 0 #ffcf7a; text-shadow: 0 0 10px rgba(255, 190, 90, 0.45); }
+.co-steps .on i { filter: drop-shadow(0 0 5px rgba(255, 200, 110, 0.95)); }
+@keyframes coGem { from { scale: 2; opacity: 0; } }
+.co-why, .co-tip { margin: 0; padding: 12px 15px 13px; font-size: 15px; line-height: 1.62; color: #2e1c08; font-weight: 600; word-break: keep-all; border: 0 solid transparent; background: linear-gradient(180deg, #ecd9ae, #d3b67c); box-shadow: 0 0 0 1px #6b4715, 0 0 0 2.5px #c79a52, 0 0 0 4px #1a0f1c, inset 0 0 22px rgba(120, 72, 20, 0.45), 0 5px 10px rgba(0, 0, 0, 0.5); }
+.co-tip b { display: block; font: 800 16px / 1.3 var(--serif); color: #5a2408; }
+.co-tip p { margin: 3px 0 0; }
+.coach-free .co-tip { padding: 9px 13px 10px; font-size: 14px; line-height: 1.5; min-height: 88px; }
+.co-btns { display: flex; gap: 9px; margin-top: auto; }
+.co-btn { flex: 1; height: 40px; padding: 0 6px 3px; cursor: pointer; background: none; border: 0 solid transparent; border-image: url('/assets/kit-violet.webp') 34 34 42 34 fill / 9px 9px 11px 9px / 0 stretch; color: #f6e7c6; font: 800 15px var(--serif); text-shadow: 0 1px 0 #000; }
+.co-btn:hover, .co-btn:focus-visible { filter: brightness(1.35); outline: none; }
+.co-btn:active { transform: translateY(1px); }
+#game .hint .co-do { font-weight: 700; }
+#game .hint .co-do em { font-style: normal; color: #ffd98c; text-shadow: 0 0 8px rgba(255, 190, 90, 0.5), 0 1px 0 #000; }
+
+/* -- 단계를 깼을 때 -- */
+#app .alert.result .co-won { display: grid; grid-template-columns: 168px 1fr; align-items: center; gap: 18px; text-align: left; margin: 2px 0 14px; }
+.co-won > i { aspect-ratio: 12 / 7; background: center / cover; box-shadow: 0 0 0 1.5px #b98a45, 0 0 0 3px #1c1026, 0 4px 10px rgba(0, 0, 0, 0.6); }
+.co-won-t em { display: block; font-style: normal; font-weight: 700; font-size: 14px; color: #c9b6ff; }
+#app .co-won-t b { font: 800 25px / 1.3 var(--serif); color: #ffe3a6; }
+.co-learned { display: flex; flex-direction: column; gap: 6px; text-align: left; margin-bottom: 14px; }
+.co-learned > span { padding: 7px 12px 8px 30px; position: relative; font-size: 14.5px; font-weight: 600; color: #efe6fb; background: linear-gradient(90deg, rgba(120, 84, 220, 0.28), rgba(10, 7, 22, 0.4)); box-shadow: inset 0 0 0 1px rgba(214, 178, 112, 0.22); word-break: keep-all; }
+.co-learned > span::before { content: ''; position: absolute; left: 12px; top: 50%; width: 8px; height: 8px; rotate: 45deg; translate: 0 -50%; background: linear-gradient(135deg, #fff1c4, #b57f30); box-shadow: 0 0 6px rgba(255, 200, 110, 0.8); }
+.co-gems i.new { animation: coGemIn 0.7s 0.5s cubic-bezier(0.2, 1.5, 0.4, 1) backwards; }
+@keyframes coGemIn { from { scale: 3.2; opacity: 0; filter: brightness(3); } }
+
+/* -- 홈: 단계 목록 -- */
+.v-home[data-view='trial'] .hall-shade { background-color: rgba(5, 3, 14, 0.66); }
+.lb-trial { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(10px, 2vh, 22px); padding-top: var(--pad); }
+.lb-trial.hidden { display: none; }
+.tr-top { display: flex; align-items: center; justify-content: center; gap: 18px; flex-wrap: wrap; }
+.tr-top p { margin: 0; font-weight: 700; font-size: clamp(13px, 1vw, 16px); color: #e4d9f2; text-shadow: 0 1px 2px #000, 0 0 8px #000; }
+.lb-stages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: clamp(12px, 1.3vw, 22px); width: min(1180px, 100%); flex: 0 1 620px; min-height: 0; }
+.v-home .mode-card.st-card b { font-size: clamp(17px, 1.35vw, 23px); padding: clamp(8px, 1.3vh, 13px) 0 clamp(4px, 0.7vh, 7px); }
+.v-home .mode-card.st-card small { flex: none; height: auto; min-height: 1.45em; margin: 0 10px clamp(14px, 2vh, 20px); font-family: var(--serif); font-weight: 700; font-size: clamp(12px, 0.86vw, 14.5px); line-height: 1.45; color: #ddd3ea; white-space: nowrap; }
+.mode-card.st-card .mc-art > i { background-position: center 40%; }
+.mode-card.st-card.done .mc-art::before, .mode-card.st-card.next .mc-art::before { content: ''; position: absolute; z-index: 1; inset: 0; box-shadow: inset 0 0 0 2px rgba(120, 180, 255, 0.55), inset 0 0 26px rgba(70, 130, 255, 0.4); }
+.mode-card.st-card.next .mc-art::before, .mode-card.first .mc-art::before { content: ''; position: absolute; z-index: 1; inset: 0; box-shadow: inset 0 0 0 2px rgba(255, 220, 140, 0.95), inset 0 0 34px rgba(255, 180, 70, 0.6); animation: trNext 1.7s ease-in-out infinite; }
+@keyframes trNext { 50% { opacity: 0.4; } }
+.st-mark { position: absolute; z-index: 2; right: 8px; bottom: 7px; width: 44px; aspect-ratio: 52 / 58; background: url('/assets/kit-hex-s.webp') 20% 0 / 600% 100% no-repeat; filter: drop-shadow(0 3px 5px #000) drop-shadow(0 0 7px rgba(80, 150, 255, 0.85)); }
+.st-mark svg { position: absolute; inset: 24%; width: 52%; height: 52%; color: #fff; filter: drop-shadow(0 1px 1px #000); }
+
+/* -- 잠긴 모드: 쇠사슬 두 줄과 자물통 -- */
+.mc-lock { position: absolute; z-index: 3; inset: 0; pointer-events: none; }
+.mode-card.locked .mc-art i:not(.ch):not(.seal) { filter: brightness(0.42) saturate(0.5); }
+.mode-card.locked .mc-rank { filter: brightness(0.4) saturate(0.5); }
+.v-home .mode-card.locked:hover .mc-art i:not(.ch):not(.seal) { filter: brightness(0.6) saturate(0.7); }
+.mc-lock .ch, .mc-lock .seal { inset: auto; scale: none; transition: none; filter: none; }
+.mc-art .mc-lock .ch { position: absolute; left: 50%; top: 46%; width: 1100px; height: 30px; margin: -15px 0 0 -550px; background: url('/assets/kit-chain.webp') center / auto 30px repeat-x; filter: drop-shadow(0 5px 4px rgba(0, 0, 0, 0.8)) brightness(0.95); rotate: var(--a); }
+.mc-lock .ch.a { --a: 24deg; }
+.mc-lock .ch.b { --a: -24deg; }
+.big .mc-lock .ch.a { --a: 52deg; }
+.big .mc-lock .ch.b { --a: -52deg; }
+.mc-art .mc-lock .seal { position: absolute; left: 50%; top: 46%; height: clamp(66px, 62%, 128px); aspect-ratio: 240 / 300; translate: -50% -57%; background: url('/assets/kit-seal.webp') 0 0 / 200% 100% no-repeat; filter: drop-shadow(0 6px 7px rgba(0, 0, 0, 0.85)); }
+.big .mc-lock .seal { height: 128px; }
+.mc-lock em { position: absolute; left: 0; right: 0; bottom: 7px; text-align: center; font: 800 13px / 1.2 var(--serif); color: #ffe3a6; text-shadow: 0 1px 2px #000, 0 0 6px #000, 0 0 10px #000; }
+.big .mc-lock em { bottom: 14px; font-size: 16px; }
+.v-home .mode-card.locked:hover .seal { animation: sealShake 0.45s; }
+@keyframes sealShake { 20% { rotate: -7deg; } 45% { rotate: 6deg; } 70% { rotate: -3deg; } }
+/* 풀리는 장면: 자물통이 덜컥거리다 열리고, 사슬이 풀려 나간다 */
+.mc-lock.opening em { opacity: 0; transition: opacity 0.3s; }
+.mc-lock.opening .seal { animation: sealOpen 2.1s forwards; }
+@keyframes sealOpen {
+  0%, 24% { background-position: 0 0; } 4% { rotate: -8deg; } 9% { rotate: 7deg; } 14% { rotate: -5deg; } 19% { rotate: 3deg; } 24% { rotate: 0deg; scale: 1; }
+  25% { background-position: 100% 0; scale: 1.2; filter: drop-shadow(0 6px 7px #000) drop-shadow(0 0 26px #ffd98c) brightness(1.7); }
+  38%, 58% { background-position: 100% 0; scale: 1; rotate: 0deg; transform: none; opacity: 1; filter: drop-shadow(0 6px 7px #000); }
+  100% { background-position: 100% 0; transform: translateY(190%); rotate: 34deg; opacity: 0; }
+}
+.mc-lock.opening .ch { animation: chainOff 0.85s 0.95s cubic-bezier(0.6, 0, 0.9, 0.5) forwards; }
+@keyframes chainOff { to { transform: translateX(var(--go)); opacity: 0.2; } }
+.mc-lock .ch.a { --go: -1000px; }
+.mc-lock .ch.b { --go: 1000px; }
+.mode-card.freed .mc-art i { transition: filter 1.2s 0.9s; }
+.v-home .rk-locked { width: 100%; }
+
+@media (max-height: 800px) {
+  .co-art { max-height: 19vh; }
+  .coach-free .co-art { height: 62px; }
+  #game .co-art h3 { font-size: 21px; bottom: 6px; }
+  .co-steps li { font-size: 14px; padding-block: 1px; }
+  .co-steps i { width: 24px; }
+  .co-why { padding: 9px 12px 10px; font-size: 14px; line-height: 1.5; }
+  .co-btn { height: 34px; font-size: 14px; }
+  #game.coaching .coach-panel { gap: 9px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .co-arrow, .co-ring, .mode-card.st-card.next .mc-art::before, .mode-card.first .mc-art::before, .co-gems i.new, .co-steps .done i { animation: none; }
+  .mc-lock.opening .seal, .mc-lock.opening .ch { animation-duration: 0.01s; animation-delay: 0s; }
+}

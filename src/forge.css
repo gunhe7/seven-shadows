@@ -116,6 +116,19 @@ button:focus, button:focus-visible, .card:focus-visible, .slot:focus-visible { o
   background: linear-gradient(112deg, transparent 44%, rgba(255, 246, 220, 0.34) 50%, transparent 56%) 130% 0 / 320% 100% no-repeat; animation: plateSheen 4.6s ease-in-out infinite;
 }
 @keyframes plateSheen { 0%, 58% { background-position: 130% 0; } 90%, 100% { background-position: -30% 0; } }
+/* 항복: 내 프로필 옆의 작은 돌판 단추 */
+#game .give-up {
+  position: absolute; z-index: 5; top: 14px; left: calc(var(--side) + 40px); height: 40px; padding: 0 16px 3px 13px; display: flex; align-items: center; gap: 7px;
+  font: 800 14px var(--display); letter-spacing: 0.04em; color: #f3e2bd; text-shadow: 0 1px 0 #000, 0 0 6px rgba(0, 0, 0, 0.9); cursor: pointer;
+  background: none; border: 0 solid transparent; border-image: url('/assets/kit-stone.webp') 34 34 42 34 fill / 9px 9px 11px 9px / 0 stretch; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.6));
+}
+#game .give-up[hidden] { display: none; }
+#game .give-up svg { width: 19px; height: 19px; color: #fff6e0; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.8)); }
+#game .give-up:hover, #game .give-up:focus-visible { outline: none; border-image-source: url('/assets/kit-red.webp'); color: #fff; filter: brightness(1.12) drop-shadow(0 3px 4px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 9px rgba(255, 80, 70, 0.6)); }
+#game .give-up:active { transform: translateY(1px); }
+/* 말 배치: 마우스로 집어 옮기기 */
+#game .board.grabbable { cursor: grab; }
+html.carrying, html.carrying * { cursor: grabbing !important; user-select: none; }
 /* 끌어 옮기는 구슬: 마우스를 따라다니는 둥근 구슬 (자리는 ui.js 가 translate 로 준다) */
 .drag-orb {
   position: fixed; left: -32px; top: -32px; width: 64px; height: 64px; z-index: 999; pointer-events: none; border-radius: 50%; background: var(--orb-bg);

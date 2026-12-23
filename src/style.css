@@ -637,6 +637,8 @@ button.slot { cursor: default; }
 @keyframes gemPulse { 50% { box-shadow: 0 0 0 3px var(--ink), 0 0 0 7px #fff3a0, 0 0 0 9px var(--ink), 0 0 30px 6px var(--accent), inset 0 -7px 12px rgba(0, 0, 0, 0.3); } }
 .wtoken.entering { animation: tokIn 0.55s cubic-bezier(0.3, 1.6, 0.5, 1); }
 @keyframes tokIn { 0% { scale: 0; rotate: -90deg; } 100% { scale: 1; rotate: 0deg; } }
+/* 날아오는 구슬(socket.js)이 꽂힐 때까지 감춰 둔다 */
+.wtoken.seating { opacity: 0; }
 .wtoken.leaving { animation: tokOut 0.55s cubic-bezier(0.5, 0, 0.8, 0.4) forwards; z-index: 3; }
 @keyframes tokOut {
   25% { scale: 1.25; translate: 0 -8px; }

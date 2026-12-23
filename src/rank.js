@@ -37,7 +37,18 @@ export function rankOf(points) {
 
 /** 서버가 검사하는 점수 칸 */
 export const RATING = ['points', 'hidden', 'placed', 'wins', 'losses', 'streak', 'guard', 'peak'];
-export const fresh = () => ({ v: 1, name: '', points: null, hidden: START, placed: 0, wins: 0, losses: 0, streak: 0, guard: false, peak: null, history: [] });
+export const fresh = () => ({ v: 1, name: '', points: null, hidden: START, placed: 0, wins: 0, losses: 0, streak: 0, guard: false, peak: null, trial: 0, history: [] });
+
+// -- 단계 모드 (trial.js): trial = 어디까지 깼는지. 모두 깨야 빠른 대전과 경쟁전을 할 수 있다 --
+export const TRIALS = 6;
+export const unlocked = (p = profile()) => p.trial >= TRIALS;
+/** n번째 단계를 깼다. first = 처음 깬 단계인지, opened = 이번에 모두 깨서 새로 열렸는지 */
+export function clearTrial(n) {
+  const p = profile();
+  const first = n === p.trial + 1;
+  if (first) saveProfile({ ...p, trial: n });
+  return { first, opened: first && n >= TRIALS };
+}
 
 /** 이길 확률 (둘의 실력 추정치 차이로) */
 export const expected = (me, foe) => 1 / (1 + 10 ** ((foe - me) / 600));
@@ -168,6 +179,7 @@ export function sanitize(x) {
     streak: int(x.streak, -1e6, 1e6, 0),
     guard: !!x.guard,
     peak: x.peak === null || x.peak === undefined ? null : int(x.peak, 0, MAX_POINTS, null),
+    trial: int(x.trial, 0, TRIALS, 0),
     history,
   };
 }

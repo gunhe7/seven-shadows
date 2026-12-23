@@ -140,6 +140,12 @@ export function recordHTML(s, { me, vw, seen = Infinity, fmt = (t) => t }) {
           ? push(e, { pic: orb(t, 'big'), title: CARD_DEFS[t].name, tag: '뽑음', text: `${W} 주머니에서 뽑았습니다.${vw === 'all' ? '' : ' 상대는 무엇인지 모릅니다.'}` })
           : push(e, { pic: seal('draw'), title: '구슬 1개 뽑음', text: `${W} 뽑은 구슬이 무엇인지는 비밀입니다.`, cls: 'slim' }));
       }
+      case 'toss': {
+        const t = mine.length && TYPE_OF[mine[0].text];
+        return void (t
+          ? push(e, { pic: orb(t, 'big'), title: CARD_DEFS[t].name, tag: '버림', text: `${W} 주머니로 되돌렸습니다.${vw === 'all' ? '' : ' 상대는 무엇인지 모릅니다.'}` })
+          : push(e, { pic: seal('draw'), title: '구슬 1개 버림', text: `${W} 보유 구슬 하나를 주머니로 되돌렸습니다.`, cls: 'slim' }));
+      }
       case 'move':
         return void push(e, { pic: seal('move'), title: `${unit(d.unit)} 이동 ${d.from ? path(d.from, d.dest) : ''}`, cls: 'slim' });
       case 'scan':
@@ -167,7 +173,7 @@ export function recordHTML(s, { me, vw, seen = Infinity, fmt = (t) => t }) {
       case 'gameOver':
         return void push(e, {
           pic: seal('crown', 'gold'), title: `${nm(e.player) === '나' ? '나의' : nm(e.player)} 승리`,
-          text: d.reason === 'chances' ? `${who(1 - e.player, '이/가')} 남은 처형 기회로는 더 이길 수 없습니다.` : `${who(1 - e.player, '의')} 본체를 모두 쓰러뜨렸습니다.`,
+          text: d.reason === 'surrender' ? `${who(1 - e.player, '이/가')} 항복했습니다.` : d.reason === 'chances' ? `${who(1 - e.player, '이/가')} 남은 처형 기회로는 더 이길 수 없습니다.` : `${who(1 - e.player, '의')} 본체를 모두 쓰러뜨렸습니다.`,
           cls: 'win',
         });
     }

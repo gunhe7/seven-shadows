@@ -196,6 +196,61 @@ function marbles(c, n, at, len, vol = 0.1, pan = -0.35) {
   }
 }
 
+// 부딪히는 소리: 물건마다 가진 고유 진동(주파수, 세기, 사라지는 시간)을 겹치고 닿는 순간의 짧은 긁힘을 얹어 파형을 한 번 만들어 둔다
+const BODY = {
+  // 유리구슬이 금테에 닿는 '톡'
+  glass: { len: 0.3, grit: [0.0022, 0.5], modes: [[1840, 0.5, 0.05], [2960, 0.42, 0.036], [4710, 0.3, 0.024], [7350, 0.16, 0.014], [410, 0.5, 0.03], [236, 0.6, 0.045]] },
+  // 강철 발톱이 물리는 '철'
+  clack: { len: 0.3, grit: [0.006, 0.75], modes: [[522, 0.55, 0.03], [868, 0.5, 0.028], [1395, 0.42, 0.034], [2140, 0.34, 0.026], [3320, 0.26, 0.018], [5180, 0.16, 0.011], [6900, 0.1, 0.008]] },
+  // 무거운 빗장이 걸리는 '컥'
+  bolt: { len: 0.75, grit: [0.009, 0.8], modes: [[78, 1, 0.085], [131, 0.8, 0.07], [247, 0.62, 0.06], [418, 0.5, 0.06], [703, 0.42, 0.075], [1127, 0.26, 0.09], [1764, 0.17, 0.07], [2690, 0.12, 0.045], [4120, 0.08, 0.02]] },
+  // 돌판에 묵직한 말이 놓이는 '쿵'
+  stone: { len: 0.4, grit: [0.014, 0.55], modes: [[88, 1, 0.07], [152, 0.7, 0.05], [287, 0.5, 0.034], [476, 0.36, 0.022], [905, 0.2, 0.013], [1650, 0.12, 0.008]] },
+};
+const bodies = {};
+function knock(c, name, { at = 0, vol = 0.5, rate = 1, pan = 0, rev = 0.15 } = {}) {
+  if (!bodies[name]) {
+    const { len, grit, modes } = BODY[name];
+    const sr = c.sampleRate;
+    const b = (bodies[name] = c.createBuffer(1, Math.ceil(len * sr), sr));
+    const d = b.getChannelData(0);
+    let low = 0;
+    let top = 0;
+    for (let i = 0; i < d.length; i++) {
+      const t = i / sr;
+      let v = 0;
+      for (const [f, a, tau] of modes) v += a * Math.sin(6.28318 * f * t) * Math.exp(-t / tau);
+      low += (Math.random() * 2 - 1 - low) * 0.45; // 거친 닿음: 살짝 뭉갠 잡음
+      d[i] = (v * Math.min(1, t / 0.0006) + low * grit[1] * 2.2 * Math.exp(-t / grit[0])) * Math.min(1, (len - t) / 0.02);
+      top = Math.max(top, Math.abs(d[i]));
+    }
+    for (let i = 0; i < d.length; i++) d[i] /= top;
+  }
+  const src = c.createBufferSource();
+  src.buffer = bodies[name];
+  src.playbackRate.value = rate * (0.975 + Math.random() * 0.05); // 칠 때마다 조금씩 다르게
+  const g = c.createGain();
+  g.gain.value = vol;
+  src.connect(g);
+  route(c, g, { pan, rev });
+  src.start(c.currentTime + at);
+}
+/** 원판에 구슬을 끼우는 소리. 시각은 src/socket.js 의 SEAT 와 같다: 날아옴 -> 톡 -> 철 -> 컥 -> 기운이 흘러듦 */
+const LOCK_AT = { open: 0.1, land: 0.5, bite: 0.575, lock: 0.7 };
+function seatSound(c) {
+  const pan = -0.3;
+  noise(c, { dur: 0.42, vol: 0.075, freq: 320, to: 1500, q: 0.8, at: 0.02, attack: 0.26, pan, rev: 0.12 });
+  for (let i = 0; i < 4; i++) knock(c, 'clack', { at: LOCK_AT.open + i * 0.047, vol: 0.03 + i * 0.006, rate: 1.7 + i * 0.08, pan, rev: 0.06 });
+  knock(c, 'glass', { at: LOCK_AT.land, vol: 0.26, pan, rev: 0.16 });
+  knock(c, 'stone', { at: LOCK_AT.land, vol: 0.34, rate: 1.15, pan, rev: 0.1 });
+  knock(c, 'clack', { at: LOCK_AT.bite, vol: 0.3, pan, rev: 0.12 });
+  knock(c, 'bolt', { at: LOCK_AT.lock, vol: 0.62, pan, rev: 0.2 });
+  // 잠긴 뒤 원판 속으로 번지는 낮은 울림
+  tone(c, { freq: 98, to: 147, dur: 0.5, type: 'sine', vol: 0.13, at: LOCK_AT.lock + 0.02, attack: 0.09, pan, rev: 0.35 });
+  noise(c, { dur: 0.42, vol: 0.03, freq: 1500, to: 5200, q: 3, at: LOCK_AT.lock + 0.03, attack: 0.16, pan, panTo: 0, rev: 0.5 });
+  bell(c, N.A5, { dur: 0.9, vol: 0.018, at: LOCK_AT.lock + 0.2, pan, rev: 0.6 });
+}
+
 /** 북 / 충격: 급히 떨어지는 저음 + 잡음 터짐 */
 function boom(c, { at = 0, vol = 0.8, low = 38, dur = 0.7, rev = 0.3 } = {}) {
   tone(c, { freq: 150, to: low, dur, type: 'sine', vol, at, attack: 0.003, rev });
@@ -227,17 +282,37 @@ const SFX = {
     noise(c, { dur: 0.16, vol: 0.22, freq: 900, to: 300, q: 0.9, rev: 0.1 });
     tone(c, { freq: 140, to: 80, dur: 0.14, type: 'sine', vol: 0.4, at: 0.04, rev: 0.1 });
   },
-  // 구슬을 원판에 끼움: 유리 딸깍 + 무거운 철컥
-  place: (c) => {
-    noise(c, { dur: 0.05, vol: 0.2, type: 'highpass', freq: 3500, rev: 0.1 });
-    bell(c, N.E6, { dur: 0.6, vol: 0.08, at: 0.02 });
-    tone(c, { freq: 200, to: 90, dur: 0.16, type: 'sine', vol: 0.55, at: 0.03, rev: 0.15 });
+  // 말을 집어 듦: 돌바닥에서 떨어지는 긁힘 + 망토
+  lift: (c) => {
+    knock(c, 'stone', { vol: 0.34, rate: 1.7, rev: 0.06 });
+    noise(c, { dur: 0.17, vol: 0.2, freq: 420, to: 1300, q: 0.8, attack: 0.05, rev: 0.1 });
   },
-  // 교체: 빠지는 휙 + 끼우는 철컥
+  // 말을 내려놓음: 떨어져 돌판에 닿는 순간에 쿵
+  setDown: (c) => {
+    noise(c, { dur: 0.15, vol: 0.06, freq: 900, to: 380, q: 0.8, attack: 0.09, rev: 0.06 });
+    knock(c, 'stone', { at: 0.185, vol: 0.62, rev: 0.16 });
+    knock(c, 'clack', { at: 0.187, vol: 0.06, rate: 0.8, rev: 0.1 });
+  },
+  // 잠긴 모드가 열림: 자물통이 덜컥거리다 풀리고, 쇠사슬이 미끄러져 떨어진다 (home.js 의 장면과 같은 박자)
+  unlock: (c) => {
+    [0.03, 0.13, 0.22, 0.32].forEach((at, i) => knock(c, 'clack', { at, vol: 0.13 - i * 0.015, rate: 0.72 + i * 0.05, rev: 0.12 }));
+    knock(c, 'bolt', { at: 0.52, vol: 0.62, rate: 1.15, rev: 0.25 });
+    knock(c, 'clack', { at: 0.525, vol: 0.26, rate: 1.1, rev: 0.2 });
+    bell(c, N.D6, { dur: 1.6, vol: 0.07, at: 0.56, rev: 0.6 });
+    bell(c, N.A5, { dur: 1.8, vol: 0.06, at: 0.64, rev: 0.6 });
+    for (let i = 0; i < 22; i++) {
+      const t = i / 22;
+      knock(c, 'clack', { at: 0.96 + t * t * 0.3 + t * 0.45 + Math.random() * 0.018, vol: (0.05 + Math.random() * 0.05) * (1 - t * 0.4), rate: 1.25 + Math.random() * 0.7, pan: (i % 2 ? 1 : -1) * t * 0.7, rev: 0.12 });
+    }
+    knock(c, 'bolt', { at: 1.95, vol: 0.3, rate: 0.9, rev: 0.3 });
+  },
+  // 구슬을 원판에 끼움
+  place: seatSound,
+  // 교체: 물고 있던 발톱이 풀리며 헌 구슬이 빠지고, 새 구슬을 끼운다
   replace: (c) => {
-    noise(c, { dur: 0.22, vol: 0.28, freq: 600, to: 3600, q: 1.4, pan: -0.4, panTo: 0.4 });
-    bell(c, N.D6, { dur: 0.6, vol: 0.08, at: 0.2 });
-    tone(c, { freq: 210, to: 90, dur: 0.16, type: 'sine', vol: 0.55, at: 0.21, rev: 0.15 });
+    knock(c, 'clack', { vol: 0.2, rate: 0.86, pan: -0.3, rev: 0.12 });
+    knock(c, 'glass', { at: 0.05, vol: 0.12, rate: 0.9, pan: -0.3, rev: 0.16 });
+    seatSound(c);
   },
   // 원판 회전: 부드러운 톱니 두어 번 + 낮은 철컥 하나
   rotate: (c) => {
@@ -402,10 +477,25 @@ const SKILL = {
     }
     riser(c, { dur: 0.35, vol: 0.1, at: B - 0.35, from: 500, to: 4000 });
   },
+  // 유도선이 달려가고 -> 구슬이 켜져 빛의 막이 훑고 -> 기를 모아 굵은 광선 한 발
   lineScan: (c, B) => {
-    noise(c, { dur: B - 0.85, vol: 0.26, freq: 500, to: 3800, q: 5, at: 0.85, attack: 0.15, pan: -0.8, panTo: 0.8, rev: 0.4 });
-    tone(c, { freq: 180, to: 460, dur: B - 0.85, type: 'sawtooth', vol: 0.05, at: 0.85, attack: 0.2, rev: 0.4 });
-    for (let i = 0; i < 6; i++) tone(c, { freq: 1300 + i * 110, dur: 0.12, vol: 0.05, at: 1.05 + i * 0.22, pan: -0.7 + i * 0.28, rev: 0.6 });
+    for (const p of [-1, 1]) {
+      noise(c, { dur: 0.44, vol: 0.1, freq: 900, to: 5600, q: 7, at: 0.42, attack: 0.04, pan: p * 0.2, panTo: p * 0.75, rev: 0.4 });
+      tone(c, { freq: 220, to: 1240, dur: 0.42, type: 'sawtooth', vol: 0.022, at: 0.42, attack: 0.05, pan: p * 0.5, rev: 0.4 });
+    }
+    zap(c, 0.86, 0.15);
+    // 훑는 동안 끊기지 않게 세 토막을 겹쳐 잇는다
+    for (let i = 0; i < 3; i++) {
+      const at = 0.86 + i * 0.42;
+      const p = -0.6 + i * 0.45;
+      for (const f of [92, 138.6, 185.3]) tone(c, { freq: f * (1 + i * 0.09), to: f * (1.09 + i * 0.09), dur: 0.95, type: 'sawtooth', vol: 0.034, at, attack: 0.22, pan: p * 0.5, rev: 0.3 });
+      noise(c, { dur: 0.85, vol: 0.17, freq: 1500 + i * 500, to: 2100 + i * 600, q: 6, at, attack: 0.24, pan: p, panTo: p + 0.4, rev: 0.35 });
+    }
+    for (let i = 0; i < 6; i++) tone(c, { freq: 1180 + i * 90, dur: 0.1, vol: 0.026, at: 1.08 + i * 0.19, pan: -0.6 + i * 0.24, rev: 0.6 });
+    riser(c, { dur: 0.34, vol: 0.16, at: B - 0.36, from: 380, to: 5200 });
+    boom(c, { at: B, vol: 0.5, low: 40, dur: 0.6, rev: 0.4 });
+    tone(c, { freq: 1500, to: 130, dur: 0.5, type: 'sawtooth', vol: 0.06, at: B, attack: 0.004, pan: 0.6, rev: 0.45 });
+    noise(c, { dur: 0.75, vol: 0.2, type: 'lowpass', freq: 6200, to: 420, at: B, attack: 0.006, pan: 0.7, panTo: -0.7, rev: 0.45 });
   },
   zoneScan: (c, B) => {
     boom(c, { at: ORB_AT, vol: 0.6, low: 42, dur: 0.9, rev: 0.5 });

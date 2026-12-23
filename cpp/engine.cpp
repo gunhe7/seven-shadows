@@ -14,10 +14,10 @@
 // ---------------------------------------------------------------- 셰이더 프로그램
 enum Uni {
   U_VP, U_Flip, U_Eye, U_KeyPos, U_LightVP, U_Shadow, U_Env, U_Time, U_EnvOn, U_ShadowPx, U_Taps, U_A, U_B, U_Refl, U_Ext, U_Res, U_ReflOn,
-  U_Mirror, U_Right, U_Up, U_T, U_Px, U_First, U_K, U_Bloom, U_Exposure, U_Slab, U_Cut, U_Tag, U_COUNT
+  U_Mirror, U_Right, U_Up, U_T, U_Px, U_First, U_K, U_Bloom, U_Exposure, U_Slab, U_Cut, U_Tag, U_ScanA, U_ScanB, U_ScanC, U_ScanD, U_COUNT
 };
 static const char* const UNAME[U_COUNT] = {"uVP", "uFlip", "uEye", "uKeyPos", "uLightVP", "uShadow", "uEnv", "uTime", "uEnvOn", "uShadowPx", "uTaps", "uA", "uB", "uRefl", "uExt", "uRes", "uReflOn",
-                                           "uMirror", "uRight", "uUp", "uT", "uPx", "uFirst", "uK", "uBloom", "uExposure", "uSlab", "uCut", "uTag"};
+                                           "uMirror", "uRight", "uUp", "uT", "uPx", "uFirst", "uK", "uBloom", "uExposure", "uSlab", "uCut", "uTag", "uScanA", "uScanB", "uScanC", "uScanD"};
 struct Prog {
   int id = 0, u[U_COUNT];
   void make(const char* vs, const char* fs) {
@@ -29,7 +29,7 @@ struct Prog {
   }
   void use() const { glUseProgram(id); }
 };
-static Prog pBoard, pPiece, pDepth, pDecal, pPart, pDown, pUp, pFinal;
+static Prog pBoard, pPiece, pDepth, pDecal, pPart, pBeam, pDown, pUp, pFinal;
 
 // ---------------------------------------------------------------- 화면 버퍼
 struct Tex { int id = 0, w = 0, h = 0; };
@@ -119,11 +119,11 @@ struct Quads { // 점 4개 + 인스턴스 자료
     glDrawArraysInstanced(5 /* TRIANGLE_STRIP */, 0, 4, k);
   }
 };
-static Quads qDecal, qPart;
+static Quads qDecal, qPart, qBeam;
 struct Quad { float pos[4], col[4], s[4]; };
 
 // ---------------------------------------------------------------- 장면 상태
-constexpr int MAXU = 32, MAXB = 24, MAXMARK = 200, MAXP = 700, MAXQ = 1400, MAXD = 420, MAXA = 64;
+constexpr int MAXU = 32, MAXB = 24, MAXMARK = 200, MAXP = 700, MAXQ = 1400, MAXD = 420, MAXA = 64, MAXL = 24;
 enum { F_ALIVE = 1, F_REAL = 2, F_EXPOSED = 4, F_SMOKED = 8, F_TRACKED = 16, F_SELECTED = 32, F_PICK = 64, F_TARGET = 128, F_MEMO = 256 /* 비트 8, 9 = 메모 0..3 */ };
 struct Unit {
   bool used = false, gone = false;
@@ -132,6 +132,7 @@ struct Unit {
   float t = 1, dur = .4f, hop = 0, land = 9, wait = 0, hide = 0; // hide = 스킬 장면에서 카메라를 가려 잠시 사라진 정도
   float sel = 0, pick = 0, targ = 0, ghost = 0, real = 0, dis = 1, leanX = 0, leanZ = 0, phase = 0, smokeT = 0, fog = 0; // fog = 연막 표시가 드러난 정도
   float face = 0; // 바라보는 쪽 (0 = 보는 사람 쪽, PI = 판 건너편)
+  float lift = 0, drop = 0;                   // 손에 들린 높이, 놓은 순간의 높이
   int memo = 0;                               // 지금 보이는 메모 글자
   float memoK = 0, memoTurn = 1, memoLit = 0; // 크기, 뒤집힌 정도, 번쩍임
 };
@@ -197,6 +198,16 @@ static Inst instP[MAXU], instB[MAXB], instO[4], instS[MAXU], instT[MAXU], instC[
 static Quad decals[MAXD], quads[MAXQ], airs[MAXA]; // 바닥 문양, 떠 있는 빛과 연기, 말을 감싸는 고리
 static int nP = 0, nB = 0, nD = 0, nQ = 0, nS = 0, nA = 0, nC = 0;
 static bool busy = false;
+/** 레이저 (라인 스캔): 광선과 빛의 막, 그리고 말과 판에 닿은 빛 */
+static Quad beams[MAXL];
+static int nL = 0;
+static struct Scan { V3 a, b, c, d; } scan;
+/** 두 점을 잇는 광선. kind: 0 굵은 광선, 1 가는 유도선, 3 빛의 막 (a = 꼭대기, b = 바닥, w = 바닥 반폭) */
+static void beam(V3 a, V3 b, V3 col, float w, float alpha, int kind) {
+  if (nL < MAXL && alpha > .003f) beams[nL++] = {{a.x, a.y, a.z, w}, {col.x, col.y, col.z, alpha}, {b.x, b.y, b.z, (float)kind}};
+}
+/** 마우스로 집어 든 말. r, c = 지금 놓으면 들어갈 칸(-1 = 놓을 수 없는 곳), other = 자리를 맞바꿀 말 */
+static struct Grab { int i = -1, r = -1, c = -1, other = -1; V3 at{}; float k = 0; } grab;
 static void decal(V3 p, float size, V3 col, float alpha, int kind, float born = 1, float seed = 0) {
   if (nD < MAXD) decals[nD++] = {{p.x, p.y, p.z, size}, {col.x, col.y, col.z, alpha}, {(float)kind, born, seed, 0}};
 }
@@ -329,9 +340,9 @@ EXPORT(init) void init(int q, int hasFloat) {
   b = Builder(), buildSeal(b), mSeal.upload(b, MAXU);
   b = Builder(), buildTag(b), mTag.upload(b, MAXU);
   b = Builder(), buildCrown(b), mCrown.upload(b, 2);
-  qDecal.make(MAXD), qPart.make(MAXQ);
+  qDecal.make(MAXD), qPart.make(MAXQ), qBeam.make(MAXL);
   pBoard.make(BOARD_VS, BOARD_FS), pPiece.make(PIECE_VS, PIECE_FS), pDepth.make(PIECE_VS, DEPTH_FS);
-  pDecal.make(DECAL_VS, DECAL_FS), pPart.make(PART_VS, PART_FS);
+  pDecal.make(DECAL_VS, DECAL_FS), pPart.make(PART_VS, PART_FS), pBeam.make(BEAM_VS, BEAM_FS);
   pDown.make(BAKE_VS, DOWN_FS), pUp.make(BAKE_VS, UP_FS), pFinal.make(BAKE_VS, FINAL_FS);
   bakeStone();
   int S = q == 2 ? 2048 : 1024;
@@ -390,7 +401,7 @@ EXPORT(reset) void reset() {
   for (Barrier& b : bars) b.used = false;
   for (Part& p : parts) p.life = 0;
   nMarks = 0;
-  cine = Cine();
+  cine = Cine(), grab = Grab();
 }
 EXPORT(set_unit) void set_unit(int i, int r, int c, int team, int flags) {
   if (i < 0 || i >= MAXU) return;
@@ -404,6 +415,7 @@ EXPORT(set_unit) void set_unit(int i, int r, int c, int team, int flags) {
     u.from = u.pos, u.from.y = 0, u.to = cellPos(r, c), u.r = r, u.c = c;
     float d = len(u.to - u.from);
     u.t = 0, u.dur = clampf(.34f + d * .085f, .4f, .85f), u.hop = clampf(.20f + d * .13f, .3f, 1.15f);
+    if (u.lift > .05f) u.drop = u.lift, u.hop = 0, u.dur = clampf(.17f + d * .16f, .19f, .55f); // 손에서 내려놓은 말은 그 높이에서 떨어진다
   }
   if ((u.flags & F_ALIVE) && !(flags & F_ALIVE)) { // 처단: 타오르며 흩어진다
     wave(u.pos, {1.f, .3f, .12f}, .8f, 1.7f);
@@ -412,6 +424,26 @@ EXPORT(set_unit) void set_unit(int i, int r, int c, int team, int flags) {
   }
   if (u.team != team) u.face = ahead(team);
   u.team = team, u.flags = flags;
+}
+/** 말을 집어 든다 / 끌고 다닌다. bx, by = 마우스가 가리키는 판 좌표 (칸 폭 1, 왼쪽 위 0) */
+EXPORT(hold) void hold(int i, float bx, float by, int r, int c, int other) {
+  if (i < 0 || i >= MAXU || !units[i].used) return;
+  if (grab.i != i) { // 집는 순간
+    grab.k = 0;
+    V3 p = units[i].pos;
+    wave(p, TEAM[units[i].team & 1], .45f, 1.0f);
+    for (int k = 0; k < 5; k++) smoke(p + V3{rnd(-.25f, .25f), .06f, rnd(-.25f, .25f)}, {rnd(-.5f, .5f), rnd(.1f, .3f), rnd(-.5f, .5f)}, {.09f, .07f, .14f}, .12f, .3f, rnd(.4f, .7f), .35f);
+  } else if (grab.r != r || grab.c != c) grab.k = 0;
+  grab.i = i, grab.r = r, grab.c = c, grab.other = other;
+  grab.at = {clampf(bx - 4.75f, -5.3f, 5.3f) * flip, 0, clampf(by - (4.f * ROW + .57735f), -4.7f, 4.7f) * flip};
+}
+/** 손을 놓는다: 자리가 바뀌지 않았으면 원래 칸으로 돌아간다 */
+EXPORT(let_go) void let_go() {
+  if (grab.i < 0) return;
+  Unit& u = units[grab.i];
+  u.from = u.pos, u.from.y = 0, u.t = 0, u.drop = u.lift, u.hop = 0;
+  u.dur = clampf(.17f + len(u.to - u.from) * .16f, .19f, .55f);
+  grab = Grab();
 }
 EXPORT(marks_begin) void marks_begin() {
   for (int i = 0; i < nMarks; i++) marks[i].keep = false;
@@ -502,13 +534,19 @@ static void stepUnits(float dt) {
     float air = 0;
     const Act& play = act[i];
     bool mine = held() && starring(i) && cine.kind != C_LINE && cine.kind != C_ZONE; // 이 말의 변화는 장면이 보여 줄 때까지 붙잡아 둔다
+    bool gripped = grab.i == i && alive;
     if (mine && cine.kind == C_SHOCK && i == cine.id[0]) u.pos = u.from;
+    else if (gripped) {
+      u.t = 1, u.land = 9;
+      u.pos = mix3(u.pos, grab.at, 1 - expf(-dt * 24.f));
+      u.lift = toward(u.lift, .58f + .03f * sinf(now * 3.4f), dt, 13);
+    }
     else if (u.t < 1) {
       busy = true;
       u.t = fminf(1, u.t + dt / u.dur);
       float e = u.t * u.t * (3 - 2 * u.t);
       u.pos = mix3(u.from, u.to, e);
-      air = sinf(PI * u.t) * u.hop;
+      air = sinf(PI * u.t) * u.hop, u.lift = u.drop * (1 - u.t * u.t);
       if (u.t >= 1) {
         u.land = 0;
         for (int k = 0; k < 7; k++) {
@@ -516,6 +554,7 @@ static void stepUnits(float dt) {
           smoke(u.to + V3{cosf(a) * .3f, .05f, sinf(a) * .3f}, {cosf(a) * .7f, .12f, sinf(a) * .7f}, {.09f, .07f, .14f}, .12f, .35f, rnd(.4f, .7f), .4f);
         }
         wave(u.to, TEAM[u.team & 1], .5f, .95f);
+        if (u.drop > 0) wave(u.to, {1.f, .74f, .30f}, .6f, 1.35f), sparks(u.to + up(.05f), {1.f, .70f, .28f}, 16, 1.7f, 1.7f, .034f), u.drop = u.lift = 0; // 돌판에 쿵
       }
     }
     if (u.land < 1.2f) busy = true, u.land += dt;
@@ -533,12 +572,12 @@ static void stepUnits(float dt) {
     u.face = toward(u.face, goal, dt, 7);
     float cf = cosf(u.face), sf = sinf(u.face), lx = u.leanX + play.leanX - .13f, lz = u.leanZ + play.leanZ; // .13 = 셰이더가 늘 주는 기울기. 어느 쪽을 보든 화면에서 같은 쪽으로 기운다
     float squash = 1 - .20f * sinf(clampf(u.land * 3.2f, 0, 1) * PI) * expf(-u.land * 2.f);
-    float y = air + u.sel * (.17f + .022f * sinf(now * 3.1f)), dis = clampf(fmaxf(fmaxf(u.dis, play.dis), u.hide), 0, 1.2f);
+    float y = air + u.lift + (grab.other == i ? .10f + .02f * sinf(now * 5) : 0) + u.sel * (.17f + .022f * sinf(now * 3.1f)), dis = clampf(fmaxf(fmaxf(u.dis, play.dis), u.hide), 0, 1.2f);
     V3 at = {u.pos.x + play.off.x, y + play.off.y, u.pos.z + play.off.z};
     y = fmaxf(at.y, 0);
     float real = play.gold < 0 ? u.real : fmaxf(u.real, play.gold), ghost = play.ghost < 0 ? u.ghost : fmaxf(u.ghost, play.ghost);
     Inst& q = instP[nP++];
-    q = {{at.x, at.y, at.z, play.size}, {(float)(u.team & 1), cine.play && cine.kind == C_FINALE && starring(i) ? 2 + real : real, dis, u.phase}, {u.sel + play.glow, u.pick, u.targ, ghost}, {play.yaw + u.face, squash, lx * cf - lz * sf + .13f, lx * sf + lz * cf}};
+    q = {{at.x, at.y, at.z, play.size}, {(float)(u.team & 1), cine.play && cine.kind == C_FINALE && starring(i) ? 2 + real : real, dis, u.phase}, {u.sel + play.glow + (grab.other == i ? .8f : 0), u.pick, u.targ, ghost}, {play.yaw + u.face, squash, lx * cf - lz * sf + .13f, lx * sf + lz * cf}};
     instT[nP - 1] = {{q.pos[0], q.pos[1], q.pos[2], 1}, {q.a[0], q.a[1], fmaxf(q.a[2], 1.2f * (1 - play.tag)), q.a[3]}, {q.b[0], q.b[1], q.b[2], q.b[3]}, {(float)i, 0, 0, 0}};
     stepSeal(u, at, dt, play.tag * (1 - clampf(u.hide, 0, 1)));
     // 바닥: 닿은 그림자 + 팀 색 빛 웅덩이
@@ -574,11 +613,36 @@ static void stepUnits(float dt) {
     }
   }
 }
+/** 집어 든 말과 놓을 자리의 빛 */
+static void drawGrab(float dt) {
+  if (grab.i < 0) return;
+  Unit& u = units[grab.i];
+  busy = true;
+  grab.k = toward(grab.k, 1, dt, 14);
+  float pop = grab.k * (1 + .35f * sinf(PI * grab.k)), show = clampf(u.lift * 2.4f, 0, 1);
+  V3 home = cellPos(u.r, u.c), foot = {u.pos.x, 0, u.pos.z}, gold = {1.f, .74f, .30f}, tc = TEAM[u.team & 1];
+  bool ok = grab.r >= 0, moved = ok && (grab.r != u.r || grab.c != u.c);
+  streak(foot + up(.02f), foot + up(u.lift + .1f), ok ? tc : V3{1.f, .16f, .10f}, .15f, .30f * show);
+  if (moved) decal(home + up(.011f), .62f, tc, .75f * show, 13, 1, now * .5f);
+  if (!ok) return decal(foot + up(.013f), .66f, {1.f, .16f, .10f}, 1.1f * show, 7);
+  V3 p = cellPos(grab.r, grab.c);
+  decal(p + up(.012f), 1.02f * pop, gold, .50f * show, 14, 1, now * .7f), decal(p + up(.014f), .62f, gold, .60f * show * grab.k, 6, 1, now);
+  streak(p, p + up(1.9f), gold, .36f, .16f * show * grab.k);
+  if (rnd() < .35f) spark(p + V3{rnd(-.4f, .4f), .03f, rnd(-.36f, .36f)}, up(rnd(.4f, 1.1f)), gold, rnd(.016f, .032f), rnd(.4f, .8f), 0);
+  if (grab.other < 0) return;
+  V3 o = flat(units[grab.other].pos), a = o + up(.5f), b = home + up(.15f); // 맞바꿀 말이 옮겨 갈 길
+  for (int k = 0; k < 9; k++) {
+    float f = fmodf(k / 9.f + now * .45f, 1.f);
+    glow(mix3(a, b, f) + up(.55f * sinf(PI * f)), .075f, tc, .9f * sinf(PI * f) * show);
+  }
+}
 static void stepScene(float dt) {
-  nD = nQ = nB = nA = nC = 0;
+  nD = nQ = nB = nA = nC = nL = 0;
+  scan = Scan();
   busy = false;
   stepCine(dt);
   stepUnits(dt);
+  drawGrab(dt);
   for (Barrier& b : bars) {
     if (!b.used) continue;
     if (b.keep && b.k == 0) {
@@ -641,6 +705,10 @@ static void lightUniforms(const Prog& p, bool withShadow) {
   glActiveTexture(1), glBindTexture(GL_TEXTURE_2D, envTex);
   glActiveTexture(6), glBindTexture(GL_TEXTURE_2D, tagTex);
 }
+static void scanUniforms(const Prog& p) {
+  const V3* v = &scan.a;
+  for (int i = 0; i < 4; i++) glUniform3f(p.u[U_ScanA + i], v[i].x, v[i].y, v[i].z);
+}
 static void drawPieces(const Prog& p, const M4& vp, float mirror) {
   glUniformMatrix(p.u[U_VP], vp.m), glUniform1f(p.u[U_Mirror], mirror), glUniform1f(p.u[U_Time], now);
   mPiece.draw(nP), mBarrier.draw(nB), mOrn.draw(4), mSeal.draw(nS), mTag.draw(tagTex ? nP : 0), mCrown.draw(nC);
@@ -681,7 +749,7 @@ EXPORT(frame) int frame(float t, float dt) {
   if (refl) {
     glBindFramebuffer(GL_FRAMEBUFFER, rt.reflFbo), glViewport(rt.refl.w, rt.refl.h);
     glClear(0, 0, 0, 0, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    pPiece.use(), lightUniforms(pPiece, true);
+    pPiece.use(), lightUniforms(pPiece, true), scanUniforms(pPiece);
     drawPieces(pPiece, VP, 1);
     glActiveTexture(2), glBindTexture(GL_TEXTURE_2D, rt.refl.id), glGenerateMipmap();
   }
@@ -694,7 +762,7 @@ EXPORT(frame) int frame(float t, float dt) {
   Quad under = {{0, SLAB_Y - SLAB_H, .25f, 6.4f}, {0, 0, 0, 1}, {12, 1, 0, 0}};
   qDecal.draw(&under.pos[0], 1);
   glDisable(GL_BLEND), glDepthMask(1);
-  pBoard.use(), lightUniforms(pBoard, true);
+  pBoard.use(), lightUniforms(pBoard, true), scanUniforms(pBoard);
   glUniformMatrix(pBoard.u[U_VP], VP.m), glUniform1f(pBoard.u[U_Flip], flip);
   glUniform2f(pBoard.u[U_Ext], EXT_X, EXT_Z), glUniform2f(pBoard.u[U_Res], (float)rt.w, (float)rt.h), glUniform1f(pBoard.u[U_ReflOn], refl ? 1.f : 0.f);
   glUniform1i(pBoard.u[U_A], 3), glUniform1i(pBoard.u[U_B], 4), glUniform1i(pBoard.u[U_Refl], 2);
@@ -718,6 +786,11 @@ EXPORT(frame) int frame(float t, float dt) {
   glUniformMatrix(pPart.u[U_VP], VP.m);
   glUniform3f(pPart.u[U_Right], camRight.x, camRight.y, camRight.z), glUniform3f(pPart.u[U_Up], camUp.x, camUp.y, camUp.z);
   qPart.draw(&quads[0].pos[0], nQ);
+  if (nL) {
+    pBeam.use(), scanUniforms(pBeam);
+    glUniformMatrix(pBeam.u[U_VP], VP.m), glUniform1f(pBeam.u[U_Time], now), glUniform3f(pBeam.u[U_Eye], eye.x, eye.y, eye.z);
+    qBeam.draw(&beams[0].pos[0], nL);
+  }
   // 4) 빛 번짐
   glDisable(GL_BLEND), glDisable(GL_DEPTH_TEST);
   glBlit(rt.msFbo, rt.fbo, rt.w, rt.h);
@@ -767,7 +840,7 @@ EXPORT(unit_screen) float* unit_screen() {
     Unit& u = units[i];
     float* o = &unitOut[i * 6];
     o[5] = u.used && !u.gone && (u.flags & F_ALIVE) ? 1.f - clampf(u.dis, 0, 1) : 0.f;
-    float lift = u.sel * .17f + (u.t < 1 ? sinf(PI * u.t) * u.hop : 0);
+    float lift = u.sel * .17f + u.lift + (u.t < 1 ? sinf(PI * u.t) * u.hop : 0);
     V4 a = mul(baseVP, {u.pos.x, lift, u.pos.z + .34f}), b = mul(baseVP, {u.pos.x, lift + 1.19f, u.pos.z - .18f}), c = mul(baseVP, {u.pos.x + 1, lift, u.pos.z + .34f});
     o[0] = a.x / a.w * .5f + .5f, o[1] = .5f - a.y / a.w * .5f;
     o[2] = b.x / b.w * .5f + .5f, o[3] = .5f - b.y / b.w * .5f;

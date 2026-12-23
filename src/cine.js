@@ -136,7 +136,7 @@ export const finaleTimes = (kill, two) => {
  */
 export function finaleSpec(s, evs, me, seat, foe) {
   const index = (id) => s.units.findIndex((u) => u.id === id);
-  const kill = s.winReason === 'chances' ? null : evs.find((e) => e.type === 'execute' && e.hit);
+  const kill = ['chances', 'surrender'].includes(s.winReason) ? null : evs.find((e) => e.type === 'execute' && e.hit);
   const owner = kill ? 1 - s.winner : s.winner; // 드러나는 본체의 주인
   const stars = kill ? [kill.target] : s.units.filter((u) => u.owner === owner && u.alive && s.real[owner].includes(u.id)).map((u) => u.id);
   if (!stars.length || stars.some((id) => index(id) < 0)) return null;

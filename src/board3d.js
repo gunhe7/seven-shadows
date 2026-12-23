@@ -259,6 +259,15 @@ export async function createBoard3D(board, opts) {
       x.set_unit(i, r, c, team, flags);
       dirty = true;
     },
+    /** 배치할 때 마우스로 집어 든 말: at = 마우스 아래의 판 좌표, to = 지금 놓으면 들어갈 칸 (없으면 null), other = 자리를 맞바꿀 말 번호 */
+    hold(i, at, to, other = -1) {
+      x.hold(i, at[0], at[1], to ? to[0] : -1, to ? to[1] : -1, other);
+      dirty = true;
+    },
+    letGo() {
+      x.let_go();
+      dirty = true;
+    },
     /** 명패에 새길 이름들 (말 번호 순서) */
     labels(names) {
       const key = names.join();
@@ -333,9 +342,9 @@ export async function createBoard3D(board, opts) {
       const p = new Float32Array(memory(), x.point(r, c, y), 2);
       return [p[0] * size.cw - size.l, p[1] * size.ch - size.t];
     },
-    /** 상자 비율(0..1) 위치의 바닥 칸과, 그 자리를 덮는 말의 번호 */
-    pick(u, v) {
-      if (!Hinv) return { cell: null, unit: -1, off: 9 };
+    /** 상자 비율(0..1) 위치의 바닥 칸과 판 좌표, 그 자리를 덮는 말의 번호 (skip = 손에 들고 있어 빼고 볼 말) */
+    pick(u, v, skip = -1) {
+      if (!Hinv) return { cell: null, unit: -1, off: 9, at: [0, 0] };
       const px = u * size.bw;
       const py = v * size.bh;
       const [bx, by] = apply(Hinv, px, py);
@@ -351,14 +360,14 @@ export async function createBoard3D(board, opts) {
       let front = -1e9;
       for (let i = 0; i < 32; i++) {
         const q = unitAt(i);
-        if (q.show < 0.5 || q.y < front) continue;
+        if (i === skip || q.show < 0.5 || q.y < front) continue;
         // 발에서 머리까지 이은 굵은 선 안쪽이면 그 말을 누른 것
         const dx = q.hx - q.x;
         const dy = q.hy - q.y;
         const k = Math.max(0.12, Math.min(0.86, ((px - q.x) * dx + (py - q.y) * dy) / (dx * dx + dy * dy)));
         if (Math.hypot(px - q.x - dx * k, py - q.y - dy * k) < q.cell * (0.36 - 0.12 * k)) [unit, front] = [i, q.y];
       }
-      return { cell, unit, off };
+      return { cell, unit, off, at: [bx, by] };
     },
     /** 성능 재기: n장을 연달아 그리고 GPU 가 끝날 때까지 기다린 시간 (장당 ms) */
     bench(n = 60) {

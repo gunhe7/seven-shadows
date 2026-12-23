@@ -1,6 +1,6 @@
 // 화면 부품: 버튼 판 / 이름표 / 육각 홈과 보석 / 본체 증표 / 왕관과 검 표시 / 버튼 그림 / 초상화.
 // 모두 탁자에 놓인 물건을 앞에서 비스듬히 내려다본 모습이라 아래쪽 옆면 두께가 보인다. 한 칸(1.0) = 화면 50px, +z = 보는 쪽.
-// PART 0 판과 이름표, 1 육각, 2 작은 물건, 3 초상화
+// PART 0 판과 이름표, 1 육각, 2 작은 물건, 3 초상화, 4 원판의 자물쇠(바로 위에서 본 모습, 구멍 반지름 = 1.0), 5 잠긴 모드의 자물통과 쇠사슬, 안내 화살표
 // 재질: 3 금, 4 겉망토, 5 어둠, 6 눈, 7 강철, 13 속옷, 20 대리석, 21 칠보, 22 보석, 23 옆면 청동, 24 금판, 25 유리구슬, 26 무쇠, 27 빛
 uniform float uP[12];
 uniform vec3 uTint, uHot;   // 바탕 색, 가장 밝은 색
@@ -129,6 +129,72 @@ float map(vec3 p) {
   }
   return d;
 }
+#elif PART == 4
+// 구슬을 무는 자물쇠. uP: 0 펼쳐진 정도(0 = 구멍 테 속에 접힘), 1 발톱이 닫힌 정도(0 = 활짝), 2 홈의 빛
+float lk() { return mix(.22, 1., uP[0]); }
+vec3 claw(vec3 p) { float s = PI / 3., k = round(atan(p.x, p.y) / s); p.xy = rot(-k * s) * p.xy; return p; }
+float gemAt(vec3 p, float i) { float k = lk(); return cutGem((claw(p) - vec3(0., 1.02 + .235 * k, .10 * k)) / k, false, .085, .115, .05) * k; }
+float map(vec3 p) {
+  gM = 3; gI = 0.; gC = 0.; gQ = p; float d = 1e3, k = lk(), l = length(p.xy) - 1.02, a = atan(p.x, p.y), z = p.z;
+  U(d, box2(vec2(l - .235 * k, z + .06 * k), vec2(.125, .07) * k) - .018 * k, 26);
+  U(d, length(vec2(l - .085 * k, z - .015 * k)) - .044 * k, 3);
+  U(d, length(vec2(l - .385 * k, z - .005 * k)) - .042 * k, 3);
+  U(d, box2(vec2(l - .235 * k, z - .030 * k), vec2(.060, .010) * k), 23);
+  U(d, box2(vec2(l - .235 * k, z - .040 * k), vec2(.020, .010) * k), 27);
+  { float n = 6.2831853 / 42., t = a - round(a / n) * n; U(d, box(vec3((l + 1.02) * sin(t), (l + 1.02) * cos(t) - 1.02 - .440 * k, z + .05 * k), vec3(.040, .040, .05) * k) - .012 * k, 23); }
+  // 발톱 여섯: 마디에서 꺾여 안으로 굽는다
+  vec3 c = (claw(p) - vec3(0., 1.02 + .235 * k, .03 * k)) / k; float o = (1. - uP[1]) * 1.12; vec3 q = c; q.yz = rot(o) * q.yz;
+  float body = smin(cap(q, vec3(0., 0., 0.), vec3(0., -.03, .20), .120, .115), cap(q, vec3(0., -.03, .20), vec3(0., -.25, .31), .115, .100), .05);
+  body = smin(body, cap(q, vec3(0., -.25, .31), vec3(0., -.54, .18), .100, .018), .04);
+  float ridge = cap(q, vec3(0., -.06, .33), vec3(0., -.36, .37), .030, .012);
+  U(d, body * k * .9, 3); U(d, ridge * k * .9, 7);
+  U(d, (length(vec2(length(c.yz) - .02, abs(c.x) - .135)) - .055) * k, 23);
+  U(d, gemAt(p, 0.), 22);
+  return d;
+}
+#elif PART == 5
+// uP: 0 무엇(0 자물통, 1 옆으로 끝없이 이어지는 쇠사슬, 2 안내 화살표), 1 고리가 풀린 정도
+float gemAt(vec3 p, float i) { return uP[0] > 1.5 ? cutGem(p - vec3(0., .02, .055), false, .235, .41, .13) : cutGem(p - vec3(0., .165, .285), false, .085, .11, .06); }
+float link(vec3 p) { return length(vec2(length(vec2(max(abs(p.x) - .20, 0.), p.y)) - .165, p.z)) - .066 - .010 * smoothstep(.05, .0, abs(abs(p.x) - .10)); }
+float map(vec3 p) {
+  gM = 3; gI = 0.; gC = 0.; gQ = p; float d = 1e3;
+  if (uP[0] > 1.5) {
+    // 아래를 가리키는 금 화살촉에 자수정
+    vec2 q = vec2(abs(p.x), p.y) - vec2(.41, .24); float c = max(dot(q, normalize(vec2(.92, -.41))), dot(q, normalize(vec2(.27, .41))));
+    U(d, box2(vec2(max(c + .05, 0.), p.z + .05), vec2(.0, .09)) - .05, 23);
+    U(d, length(vec2(c + .072, p.z - .07)) - .072, 3);
+    U(d, length(vec2(c + .004, p.z + .05)) - .034, 3);
+    U(d, gemAt(p, 0.), 22);
+    return d;
+  }
+  if (uP[0] > .5) {
+    const float P = 1.1; vec3 a = vec3(mod(p.x + P * .5, P) - P * .5, p.y, p.z), b = vec3(mod(p.x, P) - P * .5, p.z, p.y);
+    U(d, link(a) * .85, 26); U(d, link(b) * .85, 26);
+    return d;
+  }
+  // 몸통: 아래로 좁아지는 무쇠 방패에 금테를 두 겹
+  vec3 b = p - vec3(0., -.36, 0.); float w = 1. + .16 * smoothstep(.15, -.80, b.y), c = cbox(vec2(b.x * w, b.y), vec2(.82, .68), vec2(.27, .27)) * .9; gC = c;
+  U(d, box2(vec2(max(c + .06, 0.), p.z + .06), vec2(.0, .20)) - .05, 23);
+  U(d, length(vec2(c + .075, p.z - .25)) - .082, 3);
+  U(d, length(vec2(c + .215, p.z - .255)) - .026, 3);
+  U(d, length(vec2(c - .004, p.z + .06)) - .040, 3);
+  { vec2 q = abs(b.xy * vec2(w, 1.)) - vec2(.50, .35); U(d, length(vec3(q, p.z - .245)) - .062, 3); }
+  // 가운데 육각 금판과 빛이 새는 열쇠 구멍
+  { vec2 q = b.xy + vec2(0., .035); float h = hexd(q, .285), k = min(length(q - vec2(0., .055)) - .082, max(abs(q.x) - .030 - .10 * max(-q.y, 0.), max(q.y - .05, -q.y - .165)));
+    U(d, max(max(c + .06, abs(p.z - .10) - .15), -max(k, .20 - p.z)), 26);
+    U(d, max(max(h, abs(p.z - .26) - .055) - .010, -max(k, .20 - p.z)), 24);
+    U(d, length(vec2(h + .010, p.z - .315)) - .040, 3);
+    U(d, max(abs(k) - .016, abs(p.z - .322) - .012), 3);
+    U(d, max(k - .02, abs(p.z - .215) - .010), 27); }
+  // 위 귀의 보석과 물림쇠
+  { vec2 q = abs(p.xy - vec2(0., .165)); float g = (q.x * .125 + q.y * .10 - .0125) / .160; U(d, box2(vec2(g, p.z - .27), vec2(.012, .05)) - .018, 3); U(d, gemAt(p, 0.), 22); }
+  // 고리: 굵은 강철, 목에는 금 고리
+  { vec3 h = p - vec3(0., .34 + .34 * uP[1], 0.); h.x += .45; h.xz = rot(.62 * uP[1]) * h.xz; h.x -= .45;
+    float arc = h.y > 0. ? length(vec2(length(h.xy) - .45, h.z)) : length(vec2(abs(h.x) - .45, h.z)); float low = h.x > 0. ? .06 + .3 * (1. - uP[1]) : .70;
+    U(d, max(arc - .118, -h.y - low), 7);
+    vec2 n = vec2(length(vec2(abs(p.x) - .45, p.z)) - .135, p.y - .335); U(d, length(n * vec2(1., .8)) - .050, 3); }
+  return d;
+}
 #else
 // 초상화: 깊은 육각 벽감에서 두건 그림자가 몸을 내민다. uP: 0 고개 방향(1 오른쪽, -1 왼쪽)
 const float FR = 1.17;
@@ -226,12 +292,22 @@ Mat material(vec3 p, vec3 n, int m, float i) {
     if (uP[0] == 2.) r.emit = r.emit * 1.35 + uTint * .22;
 #elif PART == 2
     if (uP[1] > .5) r.emit *= .10;
+#elif PART == 4
+    r.emit *= .45 + 1.1 * uP[2];
 #endif
   } else if (m == 25) {
     // 유리구슬: 속의 푸른 성운과 가장자리 빛
     vec3 q = gQ * 3.4; float w = fbm(q + 2.), v = fbm(q * 1.4 + w * 2.4), e = pow(1. - nv, 2.4);
     r.alb = vec3(.02, .03, .09); r.rough = .03; r.coat = 1.; r.emit = mix(vec3(.004, .010, .085), vec3(.05, .22, .95), smoothstep(.40, .66, v)) * (1. - .80 * e) * .90 + vec3(.40, .22, 1.) * smoothstep(.52, .72, w) * .55 + vec3(.20, .42, 1.) * e * .55;
   } else if (m == 27) { r.alb = vec3(.05, .03, .12); r.rough = .2; r.emit = vec3(.20, .09, .55) * (uP[0] == 3. ? .05 : .12); }
+#if PART == 5
+  if (m == 27) r.emit = vec3(.95, .42, 2.1) * (uP[1] > .5 ? .25 : 1.);
+  if (m == 22) r.emit *= 1.5;
+  if (m == 26) { r.alb *= uP[0] > .5 ? 1.5 : .62; r.rough = .26 + .16 * f; }
+#endif
+#if PART == 4
+  if (m == 27) r.emit = mix(vec3(.30, .12, .9), vec3(1.6, .85, .30), min(uP[2], 1.)) * (.10 + 1.15 * uP[2]);
+#endif
   else if (m == 4 || m == 13) {
     // 벨벳 망토: 비스듬히 볼수록 결이 밝다
     float nap = fbm(gQ * vec3(8., 5., 8.)), s = pow(1. - nv, 2.); float br = smoothstep(.03, .0, star4(fract(vec2(atan(gQ.x, gQ.z) * 2.2, gQ.y * 3.4) + .5 * floor(gQ.y * 3.4)) - .5, .34)); r.alb = uTint * mix(.10, .42, nap) * (m == 13 ? .35 : 1.) * (1. + .9 * br) + uHot * s * .16 * (.3 + .9 * nap); r.rough = .72; r.bump = .0030; r.seed = vec3(26.);

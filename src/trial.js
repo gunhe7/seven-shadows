@@ -1,0 +1,243 @@
+// 단계 모드: 처음 하는 사람이 규칙을 하나씩 직접 해 보며 익히는 여섯 단계 (DOM 의존성 없음, tools/test-trial.mjs 로 시험).
+// 1~5단계는 정해 둔 판에서 안내대로 둔다. 상대도 대본대로 움직인다. 6단계는 작은 판에서 쉬운 컴퓨터와 끝까지 겨룬다.
+// 모두 깨면 경쟁전과 빠른 대전이 열린다. 어디까지 깼는지는 rank.js 의 trial 칸에 적는다.
+import { CONFIG } from './config.js';
+import { createGame, getUnit, aliveUnits } from './state.js';
+import { beginPlay, legalMoves } from './rules.js';
+import { decide, probabilities } from './ai.js';
+
+const ME = 0;
+const FOE = 1;
+
+/**
+ * 정해 둔 판. mine / foe = { A1: [r, c] }, real = 내 본체, target = 상대 본체 (판에 없는 이름 = 이미 쓰러진 본체)
+ * shown = 정체가 드러난 말, wheel = 첫 턴이 시작된 뒤의 원판 (0번이 12시), hand / deck = 내 구슬 (deck 의 마지막이 먼저 나온다)
+ */
+function scene({ mine, foe, real, target, shown = [], wheel = [], hand = [], deck = [] }) {
+  const s = createGame('ai');
+  const unit = (owner) => ([id, [r, c]]) => ({ id, owner, r, c, alive: true, exposed: shown.includes(id), smokeUntil: -1, tracked: null });
+  s.units = [...Object.entries(mine).map(unit(ME)), ...Object.entries(foe).map(unit(FOE))];
+  s.real = [real, target];
+  let n = 0;
+  const card = (type, p = ME) => ({ uid: `${p}-t${n++}`, type });
+  s.cards[ME] = { deck: deck.map((t) => card(t)), hand: hand.map((t) => card(t)), discard: [] };
+  s.cards[FOE] = { deck: ['sonar', 'smoke', 'swap', 'barrier'].map((t) => card(t, FOE)), hand: [], discard: [] };
+  const w = Array.from({ length: CONFIG.WHEEL_SLOTS }, (_, i) => (wheel[i] ? { card: { uid: `n-t${n++}`, type: wheel[i] }, by: null } : null));
+  s.wheel = [...w.slice(1), w[0]]; // 첫 턴이 시작되며 한 칸 돌아 제자리로 온다
+  s.blue = ME;
+  beginPlay(s);
+  return s;
+}
+
+/** 다음에 뽑을 구슬을 정해 둔다 */
+const onTop = (s, type) => {
+  const { deck } = s.cards[ME];
+  const i = deck.findIndex((c) => c.type === type);
+  if (i >= 0) deck.push(...deck.splice(i, 1));
+};
+const move = (unitId, r, c) => ({ type: 'move', unitId, r, c });
+const END = { type: 'end' };
+
+/**
+ * 단계 하나: name 이름, brief 목록에 적을 한마디, art 그림, goal 목표, learned 끝나고 보여 줄 배운 것, dim 아직 배우지 않아 흐리게 둘 곳,
+ * steps: { label 할 일 목록의 글, todo 지금 할 일(안내 띠), why 설명, want 받아 주는 행동들, after 행동 뒤에 할 일, foe 이어지는 상대 차례의 대본 }
+ * want: { type, unit, to, attacker, target, card, slot, params } 적은 것만 맞춰 본다. hint = 화살표가 가리킬 곳을 따로 정할 때
+ */
+export const STAGES = [
+  {
+    name: '말 움직이기',
+    art: 'trial-step.webp',
+    brief: '한 칸씩 옮기고 턴 넘기기',
+    goal: '내 말을 옮기고 턴을 넘겨 보세요.',
+    learned: ['말은 맞닿은 칸으로 한 칸씩 움직입니다', '한 칸에 AP 1개, AP는 턴마다 2개씩 찹니다', '할 일이 없으면 턴 종료를 누릅니다'],
+    dim: ['dock', 'execute', 'draw', 'use', 'memo'],
+    make: () => scene({ mine: { A1: [6, 4], A2: [7, 2], A3: [7, 6] }, real: ['A2', 'A3'], foe: { B1: [1, 4], B2: [0, 2], B3: [0, 6] }, target: ['B2', 'B3'] }),
+    steps: [
+      { label: 'A1을 한 칸 옮기기', todo: '내 말 <b>A1</b>을 누르고, 빛나는 칸을 누르세요.', why: '말은 맞닿은 여섯 칸 가운데 빈칸으로 한 칸씩 움직입니다.', want: [{ type: 'move', unit: 'A1' }] },
+      { label: 'A1을 한 칸 더 옮기기', todo: '<b>A1</b>을 한 칸 더 옮기세요.', why: '판 아래의 보라색 보석이 AP입니다. 한 칸에 하나씩 씁니다. 다 쓰면 상대 차례로 넘어갑니다.', want: [{ type: 'move', unit: 'A1' }], foe: [move('B1', 2, 4)] },
+      { label: 'A2를 옮기기', todo: 'AP가 다시 2개 찼습니다. 이번에는 <b>A2</b>를 옮기세요.', why: 'AP는 내 차례마다 2개씩 새로 찹니다. 남겨도 다음 턴으로 넘어가지 않습니다.', want: [{ type: 'move', unit: 'A2' }] },
+      { label: '턴 종료', todo: '<b>턴 종료</b>를 눌러 차례를 넘기세요.', why: 'AP가 남아 있어도 언제든 차례를 넘길 수 있습니다.', want: [{ type: 'end' }] },
+    ],
+  },
+  {
+    name: '처형하기',
+    art: 'trial-strike.webp',
+    brief: '맞닿은 본체를 쓰러뜨리기',
+    goal: '정체가 드러난 본체 B1과 B2를 모두 처형하세요.',
+    learned: ['상대 본체 둘을 처형하면 이깁니다', '맞닿은 상대 말만 처형할 수 있습니다', '처형은 한 턴에 한 번, 한 판에 네 번까지입니다'],
+    dim: ['dock', 'draw', 'use', 'memo'],
+    make: () => scene({ mine: { A1: [5, 4], A2: [7, 3], A3: [7, 6] }, real: ['A2', 'A3'], foe: { B1: [3, 4], B2: [3, 6], B3: [1, 3], B4: [0, 6] }, target: ['B1', 'B2'], shown: ['B1', 'B2'] }),
+    steps: [
+      { label: 'B1 옆으로 가기', todo: '<b>A1</b>을 상대 본체 <b>B1</b>의 바로 옆 칸으로 옮기세요.', why: '왕관이 떠 있는 말이 상대 본체입니다. 처형하려면 먼저 맞닿아야 합니다.', want: [{ type: 'move', unit: 'A1', to: [[4, 4]] }] },
+      { label: 'B1 처형하기', todo: '<b>처형</b> 버튼을 누르세요.', why: '처형에는 AP가 들지 않습니다. 대신 한 판에 네 번뿐입니다.', want: [{ type: 'execute', attacker: 'A1', target: 'B1' }] },
+      { label: 'B2 쪽으로 가기', todo: '남은 AP로 <b>A1</b>을 <b>B2</b> 쪽으로 옮기세요.', why: '처형은 한 턴에 한 번만 할 수 있습니다. 다음 본체는 다음 턴에 노립니다.', want: [{ type: 'move', unit: 'A1', to: [[4, 5]] }], foe: [move('B2', 2, 6)] },
+      { label: 'B2 따라잡기', todo: 'B2가 달아났습니다. <b>A1</b>을 다시 옆으로 붙이세요.', why: '본체를 들키면 이렇게 쫓기게 됩니다. 내 본체도 마찬가지입니다.', want: [{ type: 'move', unit: 'A1', to: [[3, 5]] }] },
+      { label: 'B2 처형하고 이기기', todo: '<b>처형</b> 버튼을 눌러 마지막 본체를 쓰러뜨리세요.', why: '상대 본체 둘을 모두 처형하면 바로 이깁니다.', want: [{ type: 'execute', attacker: 'A1', target: 'B2' }] },
+    ],
+  },
+  {
+    name: '본체 찾기',
+    art: 'guide-scan.webp',
+    brief: '구슬로 진짜를 가려내기',
+    goal: '숨어 있는 마지막 본체를 구슬로 찾아 처형하세요.',
+    learned: ['12시에 온 구슬은 그 턴에 쓸 수 있습니다', '정보 구슬의 결과는 나만 봅니다', '넓게 살핀 뒤 한 말씩 좁혀 갑니다'],
+    dim: ['draw', 'tray', 'pouch'],
+    make: () =>
+      scene({
+        mine: { A1: [6, 5], A2: [7, 2], A3: [7, 6] }, real: ['A2', 'A3'],
+        foe: { B1: [2, 2], B2: [2, 4], B3: [2, 6], B4: [0, 3], B5: [0, 5] }, target: ['B3', 'B6'],
+        wheel: ['lineScan', 'smoke', 'sonar', 'swap', 'zoneScan', 'pinpoint', 'barrier'],
+      }),
+    steps: [
+      { label: '라인 스캔으로 한 줄 살피기', todo: '<b>라인 스캔</b>을 누르고, B1, B2, B3이 있는 가로줄을 누르세요.', why: '원판 12시에 온 구슬이 이번 턴에 쓸 수 있는 능력입니다. 라인 스캔은 한 줄에 본체가 있는지 알려 줍니다.', want: [{ type: 'activate', params: { axis: 'row', index: 2 } }] },
+      { label: 'B3 쪽으로 두 칸 가기', todo: '이 줄에 본체가 있습니다! <b>A1</b>을 가장 가까운 <b>B3</b> 쪽으로 옮기세요.', why: '셋 가운데 하나가 본체입니다. 확인하는 동안 미리 다가가 둡니다.', want: [{ type: 'move', unit: 'A1', to: [[5, 5]] }] },
+      { same: true, todo: '<b>A1</b>을 한 칸 더 옮기세요.', why: '아직 맞닿지 않아도 됩니다. 다음 턴에 붙을 수 있으면 충분합니다.', want: [{ type: 'move', unit: 'A1', to: [[4, 6]] }], foe: [move('B5', 1, 5)] },
+      { label: '정밀 판별로 B3 확인하기', todo: '<b>정밀 판별</b>을 누르고 <b>B3</b>을 누르세요.', why: '정밀 판별은 말 하나가 본체인지 정확히 알려 줍니다.', want: [{ type: 'activate', params: { target: 'B3' } }] },
+      { label: 'B3 옆으로 가기', todo: 'B3이 본체입니다! <b>A1</b>을 바로 옆 칸으로 옮기세요.', why: '확신이 있을 때 처형해야 네 번뿐인 기회를 아낍니다.', want: [{ type: 'move', unit: 'A1', to: [[3, 6], [3, 5]] }] },
+      { label: 'B3 처형하기', todo: '<b>처형</b> 버튼을 누르세요.', why: '빗나가면 분신만 사라지고 내 턴이 끝납니다.', want: [{ type: 'execute', attacker: 'A1', target: 'B3' }] },
+    ],
+  },
+  {
+    name: '구슬 다루기',
+    art: 'trial-orb.webp',
+    brief: '뽑고, 버리고, 원판에 끼우기',
+    goal: '새 구슬을 뽑아 원판에 끼우고, 내 차례에 써 보세요.',
+    learned: ['주머니를 누르면 구슬을 뽑습니다 (AP 2)', '원판에 끼운 구슬은 턴마다 한 칸씩 12시로 다가옵니다', '보유 구슬이 6개로 차면 주머니에 끌어다 버립니다 (AP 없음)'],
+    dim: ['execute', 'memo'],
+    make: () =>
+      scene({
+        mine: { A1: [6, 4], A2: [7, 2], A3: [7, 6] }, real: ['A2', 'A3'],
+        foe: { B1: [2, 2], B2: [2, 4], B3: [2, 6], B4: [1, 5] }, target: ['B2', 'B4'],
+        wheel: [null, 'lineScan', 'sonar', null, 'swap', null, 'smoke'],
+        hand: ['barrier', 'smoke', 'sonar', 'swap', 'tracker', 'compare'], deck: ['remoteSwap', 'zoneScan', 'swap', 'scan'],
+      }),
+    steps: [
+      { label: '구슬 하나 버리기', todo: '필요 없는 구슬을 하나 골라 아래의 <b>주머니</b>로 끌어다 놓으세요.', why: '보유 구슬이 6개로 가득 차면 새로 뽑을 수 없습니다. 버리는 데는 AP가 들지 않습니다.', want: [{ type: 'toss' }], hint: 'barrier', after: (s) => onTop(s, 'scan') },
+      { label: '주머니에서 구슬 뽑기', todo: '<b>주머니</b>를 눌러 구슬을 하나 뽑으세요.', why: '뽑기에는 AP 2개, 한 턴의 AP를 모두 씁니다. 무엇이 나올지는 알 수 없습니다.', want: [{ type: 'draw' }], foe: [move('B4', 1, 6)] },
+      { label: '스캔을 원판에 끼우기', todo: '새로 얻은 <b>스캔</b>을 빛나는 구멍에 끌어다 놓으세요.', why: '원판은 턴마다 한 칸씩 돕니다. 이 구멍은 두 턴 뒤, 바로 내 다음 차례에 12시로 옵니다.', want: [{ type: 'load', card: 'scan', slot: 5 }], foe: [move('B1', 3, 2)] },
+      { label: '스캔 쓰기', todo: '<b>스캔</b>을 누르고, 살펴볼 상대 말 셋을 고르세요.', why: '스캔은 고른 셋 가운데 본체가 있는지 알려 줍니다. 쓴 구슬은 원판에 남아 계속 돕니다.', want: [{ type: 'activate', test: (p) => Array.isArray(p.ids) }], hint: ['B1', 'B2', 'B3'] },
+    ],
+  },
+  {
+    name: '본체 숨기기',
+    art: 'trial-hide.webp',
+    brief: '치환과 연막으로 속이기',
+    goal: '들켜 버린 내 본체를 치환과 연막으로 숨기세요.',
+    learned: ['치환은 맞닿은 두 말의 정체를 바꿉니다', '바꾸는 척만 해서 속일 수도 있습니다', '연막은 상대의 정보 구슬을 속입니다'],
+    dim: ['execute', 'draw', 'tray', 'pouch', 'memo'],
+    make: () =>
+      scene({
+        mine: { A1: [6, 4], A2: [7, 4], A3: [8, 1], A4: [7, 7] }, real: ['A1', 'A3'], shown: ['A1'],
+        foe: { B1: [4, 4], B2: [1, 2], B3: [1, 6], B4: [0, 4] }, target: ['B2', 'B3'],
+        wheel: ['swap', 'lineScan', 'zoneScan', 'sonar', 'barrier', 'smoke', 'tracker'],
+      }),
+    steps: [
+      { label: 'A1과 A2를 치환하기', todo: '<b>치환</b>을 누르고 <b>A1</b>, <b>A2</b>를 차례로 고른 뒤 <b>진짜로 바꾸기</b>를 누르세요.', why: '내 본체 A1의 정체가 들켰고 B1이 노리고 있습니다. 옆에 있는 분신과 정체를 바꾸면 A2가 본체가 됩니다.', want: [{ type: 'activate', test: (p) => p.real === true && [p.a, p.b].sort().join() === 'A1,A2' }], no: (a) => (a.type === 'activate' && a.params?.real === false ? '이번에는 진짜로 바꿔 보세요' : '') },
+      { label: '턴 종료하고 지켜보기', todo: '이제 진짜는 <b>A2</b>입니다. <b>턴 종료</b>를 누르고 상대의 수를 지켜보세요.', why: '상대는 진짜로 바꿨는지, 바꾸는 척만 했는지 알 수 없습니다.', want: [{ type: 'end' }], foe: [move('B1', 5, 4), { type: 'execute', attacker: 'B1', target: 'A1' }] },
+      { label: 'A2에 연막 씌우기', todo: '상대가 가짜를 처형했습니다! <b>연막</b>을 누르고 본체 <b>A2</b>를 누르세요.', why: '연막 속의 말은 3턴 동안 상대의 정보 구슬에 분신으로 보입니다.', want: [{ type: 'activate', params: { unit: 'A2' } }] },
+    ],
+  },
+  {
+    name: '실전',
+    art: 'guide-camp.webp',
+    brief: '쉬운 컴퓨터와 끝까지 겨루기',
+    goal: '쉬운 컴퓨터를 이기세요. 말은 8개씩, 시간 제한은 없습니다.',
+    learned: ['이제 모든 규칙을 직접 써 봤습니다'],
+    free: true,
+    make: () => createGame('ai', Math.random, 8),
+  },
+];
+
+const same = (a, b) => (Array.isArray(b) ? Array.isArray(a) && b.every((x, i) => same(a[i], x)) : a === b);
+/** 행동 a 가 받아 줄 행동 w 에 맞는지. s = 행동하기 전의 판 */
+export function fits(w, a, s) {
+  if (w.type !== a.type) return false;
+  if (w.unit && a.unitId !== w.unit) return false;
+  if (w.to && !w.to.some((t) => same([a.r, a.c], t))) return false;
+  if (w.attacker && a.attacker !== w.attacker) return false;
+  if (w.type === 'execute' && w.target && a.target !== w.target) return false;
+  if (w.card && s.cards[ME].hand.find((c) => c.uid === a.uid)?.type !== w.card) return false;
+  if (w.slot !== undefined && a.slot !== w.slot) return false;
+  if (w.params && !Object.entries(w.params).every(([k, v]) => same(a.params?.[k], v))) return false;
+  if (w.test && !w.test(a.params || {})) return false;
+  return true;
+}
+
+/** 단계를 연다: { state, run }. n = 1부터 */
+export function openStage(n) {
+  const stage = STAGES[n - 1];
+  const state = stage.make();
+  state.trial = n;
+  let script = [];
+  const run = {
+    n,
+    stage,
+    step: 0,
+    done: false,
+    /** 지금 할 일 (자유롭게 두는 단계면 null) */
+    now: () => (stage.free || run.done ? null : stage.steps[run.step]),
+    /** 지금 받아 줄 수 있는 행동인지 */
+    ok: (a, s = state) => !run.now() || run.now().want.some((w) => fits(w, a, s)),
+    /** 받아 줄 수 없으면 까닭, 있으면 '' */
+    refuse(a, s = state) {
+      if (run.ok(a, s)) return '';
+      const st = run.now();
+      return st.no?.(a) || `지금은 이렇게 해 보세요: ${st.todo.replace(/<[^>]+>/g, '')}`;
+    },
+    /** 받아 준 행동을 실제로 한 뒤에 부른다 */
+    advance(s = state) {
+      const st = run.now();
+      if (!st) return;
+      st.after?.(s);
+      script = [...(st.foe || [])];
+      run.step++;
+      run.done = run.step >= stage.steps.length;
+    },
+    /** 상대의 다음 수. 대본이 끝났으면 턴을 넘긴다. 대본이 없는 단계는 ai 가 정한다 */
+    foe: (ai, s) => (stage.free ? easyDecide(ai, s) : script.shift() || END),
+  };
+  return { state, run };
+}
+
+/** 화살표가 가리킬, 옮기기 좋은 칸: 정해 둔 칸, 없으면 상대 쪽으로 한 칸 */
+export function moveHint(s, w) {
+  if (w.to) return w.to[0];
+  const u = getUnit(s, w.unit);
+  const best = legalMoves(s, w.unit).sort((a, b) => a.r - b.r || Math.abs(a.c - 4) - Math.abs(b.c - 4))[0];
+  return best ? [best.r, best.c] : [u.r, u.c];
+}
+
+// -- 6단계의 쉬운 컴퓨터 ---------------------------
+// 원래의 추리 AI 에게 수를 물어본 뒤, 절반쯤은 엉뚱하게 두거나 그냥 지나친다. 확실한 본체는 가끔 놓친다.
+const EASY = { WANDER: 0.7, SKIP_INFO: 0.65, SKIP_SURE: 0.55, PROBE: 0.3 };
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+export function easyDecide(ai, s) {
+  const a = decide(ai, s);
+  if (s.phase !== 'play') return a;
+  if (a.type === 'execute') {
+    const sure = (probabilities(ai, s).get(a.target) || 0) > 0.99;
+    if (Math.random() < (sure ? EASY.SKIP_SURE : 1 - EASY.PROBE)) return END;
+    return a;
+  }
+  if (a.type === 'activate' && Math.random() < EASY.SKIP_INFO) return { type: 'skip' };
+  if (a.type === 'move' && Math.random() < EASY.WANDER) {
+    const moves = aliveUnits(s, ai.me).flatMap((u) => legalMoves(s, u.id).map((m) => move(u.id, m.r, m.c)));
+    if (moves.length) return pick(moves);
+  }
+  return a;
+}
+
+/** 6단계에서 지금 도움이 될 한마디 (판의 상황으로 고른다). u = 화면이 아는 것 { step: 세팅 단계 } */
+export function freeTip(s, u = {}) {
+  if (s.phase === 'setup') return u.step === 'real' ? ['본체 고르기', '본체 둘을 고르세요. 서로 떨어져 있고 상대에게서 먼 말이 안전합니다.'] : ['말 배치', '말을 끌어서 놓으세요. 몇 개는 앞으로 보내 공격하고, 뒤에는 숨을 말을 남겨 두세요.'];
+  if (s.phase === 'placement') return ['구슬 놓기', '칸의 숫자는 몇 턴 뒤에 12시로 오는지입니다. 숫자 색이 파란 칸은 내가, 빨간 칸은 상대가 쓰게 됩니다.'];
+  if (s.phase !== 'play') return ['끝', ''];
+  if (s.current !== ME) return ['상대 차례', '상대가 어떤 구슬을 쓰는지, 어느 말이 달아나는지 눈여겨보세요.'];
+  const near = aliveUnits(s, ME).some((a) => legalMoves(s, a.id).length) && s.ap > 0;
+  if (s.armed) return ['12시 구슬', '이번 턴에 쓸 수 있는 구슬이 왔습니다. 정보 구슬이면 먼저 쓰고, 결과를 보고 움직이세요.'];
+  if (s.cards[ME].hand.length >= CONFIG.HAND_MAX) return ['보유 구슬이 가득 찼습니다', '필요 없는 구슬은 주머니로 끌어다 버리세요. AP가 들지 않습니다.'];
+  if (s.log.some((e) => e.type === 'scan' && e.player === ME && e.turn === s.turn)) return ['단서 정리', '메모 버튼을 누르고 상대 말을 누르면 표시를 남길 수 있습니다. 의심 가는 말에 적어 두세요.'];
+  if (s.turn <= 4 && near) return ['앞으로', '말 두세 개를 상대 쪽으로 보내 두세요. 맞닿아야 처형할 수 있습니다.'];
+  if (!s.cards[ME].hand.length) return ['구슬 뽑기', '주머니를 눌러 구슬을 뽑아 두면 원판을 내게 유리하게 바꿀 수 있습니다.'];
+  return ['판단', '처형은 네 번뿐입니다. 본체가 둘이니 두 번까지는 빗나가도 됩니다.'];
+}

@@ -84,6 +84,27 @@ const SCENES = {
     size: [640, 800], eye: [-0.25, 2.2, 5.0], at: [-0.25, 0.66, 0], fov: 33, bg: [0.62, 0.32, 1.5],
     units: [[4, 4, BLUE, REAL | FLAG.smoked]], wait: 3, after: puffs, pts: { t: [4, 4, 1.85] },
   },
+  // 단계 모드: 홈의 카드와 단계 그림 (이름표 없이 가로로 길게)
+  trial: {
+    size: [960, 600], eye: [-0.2, 3.3, 7.0], at: [-0.2, 0.42, 0.1], fov: 34, bg: [0.5, 0.33, 1.35],
+    units: [[6, 2, BLUE, A | FLAG.selected], [2, 6, RED, REAL]],
+    marks: [[5, 2], [5, 3], [4, 4], [3, 4], [3, 5]].map(([r, c]) => ({ r, c, kind: MARK.target, team: BLUE })), pts: {},
+  },
+  'trial-step': {
+    size: [720, 420], eye: [0.2, 3.0, 5.2], at: [0.2, 0.18, 0.05], fov: 30, bg: [0.42, 0.33, 1.5],
+    units: [[4, 4, BLUE, A | FLAG.selected]],
+    marks: [[4, 5], [4, 3], [3, 3], [3, 4], [5, 3], [5, 4]].map(([r, c]) => ({ r, c, kind: MARK.target, team: BLUE })), pts: {},
+  },
+  'trial-strike': {
+    size: [720, 420], eye: [-0.75, 2.1, 4.9], at: [-0.75, 0.52, 0], fov: 27, bg: [0.38, 0.32, 1.6],
+    units: [[4, 3, BLUE, A], [4, 4, RED, REAL | FLAG.targetable]], pts: {},
+  },
+  'trial-hide': {
+    size: [720, 420], eye: [-0.75, 2.1, 4.9], at: [-0.75, 0.52, 0], fov: 27, bg: [0.4, 0.32, 1.6],
+    units: [[4, 3, BLUE, REAL], [4, 4, BLUE, A]], marks: [[4, 3], [4, 4]].map(([r, c]) => ({ r, c, kind: MARK.preview, team: BLUE })),
+    run: (b) => [3, 4].forEach((c) => b.burst(4, c, 2, BLUE)), wait: 0.42, pts: {},
+  },
+  'trial-orb': { size: [720, 420], eye: [0.25, 4.1, 5.9], at: [0.25, -0.12, 0.15], fov: 30, bg: [0.42, 0.3, 1.5], units: [], after: orbTrail, pts: {} },
   // 내 턴: 구슬 뽑기 / 원판에 놓기 (구슬과 원판은 게임에서 쓰는 그림)
   pouch: { size: [480, 920], eye: [0.25, 4.1, 5.9], at: [0.25, -0.12, 0.15], fov: 41, bg: [0.42, 0.3, 1.5], units: [], after: drawOrb, pts: {} },
   socket: { size: [480, 920], eye: [0.25, 4.1, 5.9], at: [0.25, -0.12, 0.15], fov: 41, bg: [0.42, 0.3, 1.5], units: [], after: loadOrb, pts: {} },
@@ -147,6 +168,40 @@ function drawOrb(g, w, h) {
   orb(g, 'swap', x, y, d);
   g.globalCompositeOperation = 'lighter';
   for (let i = 0; i < 46; i++) halo(g, x + (rnd() - 0.5) * w * 0.8, h * (0.1 + rnd() * 0.7), 2 + rnd() * 5, [[0, i % 3 ? 'rgba(190,160,255,0.95)' : 'rgba(255,205,120,0.95)'], [1, 'rgba(120,60,255,0)']]);
+  g.globalCompositeOperation = 'source-over';
+}
+/** 주머니에서 나온 구슬이 포물선을 그리며 원판의 빈 구멍으로 날아간다 */
+function orbTrail(g, w, h) {
+  g.fillStyle = 'rgba(6,3,16,0.4)', g.fillRect(0, 0, w, h);
+  const bw = w * 0.56;
+  const bh = (bw * 330) / 480;
+  const [bx, by] = [-w * 0.03, h * 0.36];
+  const [mx, my] = [bx + bw / 2, by + bh * 0.2];
+  const S = h * 1.22;
+  const [ox, oy] = [w * 0.49, h * 0.1];
+  const at = ([x, y, d]) => [ox + (x / 1254) * S, oy + (y / 1254) * S, (d / 1254) * S];
+  g.save(), g.globalCompositeOperation = 'screen';
+  halo(g, mx, by + bh * 0.6, w * 0.4, [[0, 'rgba(130,80,255,0.6)'], [1, 'rgba(60,20,160,0)']]);
+  g.restore();
+  g.save(), g.shadowColor = 'rgba(120,70,255,0.8)', g.shadowBlur = 30, g.drawImage(wheel, ox, oy, S, S), g.restore();
+  ['', 'zoneScan', 'chain', 'smoke', 'swap', 'pinpoint', 'lineScan'].forEach((t, i) => t && orb(g, t, ...at(HOLES[i]).map((v, k) => (k === 2 ? v * 0.96 : v))));
+  g.drawImage(bag, 480, 660, 480, 330, bx, by, bw, bh);
+  const [hx, hy, hd] = at(HOLES[0]);
+  g.globalCompositeOperation = 'screen';
+  halo(g, mx, my, w * 0.16, [[0, 'rgba(255,196,110,0.8)'], [1, 'rgba(255,140,40,0)']]);
+  halo(g, hx, hy, hd * 0.8, [[0.3, 'rgba(120,200,255,0.55)'], [1, 'rgba(40,120,255,0)']]);
+  const pos = (t) => [mx + (hx - mx) * t, my + (hy - my) * t - Math.sin(Math.PI * t) * h * 0.34];
+  for (let i = 0; i < 60; i++) {
+    const t = i / 60;
+    const [x, y] = pos(t * 0.6);
+    halo(g, x + (rnd() - 0.5) * 9, y + (rnd() - 0.5) * 9, 5 + 26 * t, [[0, `rgba(110,180,255,${0.05 + 0.2 * t})`], [1, 'rgba(60,90,255,0)']]);
+  }
+  const [x, y] = pos(0.6);
+  halo(g, x, y, hd * 0.95, [[0.35, 'rgba(110,180,255,0.75)'], [1, 'rgba(40,90,255,0)']]);
+  g.globalCompositeOperation = 'source-over';
+  orb(g, 'scan', x, y, hd * 1.02);
+  g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 40; i++) halo(g, w * rnd() * 0.75, h * (0.05 + rnd() * 0.6), 2 + rnd() * 4, [[0, i % 3 ? 'rgba(190,160,255,0.9)' : 'rgba(255,205,120,0.9)'], [1, 'rgba(120,60,255,0)']]);
   g.globalCompositeOperation = 'source-over';
 }
 /** 원판 위쪽을 크게: 빈 구멍 하나와 그 위에 떠 있는 구슬 */

@@ -81,6 +81,24 @@ vec3 bump(vec3 N, vec3 P, float h, float k){
 )"
 
 // ---------------------------------------------------------------- 돌 무늬 굽기 (시작할 때 한 번)
+// 라인 스캔의 레이저: 빛의 막이 닿은 자리를 물체의 굴곡 그대로 따라가는 밝은 선과, 지나간 자리에 남는 등고선
+// uScanA = 나아가는 쪽(x, z)과 지금 자리, uScanB = 줄 가운데와 반폭, uScanC = 선의 빛, uScanD = 자취의 빛
+#define SCAN_FN R"(
+uniform vec3 uScanA,uScanB,uScanC,uScanD;
+vec3 scanLight(vec3 p,vec3 N){
+  if(dot(uScanC+uScanD,vec3(1.))<.002) return vec3(0.);
+  float x=dot(p.xz,uScanA.xy), s=x-uScanA.z, l=dot(p.xz,vec2(-uScanA.y,uScanA.x))-uScanB.x, e=abs(s), w=max(fwidth(x),.0035);
+  float m=1.-smoothstep(uScanB.y-.015,uScanB.y+.010,abs(l)), spk=.55+.9*hash12(floor(vec2(l*170.,p.y*170.))+floor(uTime*24.));
+  float line=exp(-e*e/(w*w*2.2))*6.5*spk+exp(-e*26.)*.62;
+  // 막에서 번진 빛이 둘레를 물들인다
+  float near=exp(-e*2.3)*max(dot(N,vec3(uScanA.x,0.,uScanA.y)*-sign(s)),0.)*exp(-max(abs(l)-uScanB.y,0.)*2.4)*.26;
+  vec3 q=vec3(x*9.,l*9.,p.y*13.), a=max(fwidth(q)*1.15,vec3(.05)), g=abs(fract(q)-.5);
+  vec3 k=1.-smoothstep(a*.35,a*1.25,.5-g); float back=step(s,0.)*exp(s*1.05), fresh=step(s,0.)*exp(s*5.5);
+  float net=k.x*(.60+1.3*fresh)+k.y*.22+k.z*.34*(1.-abs(N.y))+.035+.12*fresh;
+  return m*(uScanC*line+uScanD*net*back)+uScanC*near;
+}
+)"
+
 static const char BAKE_VS[] = R"(
 out vec2 vUv; void main(){ vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2); vUv=p; gl_Position=vec4(p*2.-1.,0,1); }
 )";
@@ -167,7 +185,7 @@ layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNrm; layout(locatio
 uniform mat4 uVP; uniform float uFlip; out vec3 vP,vN,vMat; out vec2 vB,vUv;
 void main(){ vB=aPos.xz; vec3 f=vec3(uFlip,1,uFlip); vP=aPos*f; vN=aNrm*f; vMat=aMat; vUv=aUv; gl_Position=uVP*vec4(vP,1); }
 )";
-static const char BOARD_FS[] = NOISE_FN LIGHT_FN BUMP_FN R"(
+static const char BOARD_FS[] = NOISE_FN LIGHT_FN BUMP_FN SCAN_FN R"(
 in vec3 vP,vN,vMat; in vec2 vB,vUv; out vec4 o; uniform sampler2D uA,uB,uRefl,uTag; uniform vec2 uExt,uRes; uniform float uFlip,uReflOn;
 // 석판 테두리의 좌표 글자가 놓인 곳: xy = 글자 그림(9 x 2 칸) 자리, z = 글자 상자 안이면 1. 위아래 테두리에 A-I, 왼쪽에 1-9
 vec3 rimAt(vec2 p){ const float S=.46; float j,k; vec2 q;
@@ -210,7 +228,7 @@ void main(){
   vec3 c=shade(s,vP,N,V,sh,refl,ra);
   if(vMat.x<.5){ // 광택층: 매끈하게 닦인 돌 표면 위의 얇은 유리막
     vec3 Nc=normalize(mix(normalize(vN),N,.22)); float f=.04+.96*pow(1.-max(dot(Nc,V),0.),5.); vec3 e=envMap(reflect(-V,Nc),.09)*(f*1.5+.02)*mix(.5,1.,sh); e=mix(e,refl*(.20+f),ra); c=c*(1.-f)*(1.-.35*ra)+e*s.ao; }
-  float fog=smoothstep(3.,-6.,vP.z)*.055; c+=vec3(.24,.13,.60)*fog;
+  c+=scanLight(vP,N); float fog=smoothstep(3.,-6.,vP.z)*.055; c+=vec3(.24,.13,.60)*fog;
   o=vec4(c,1.);
 }
 )";
@@ -253,7 +271,7 @@ void main(){
   gl_Position=uVP*vec4(p,1.);
 }
 )";
-static const char PIECE_FS[] = NOISE_FN LIGHT_FN BUMP_FN R"(
+static const char PIECE_FS[] = NOISE_FN LIGHT_FN BUMP_FN SCAN_FN R"(
 in vec3 vP,vN,vMat,vL; in vec2 vUv; flat in vec4 vA,vI; out vec4 o; uniform float uMirror; uniform sampler2D uTag; const float TAG_TILT=.82;
 void main(){
   if(uMirror>.5&&vP.y<.0) discard;
@@ -343,6 +361,7 @@ void main(){
     c+=vec3(1.,.10,.06)*(fr*1.6+.10)*vI.z*(.6+.4*sin(uTime*6.));
     if(vI.w>0.){ float g=dot(c,vec3(.3,.5,.2)); c=mix(c,vec3(g)*vec3(.72,.70,.95)+vec3(.03,.025,.06),vI.w*.62); }
   }
+  c+=scanLight(vP,normalize(vN));
   if(dz>0.){ float ed=1.-smoothstep(.0,.085,dn-dz*1.1); c+=mix(vec3(1.6,.35,.06),teamHi*2.,.35)*ed*2.4; }
   o=vec4(c,1.);
 }
@@ -428,6 +447,41 @@ void main(){
   if(vS.x>1.5){ float i=vS.z; vec2 c=vec2(mod(i,5.),floor(i/5.)); vec4 q=texture(uT,(c+vec2(vUv.x*.5+.5,.5-vUv.y*.5))/vec2(5.,3.)); vec3 k=pow(q.rgb,vec3(2.2)); o=vec4(k*q.a*1.5+k*k*q.a*1.6,q.a)*vC.a; return; } // 구슬 그림
   if(vS.x>.5){ float n=fbm(vUv*1.6+vS.z*19.), a=smoothstep(1.,.15,r)*smoothstep(.28,.75,n+.25*(1.-r))*vC.a; o=vec4(vC.rgb*(.55+.8*n)*a,a); return; }
   float a=(exp(-r*r*9.)*1.2+exp(-r*r*60.)*2.)*(1.-r)*vC.a; o=vec4(vC.rgb*a,0.); }
+)";
+
+// ---------------------------------------------------------------- 레이저: 두 점을 잇는 광선과 부채꼴 빛의 막
+// iPos = 시작점과 반폭, iCol = 색과 세기, iS = 끝점과 종류(0 굵은 광선, 1 가는 유도선, 3 빛의 막)
+static const char BEAM_VS[] = R"(
+layout(location=4) in vec4 iPos; layout(location=5) in vec4 iCol; layout(location=6) in vec4 iS; uniform mat4 uVP; uniform vec3 uEye,uScanA;
+out vec2 vUv; flat out vec4 vC; flat out vec3 vK;
+void main(){
+  vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1); vec3 A=iPos.xyz,B=iS.xyz,p; float L=length(B-A);
+  vC=iCol; vK=vec3(iS.w,L,iPos.w);
+  if(iS.w>2.5){ float w=(q.x*2.-1.)*iPos.w*mix(.03,1.,q.y); p=mix(A,B,q.y)+vec3(-uScanA.y,0.,uScanA.x)*w; vUv=vec2(w,q.y); }
+  else { vec3 d=(B-A)/max(L,.001); float cap=iPos.w*.8; p=mix(A-d*cap,B+d*cap,q.x); p+=normalize(cross(d,uEye-p))*(q.y*2.-1.)*iPos.w; vUv=vec2(mix(-cap,L+cap,q.x),q.y*2.-1.); }
+  gl_Position=uVP*vec4(p,1.);
+}
+)";
+static const char BEAM_FS[] = NOISE_FN R"(
+in vec2 vUv; flat in vec4 vC; flat in vec3 vK; out vec4 o; uniform float uTime;
+float ln(float d,float w){ return exp(-d*d/(w*w)); }
+void main(){
+  float t=uTime; vec3 c=vC.rgb, hot=mix(c,vec3(1.),.72);
+  if(vK.x>2.5){ // 빛의 막: 떠도는 먼지에 걸린 얇은 빛 + 결마다 갈라진 가는 광선 + 좌우로 훑는 주사선
+    float y=vUv.y, hw=vK.z*mix(.03,1.,y), u=vUv.x/hw, au=abs(u); if(au>1.) discard;
+    float fade=1.-smoothstep(.975,1.,au), near=1./(.22+y*1.5), n=fbm(vec2(u*2.6*y+t*.13,y*3.6-t*.55)), n2=fbm(vec2(u*7.*y-t*.3,y*9.+t*.9));
+    float rays=pow(.5+.5*cos(u*61.+2.2*sin(u*7.+t*1.7)),18.)*(.35+.65*vnoise(vec2(u*17.,t*6.)));
+    float g=.985*sin(t*15.), sw=ln(u-g,.018+.01*y)*1.9+exp(-abs(u-g)*9.)*.30;
+    float a=(.055+.23*smoothstep(.28,.78,n)*(.5+n2))*near+rays*.17*near+sw*.42+ln(au-.985,.010+.004/max(y,.1))*1.15+exp(-y*13.)*1.3+exp(-(1.-y)*30.)*.95;
+    vec3 k=c*a+hot*(sw*.35+exp(-y*20.)*1.2+exp(-(1.-y)*70.)*1.1); o=vec4(k*fade*vC.a,0.); return; }
+  float x=vUv.x, y=vUv.y, L=vK.y, cap=vK.z*.8, end=smoothstep(-cap,cap*.35,x)*smoothstep(-cap,cap*.35,L-x), win=(1.-y*y); win*=win;
+  if(vK.x>.5){ float dash=.62+.38*smoothstep(.30,.45,abs(fract(x*3.4-t*2.6)-.5)); o=vec4((c*(ln(y,.42)*.9+exp(-abs(y)*5.)*.22)+hot*ln(y,.14)*1.7)*dash*win*end*vC.a,0.); return; }
+  // 굵은 광선: 하얗게 탄 심, 색이 도는 몸, 흐르는 기운, 둘레를 감아 도는 두 가닥
+  float flow=fbm(vec2(x*1.7-t*8.5,y*2.2+t*.4)), pack=exp(-pow(fract(x*.36-t*1.9)-.5,2.)*46.), wob=.030*sin(x*9.-t*21.)*vnoise(vec2(x*2.,t*7.));
+  float core=ln(y-wob,.060+.025*pack)*3.0, body=ln(y,.17)*(.8+.8*pack)*(.5+.9*flow), haze=exp(-abs(y)*4.6)*(.06+.40*smoothstep(.34,.75,flow));
+  float fil=0.; for(float i=0.;i<2.;i++){ float a=x*5.2-t*13.+i*3.14159+.7*sin(x*1.3+t*2.3), z=cos(a); fil+=ln(y-.47*sin(a),.026+.018*(z+1.))*(.50+.45*z); }
+  o=vec4((mix(c,vec3(1.),.55)*core+c*(body*1.7+haze*1.2)+mix(c,hot,.30)*fil*1.7)*win*end*vC.a,0.);
+}
 )";
 
 // ---------------------------------------------------------------- 빛 번짐과 마무리

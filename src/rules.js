@@ -5,6 +5,7 @@
 // 매 턴: [시작] 공용 원판 1칸 회전 -> 12시에 온 구슬의 능력을 이번 차례인 플레이어가 사용
 //               (구슬은 원판에 그대로 남는다)
 //        [행동력 2] 말 1칸 이동 1 AP / 구슬 뽑기 DRAW_AP / 원판에 구슬 놓기 LOAD_AP (빠진 구슬은 내 덱으로).
+//        [자유] 보유 구슬을 주머니로 되돌리기 (AP 없음)
 //        [자유] 처형 - 한 턴에 한 번, EXECUTE_RANGE 칸 이내. 게임 전체 기회 EXECUTE_CHANCES(4)번 (빗나가면 대상 분신만 사라지고 턴 종료)
 // 승리: 상대 본체(2기)를 모두 처형 / 패배: 남은 처형 기회가 상대의 남은 본체 수보다 적어짐
 // 모든 액션은 { ok: true } 또는 { ok: false, error } 를 반환한다.
@@ -212,6 +213,14 @@ function drawOne(s, p) {
   return true;
 }
 
+/** 배치를 건너뛰고 첫 턴부터 시작한다 (단계 모드의 정해 둔 판). s.blue 가 먼저 둔다 */
+export function beginPlay(s) {
+  s.phase = 'play';
+  s.turn = 1;
+  s.current = s.blue;
+  beginTurn(s);
+}
+
 function beginTurn(s) {
   const p = s.current;
   s.barriers = s.barriers.filter((b) => b.until >= s.turn);
@@ -233,6 +242,19 @@ function rotate(s, p) {
   emit(s, { type: 'arm', player: p, card: slot.card.type }, `12시 도착 - ${cardName(slot.card)}, ${playerName(p)}가 사용`);
 }
 
+/** 보유 구슬 1개를 내 주머니로 되돌린다. 행동력을 쓰지 않고 횟수 제한도 없다. 주머니 아무 곳으로 섞여 들어간다 */
+export function toss(s, uid) {
+  if (s.phase !== 'play') return fail('게임이 진행 중이 아닙니다.');
+  const pc = s.cards[s.current];
+  const i = pc.hand.findIndex((c) => c.uid === uid);
+  if (i < 0) return fail('보유 구슬에 없는 구슬입니다.');
+  const [card] = pc.hand.splice(i, 1);
+  pc.deck.splice(Math.floor(Math.random() * (pc.deck.length + 1)), 0, card);
+  // 무엇을 버렸는지는 본인만 안다 (이벤트에는 구슬 종류를 넣지 않는다)
+  emit(s, { type: 'toss', player: s.current }, `${playerName(s.current)} 보유 구슬 1개를 주머니로 되돌림`, [{ player: s.current, text: cardName(card), kind: 'card' }]);
+  return OK;
+}
+
 /** 이번 턴의 12시 능력을 쓰지 않고 넘긴다 (구슬은 원판에 그대로) */
 function dropArmed(s, p) {
   if (!s.armed) return;
@@ -249,9 +271,17 @@ function finish(s, winner, reason) {
     s,
     { type: 'gameOver', player: winner, reason },
     `${playerName(winner)} 승리 - ${
-      reason === 'chances' ? `${playerName(opponent(winner))}의 처형 기회 부족` : `본체 ${CONFIG.REALS}기 처형`
+      reason === 'surrender' ? `${playerName(opponent(winner))} 항복` : reason === 'chances' ? `${playerName(opponent(winner))}의 처형 기회 부족` : `본체 ${CONFIG.REALS}기 처형`
     }. 본체는 P1 ${s.real[0].join(', ')} / P2 ${s.real[1].join(', ')}`,
   );
+}
+
+/** 항복: 자기 차례가 아니어도 할 수 있다 (배치 순서를 정할 때부터) */
+export function surrender(s, player) {
+  if (!['order', 'placement', 'play'].includes(s.phase)) return fail('지금은 항복할 수 없습니다.');
+  s.armed = null;
+  finish(s, opponent(player), 'surrender');
+  return OK;
 }
 
 export function endTurn(s, manual = false) {
@@ -463,6 +493,8 @@ export function applyAction(s, a) {
       return draw(s);
     case 'load':
       return load(s, a.uid, a.slot);
+    case 'toss':
+      return toss(s, a.uid);
     case 'activate':
       return activate(s, a.params);
     case 'skip':

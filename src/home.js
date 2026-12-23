@@ -1,7 +1,9 @@
 // 홈 화면: 위쪽 메뉴 띠 / 가운데 배경과 모드 카드 / 오른쪽 프로필 기둥, 그리고 경쟁전 화면.
 // 금속 판과 큰 글씨는 forge.js 가 그린다: fp = 판을 그릴 자리, ft = 돋을새김으로 바꿀 글자.
 import { ICONS, asset, SHADOW_URLS } from './icons.js';
-import { TIERS, PLACEMENTS, NAME_MAX, rankOf, profile, setName } from './rank.js';
+import { TIERS, PLACEMENTS, NAME_MAX, TRIALS, rankOf, profile, setName, unlocked } from './rank.js';
+import { STAGES } from './trial.js';
+import { gems } from './coach.js';
 import * as Cloud from './cloud.js';
 import { liveHall } from './hall.js';
 
@@ -16,6 +18,7 @@ const ICON = {
   shield: ic(`<path d="M12 3.500l7 2.500v5.500c0 4.500-3 7.500-7 9-4-1.500-7-4.500-7-9V6z" ${L}/>`),
   flame: ic(`<path d="M12 3c1 4 5 5.500 5 10.500a5 5 0 0 1-10 0c0-2 1-3.300 2-4.500.3 1.500 1 2 1.700 2C11.500 8.500 11 6 12 3z" ${L}/>`),
   bars: ic(`<path d="M5 20v-5M10 20v-8M15 20V8.500M20 20V4" ${L}/>`),
+  check: ic(`<path d="M5 12.5l4.700 4.700L19 7.500" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>`),
   exit: ic(`<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9" ${L}/>`),
 };
 
@@ -28,17 +31,35 @@ export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 
 // -- 모드 카드 ------------------------------
 const MODES = [
+  { mode: 'trial', art: asset('card-trial.webp'), tag: '처음이라면', tint: '#9a7a1c', x: '5%', name: '단계 모드', text: '여섯 단계를 직접 해 보며 규칙을 익힙니다.' },
   { mode: 'ranked', art: asset('card-ranked.webp'), tag: '티어', tint: '#a8551a', x: '50%', name: '경쟁전', text: '이기면 진행도가 오르고, 티어가 올라갑니다.' },
-  { mode: 'match', art: asset('card-match.webp'), tag: '실시간', tint: '#5b3bb8', x: '46%', name: '빠른 대전', text: '지금 접속한 사람과 바로 겨룹니다. 티어는 그대로입니다.' },
-  { mode: 'ai', art: asset('card-ai.webp'), tag: '연습', tint: '#9c2430', x: '82%', name: '컴퓨터와 대전', text: '추리 AI를 상대로 규칙을 익힙니다.' },
+  { mode: 'match', art: asset('card-match.webp'), tag: '실시간', tint: '#5b3bb8', x: '46%', name: '빠른 대전', text: '지금 접속한 사람과 바로 겨룹니다.' },
+  { mode: 'ai', art: asset('card-ai.webp'), tag: '연습', tint: '#9c2430', x: '82%', name: '컴퓨터와 대전', text: '추리하는 컴퓨터를 상대로 연습합니다.' },
   { mode: 'online', art: asset('card-friend.webp'), tag: '친구', tint: '#1f52b0', x: '20%', name: '친구와 대전', text: '방 코드나 링크를 보내 초대합니다.' },
 ];
 const modeCard = (m, big) => /* html */ `
-<button class="mode-card fp ${big ? 'big' : ''}" data-mode="${m.mode}" style="--tag:${m.tint}">
+<button class="mode-card fp ${big ? 'big' : ''}" ${m.mode === 'trial' ? 'data-nav="trial"' : ''} data-${m.mode === 'trial' ? 'card' : 'mode'}-id="${m.mode}" ${m.mode === 'trial' ? '' : `data-mode="${m.mode}"`} style="--tag:${m.tint}">
   <span class="mc-art"><i style="background-image:url('${m.art}')${big ? `;background-position:${m.x}` : ''}"></i>${m.mode === 'ranked' ? '<span class="mc-rank" data-emblem></span>' : ''}</span>
   <span class="mode-tag">${m.tag}</span>
   <b class="ft">${m.name}</b>${big ? `<small class="ft">${m.text}</small>` : ''}
 </button>`;
+
+/** 잠긴 모드에 두르는 쇠사슬과 자물통 */
+const LOCK = (n) => `<span class="mc-lock"><i class="ch a"></i><i class="ch b"></i><i class="seal"></i><em>단계 모드 ${n} / ${TRIALS}</em></span>`;
+const stageCard = (st, i, done) => {
+  const state = i < done ? 'done' : i === done ? 'next' : 'locked';
+  return /* html */ `
+<button class="mode-card fp st-card ${state}" data-trial="${i + 1}">
+  <span class="mc-art"><i style="background-image:url('${asset(st.art)}')"></i>${state === 'done' ? `<span class="st-mark">${ICON.check}</span>` : state === 'locked' ? '<span class="mc-lock"><i class="seal"></i></span>' : ''}</span>
+  <span class="mode-tag">${i + 1}단계</span>
+  <b class="ft">${st.name}</b><small class="ft">${st.brief}</small>
+</button>`;
+};
+/** 단계 목록 */
+const trialHTML = (p) => /* html */ `
+<h2 class="section-title ft">단계 모드</h2>
+<div class="tr-top">${gems(p.trial)}<p>${p.trial >= TRIALS ? '모든 단계를 마쳤습니다. 언제든 다시 해 볼 수 있습니다.' : `여섯 단계를 모두 깨면 <b>경쟁전</b>과 <b>빠른 대전</b>이 열립니다.`}</p></div>
+<div class="lb-stages">${STAGES.map((st, i) => stageCard(st, i, p.trial)).join('')}</div>`;
 
 /** 배경: 직접 만든 달의 성소 (tools/bake-scene.html). hall.js 가 그 위에 움직이는 그림을 덮는다 */
 const HALL = /* html */ `
@@ -78,6 +99,7 @@ export const HOME_HTML = (soundIcon) => /* html */ `
         <h2 class="section-title ft">모드 선택</h2>
         <div class="lb-cards big">${MODES.map((m) => modeCard(m, true)).join('')}</div>
       </section>
+      <section class="lb-view lb-trial hidden" data-view="trial"></section>
       <section class="lb-view lb-ranked hidden" data-view="rank"></section>
     </main>
     <aside class="lb-side fp">
@@ -126,7 +148,7 @@ function rankedHTML(p) {
   ${placing ? slots(p) : `<div class="rk-prog">${bar(r)}<b>${r.pct}%</b></div>`}
   <p class="rk-line">${placing ? `${PLACEMENTS - p.placed}판을 더 두면 티어가 정해집니다` : p.guard ? '강등 보호를 썼습니다. 다음에 지면 내려갑니다' : r.pct >= 100 ? '가장 높은 곳에 올랐습니다' : `다음 단계까지 ${100 - r.pct}%`}</p>
   <dl class="rk-stats"><div><dt>승</dt><dd>${p.wins}</dd></div><div><dt>패</dt><dd>${p.losses}</dd></div><div><dt>승률</dt><dd>${rate(p)}</dd></div><div><dt>최고</dt><dd>${best.tier < 0 ? '-' : best.label}</dd></div></dl>
-  <button class="v-play fp" data-mode="ranked"><span class="v-play-in"><span class="ft">경쟁전 시작</span></span></button>
+  <button class="v-play fp" ${unlocked(p) ? 'data-mode="ranked"' : 'data-nav="trial"'}><span class="v-play-in"><span class="ft">${unlocked(p) ? '경쟁전 시작' : `단계 모드 먼저 (${p.trial}/${TRIALS})`}</span></span></button>
 </div>
 <div class="lb-panel fp rk-ladder">
   <h2 class="section-title ft">티어</h2>
@@ -147,6 +169,7 @@ function rankedHTML(p) {
 export function bindHome(host, onRename = () => {}) {
   const $ = (s) => host.querySelector(s);
   const name = $('#lbName');
+  let opening = null; // 풀리는 장면을 보여 줄 차례면 소리를 내는 함수
   function render() {
     const p = profile();
     const r = rankOf(p.points);
@@ -161,6 +184,18 @@ export function bindHome(host, onRename = () => {}) {
           .join('')
       : '<li class="none">아직 전적이 없습니다.<br>첫 게임을 시작해 보세요.</li>';
     host.querySelectorAll('[data-emblem]').forEach((x) => (x.innerHTML = emblem(r)));
+    // 단계를 모두 깨기 전에는 다른 사람과 겨루는 모드를 잠근다
+    const open = unlocked(p);
+    for (const card of host.querySelectorAll('.mode-card[data-mode="match"], .mode-card[data-mode="ranked"]')) {
+      const box = card.querySelector('.mc-lock');
+      card.classList.toggle('locked', !open || !!opening);
+      if (open && !opening) box?.remove();
+      else if (box) box.querySelector('em').textContent = `단계 모드 ${p.trial} / ${TRIALS}`;
+      else card.querySelector('.mc-art').insertAdjacentHTML('beforeend', LOCK(p.trial));
+    }
+    for (const card of host.querySelectorAll('[data-card-id="trial"]')) card.classList.toggle('first', !open);
+    const tv = $('.lb-trial');
+    if (!tv.classList.contains('hidden')) tv.innerHTML = trialHTML(p);
     const rv = $('.lb-ranked');
     if (!rv.classList.contains('hidden')) rv.innerHTML = rankedHTML(p);
   }
@@ -169,6 +204,20 @@ export function bindHome(host, onRename = () => {}) {
     for (const t of host.querySelectorAll('.lb-tab')) t.classList.toggle('on', t.dataset.nav === v);
     $('.lb-play').classList.toggle('on', v === 'play');
     host.dataset.view = v;
+    render();
+    if (opening && ['main', 'play'].includes(v)) release();
+  }
+  /** 자물통이 열리고 쇠사슬이 풀려 나간다 */
+  async function release() {
+    const cue = opening;
+    await new Promise((r) => setTimeout(r, 700));
+    if (opening !== cue || host.classList.contains('hidden')) return;
+    host.querySelectorAll('.mode-card .mc-lock').forEach((b) => b.offsetParent !== null && b.querySelector('.ch') && b.classList.add('opening'));
+    cue();
+    await new Promise((r) => setTimeout(r, 900));
+    host.querySelectorAll('.mode-card.locked[data-mode]').forEach((c) => (c.classList.remove('locked'), c.classList.add('freed')));
+    await new Promise((r) => setTimeout(r, 1300));
+    opening = null;
     render();
   }
   // 이름 바꾸기: 연필을 누르면 그 자리에서 고친다
@@ -211,7 +260,7 @@ export function bindHome(host, onRename = () => {}) {
     host.addEventListener('pointermove', (e) => e.pointerType === 'mouse' && live?.look((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2), { passive: true });
   }
   view('main');
-  return { render, view };
+  return { render, view, unlock: (cue) => (opening = cue) };
 }
 
 // -- 대전 상대 소개 (매칭 창) ----------------

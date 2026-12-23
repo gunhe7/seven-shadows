@@ -6,16 +6,16 @@ export const COL_LABELS = 'ABCDEFGHI';
 
 /**
  * 시작 위치: 각 진영(중앙선 기준 자기 쪽 4줄)의 빈칸 중 무작위.
- * 이름(A1..A12)은 보기 쉽게 자기 쪽 끝 줄부터, 같은 줄은 왼쪽부터 붙인다.
+ * 이름(A1..A12)은 보기 쉽게 자기 쪽 끝 줄부터, 같은 줄은 왼쪽부터 붙인다. count = 한 편의 말 수 (단계 모드는 적게)
  */
-export function randomStartUnits(rand = Math.random) {
+export function randomStartUnits(rand = Math.random, count = Infinity) {
   return [0, 1].flatMap((p) => {
     const cells = CONFIG.START_ROWS[p].flatMap((r) => Array.from({ length: N }, (_, c) => [r, c]));
     for (let i = cells.length - 1; i > 0; i--) {
       const j = Math.floor(rand() * (i + 1));
       [cells[i], cells[j]] = [cells[j], cells[i]];
     }
-    const mine = CONFIG.START_UNITS.filter((u) => u.owner === p);
+    const mine = CONFIG.START_UNITS.filter((u) => u.owner === p).slice(0, count);
     const spots = cells
       .slice(0, mine.length)
       .sort((a, b) => (p === 0 ? b[0] - a[0] : a[0] - b[0]) || a[1] - b[1]);
@@ -23,7 +23,7 @@ export function randomStartUnits(rand = Math.random) {
   });
 }
 
-export function createGame(mode, rand = Math.random) {
+export function createGame(mode, rand = Math.random, count = Infinity) {
   return {
     mode, // 'ai' | 'hotseat'
     phase: 'setup', // 'setup' | 'play' | 'over'
@@ -36,7 +36,7 @@ export function createGame(mode, rand = Math.random) {
     armed: null, // 12시에 와서 이번 차례인 플레이어가 사용할 수 있는 구슬 (공개)
     wheel: Array(CONFIG.WHEEL_SLOTS).fill(null), // 공용 원판 (공개): { card, by }
     blue: 0, // 동전 던지기로 정한 선공 플레이어 (이름은 예전 규칙에서 남은 것)
-    units: randomStartUnits(rand).map((u) => ({
+    units: randomStartUnits(rand, count).map((u) => ({
       ...u,
       alive: true,
       exposed: false,

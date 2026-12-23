@@ -67,7 +67,7 @@
 }
 @media (max-height: 720px) { .pf-stats { display: none; } }
 /* 낮은 화면: 버튼 안 글자가 잘리지 않게 이름만 남긴다 */
-#game .gb-hero-text b { white-space: nowrap; }
+#game .gb-hero-text :is(b, em) { white-space: nowrap; }
 @media (max-height: 820px) {
   #game .turn-panel .gbtn:not(.hero) small, #game .turn-panel .gbtn.hero .gb-hero-text small { display: none; }
   #game .gb-hero-text b { font-size: 15px; letter-spacing: -0.03em; }

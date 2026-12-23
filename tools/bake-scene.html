@@ -76,7 +76,7 @@ const scenes = {
   pouch: () => program(HEAD({ STEPS: 230, BOUNCES: 5, CLEAR: 'true', CLAMP: '9.', INFO: 'false', MASK: 0 }) + core + pouch),
   pouchMask: () => program(HEAD({ STEPS: 230, BOUNCES: 1, CLEAR: 'true', CLAMP: '9.', INFO: 'true', MASK: 1 }) + core + pouch),
 };
-for (let i = 0; i < 4; i++) scenes['kit' + i] = () => program(HEAD({ STEPS: i === 3 ? 170 : 130, BOUNCES: 6, CLEAR: 'true', CLAMP: '9.', INFO: 'false', PART: i, [i === 3 ? 'UPRIGHT' : 'ORTHO']: 1 }) + core + (i === 3 ? hood : '') + kit);
+for (let i = 0; i < 6; i++) scenes['kit' + i] = () => program(HEAD({ STEPS: i === 3 ? 170 : 130, BOUNCES: 6, CLEAR: 'true', CLAMP: '9.', INFO: 'false', PART: i, [i === 3 ? 'UPRIGHT' : 'ORTHO']: 1 }) + core + (i === 3 ? hood : '') + kit);
 const SHOTS = {
   home: { scene: 'hall', w: 2560, h: 1410, eye: [0, 1.75, 0], at: [0, 1.75, 10], fov: 0.78, shift: [0, 0.128], lens: [0.012, 11], bloom: 0.5, exp: 1.15 },
   // 게임에서 쓰는 조각들: 원판을 뺀 회랑, 원판만, 깊이 / 면 방향 / 재질 색
@@ -145,6 +145,13 @@ SHOTS['kit-icon0'] = small(2, 0, RUBY, 56, { fov: 0.5 });
 SHOTS['kit-icon1'] = small(3, 0, SAPH, 56, { fov: 0.46 });
 SHOTS['kit-icon2'] = small(4, 0, [[0.16, 0.04, 0.5], VIOL[1]], 56, { fov: 0.44 });
 [SAPH, RUBY].forEach((c, i) => (SHOTS['kit-hero' + i] = { scene: 'kit3', w: 344, h: 352, eye: [0, -1.1, 10], at: [0, 0.10, 0], fov: 0.166, shift: [0, 0], lens: [0, 10], bloom: 0.2, exp: 1.12, clear: true, p: [i ? -1 : 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], tint: i ? [0.5, 0.012, 0.025] : [0.02, 0.085, 0.5], hot: i ? [1, 0.34, 0.14] : [0.45, 0.75, 1] }));
+// 원판의 자물쇠: 구슬이 꽂힐 때 테에서 펼쳐져 여섯 발톱으로 물고 다시 접힌다 (펼침, 닫힘, 빛). 순서와 뜻은 src/socket.js 와 같아야 한다
+const LOCK = [[0, 0.5, 0], [0.3, 0.3, 0.05], [0.66, 0.1, 0.15], [0.94, -0.04, 0.3], [1.03, -0.08, 0.35], [1, 0, 0.4], [1, 0.2, 0.4], [1, 0.42, 0.5], [1, 0.66, 0.6], [1, 0.9, 0.8], [1, 1.06, 1.2], [1, 1, 1.4], [0.9, 1, 1], [0.62, 1, 0.6], [0.3, 0.98, 0.25], [0.02, 0.95, 0.05]];
+// 아직 열리지 않은 모드: 자물통(잠김, 풀림)과 쇠사슬 한 마디(옆으로 이어 붙인다)
+[0, 1].forEach((o) => (SHOTS['kit-seal' + o] = flat(120, 150, { scene: 'kit5', eye: [0, view(9)[1] - 0.02, view(9)[2]], at: [0, -0.02, 0], fov: 1.2, p: [0, o, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], tint: VIOL[0], hot: VIOL[1], bloom: 0.14 })));
+SHOTS['kit-arrow0'] = flat(58, 78, { scene: 'kit5', eye: [0, view(9)[1] - 0.12, view(9)[2]], at: [0, -0.12, 0], p: [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], tint: VIOL[0], hot: VIOL[1], bloom: 0.12 });
+SHOTS['kit-chain0'] = flat(55, 34, { scene: 'kit5', p: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], tint: VIOL[0], hot: VIOL[1] });
+LOCK.forEach((p, i) => (SHOTS['kit-lock' + i] = flat(150, 150, { w: 480, h: 480, scene: 'kit4', eye: [0, 0, 9], fov: 1.6, p: [...p, 0, 0, 0, 0, 0, 0, 0, 0, 0], tint: VIOL[0], hot: VIOL[1], bloom: 0.12 })));
 let orbsTex = null;
 async function orbs() {
   if (orbsTex) return orbsTex;
@@ -158,7 +165,7 @@ async function orbs() {
 }
 
 const LIGHT = { hall: [0.52, 15, 78, 9, 5, 1.8, 0.0022, 0.95], rank: [1, 1, 1, 1, 1, 1, 0, 1], pouch: [1, 1, 1, 1, 1, 1, 0, 1], pouchMask: [1, 1, 1, 1, 1, 1, 0, 1] };
-for (let i = 0; i < 4; i++) LIGHT['kit' + i] = LIGHT.pouch;
+for (let i = 0; i < 6; i++) LIGHT['kit' + i] = LIGHT.pouch;
 // 창이 가려져도 느려지지 않는 쉼표 (setTimeout 은 가려진 창에서 1초로 늦춰진다)
 const tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => (c.port1.close(), r()); c.port2.postMessage(0); });
 /** 장면 name 을 픽셀마다 spp 줄씩 그려 window.shot 에 남긴다. k = 크기 배율 (미리보기는 작게) */
@@ -303,6 +310,8 @@ const KIT = {
   plates: Object.fromEntries(['stone', 'stone-hot', 'amber', 'red', 'violet', 'gold', 'plate-blue', 'plate-red', 'tag-tier', 'tag-live', 'tag-red', 'tag-blue', 'tag-gold', 'tag-dark'].map((n) => ['kit-' + n, [['kit-' + n]]])),
   hex: { 'kit-hex': [[0, 1, 2, 3, 4, 5].map((i) => 'kit-hex' + i)], 'kit-hex-s': [[0, 1, 2, 3, 4, 5].map((i) => 'kit-hex' + i), [52, 58]], 'kit-token': [['kit-token0', 'kit-token1']] },
   small: { 'kit-pips': [[0, 1, 2, 3, 4, 5].map((i) => 'kit-pip' + i), [64, 64]], 'kit-icons': [[0, 1, 2].map((i) => 'kit-icon' + i), [88, 88]] },
+  lock: { 'kit-lock': [LOCK.map((_, i) => 'kit-lock' + i), [240, 240]] },
+  seal: { 'kit-seal': [['kit-seal0', 'kit-seal1']], 'kit-chain': [['kit-chain0']], 'kit-arrow': [['kit-arrow0']] },
   hero: { 'kit-hero-blue': [['kit-hero0']], 'kit-hero-red': [['kit-hero1']] },
 };
 /** 묶음(group)을 굽는다. 끝나면 이름과 같은 id 의 캔버스들이 화면에 남는다 */

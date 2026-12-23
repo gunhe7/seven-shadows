@@ -18,6 +18,7 @@ import './guide.css';
 import './cine.css';
 import './record.css';
 import './pouch.css';
+import './coach.css';
 import { isSkill, SCENE_MS, CARD_MS } from './cine.js';
 import { mountRotateNotice } from './mobile.js';
 import { AI_TUNING, CONFIG } from './config.js';
@@ -27,6 +28,7 @@ import { createAI, observe, decide, pickRealBody } from './ai.js';
 import { createUI } from './ui.js';
 import * as Rank from './rank.js';
 import * as Cloud from './cloud.js';
+import { openStage, STAGES } from './trial.js';
 import { hostRoom, joinRoom, quickMatch, cleanCode, netErrorText, redactState, redactEvents } from './net.js';
 
 const AI_PLAYER = 1;
@@ -40,6 +42,7 @@ let session = 0; // 메뉴 복귀 시 진행 중인 비동기 루프 무효화
 let view = { viewer: null, locked: true };
 // 온라인 대전: { role: 'host'|'guest', me: 0|1, link: { send, close, code? }, kind: 'online'|'match'|'ranked', foe: 상대 소개, started: 판을 열었는지, settled: 결과를 적었는지 }
 let net = null;
+let trial = null; // 단계 모드: 지금 하고 있는 단계 (trial.js 의 run)
 let seat = null; // 마지막 온라인 판에서 내 자리: 상대가 먼저 나가 연결이 닫혀도 결과 화면은 그대로 내 쪽에서 본다
 
 const ui = createUI(document.getElementById('app'), {
@@ -47,10 +50,14 @@ const ui = createUI(document.getElementById('app'), {
   getView: () => view,
   me: () => (net ? net.me : state && state.mode === 'ai' ? 0 : state && state.mode === 'online' ? seat : null),
   startMode,
+  startTrial,
+  toTrials,
+  trial: () => trial,
   confirmSetup,
   placeUnit,
   shuffleSetup,
   act,
+  surrender,
   toMenu,
   restart,
   hostOnline,
@@ -72,8 +79,13 @@ function flush() {
 
 function startMode(mode) {
   if (mode === 'online') return ui.openLobby();
-  if (mode === 'match' || mode === 'ranked') return ui.openMatching(mode);
+  if (mode === 'match' || mode === 'ranked') {
+    if (Rank.unlocked()) return ui.openMatching(mode);
+    ui.toast('단계 모드를 모두 깨면 열립니다', 'warn');
+    return ui.showScreen('menu', 'trial');
+  }
   closeNet();
+  trial = null;
   session++;
   state = createGame(mode);
   ai = mode === 'ai' ? createAI(AI_PLAYER) : null;
@@ -83,8 +95,55 @@ function startMode(mode) {
   beginSetup(0);
 }
 
+// -- 단계 모드 -------------------------------------
+/** n번째 단계를 처음부터 연다 */
+async function startTrial(n) {
+  if (n > Rank.profile().trial + 1) return ui.toast('앞 단계를 먼저 깨 주세요', 'warn');
+  closeNet();
+  const my = ++session;
+  const open = openStage(n);
+  state = open.state;
+  trial = open.run;
+  ai = trial.stage.free ? createAI(AI_PLAYER) : null;
+  eventCursor = state.events.length;
+  stopClock();
+  ui.reset();
+  view = { viewer: 0, locked: true };
+  ui.showScreen('game');
+  ui.render();
+  await ui.stageBanner(n);
+  if (my !== session) return;
+  if (state.phase === 'setup') return beginSetup(0);
+  view.locked = false;
+  ui.render();
+}
+/** 단계 목록으로 */
+function toTrials() {
+  toMenu('trial');
+}
+/** 단계가 끝났다: 깬 곳까지 적고 알린다 */
+async function finishStage(win) {
+  if (finished === session) return;
+  finished = session;
+  const my = session;
+  const { n } = trial;
+  view.locked = true;
+  const got = win ? Rank.clearTrial(n) : null; // 장면을 보다가 창을 닫아도 남게 먼저 적는다
+  if (got?.first && Cloud.on() && Cloud.account()) Cloud.save().catch(() => {});
+  if (got?.opened) ui.unlockShow();
+  ui.render();
+  await delay(ui.showing() ? 0 : 900);
+  await ui.cutinIdle();
+  if (my !== session) return;
+  if (state.phase === 'over') view = { viewer: 'all', locked: true };
+  ui.render();
+  if (win) ui.stageClear(n, { done: Rank.profile().trial, opened: got.opened });
+  else ui.stageFail(n);
+}
+
 let lastKind = 'online'; // 상대가 먼저 나간 온라인 대전의 종류
 function restart() {
+  if (trial) return startTrial(trial.n);
   const kind = net ? net.kind : state.mode === 'online' ? lastKind : null;
   if (kind && (!net || kind === 'ranked')) {
     // 경쟁전은 같은 사람과 이어서 하지 않고 새 상대를 찾는다. 상대가 나갔을 때도 새로 찾는다
@@ -105,14 +164,16 @@ function tellCode() {
   ui.toast('기록을 서버에 저장했습니다. 다른 컴퓨터에서 이어 하려면 설정에서 복구 코드를 확인하세요', 'good');
 }
 
-function toMenu() {
+/** 홈으로. tab = 홈의 어느 화면을 펼칠지 */
+function toMenu(tab = 'main') {
   if (rankedOpen()) settle(false, true); // 경쟁전 도중에 나가면 패배
+  trial = null;
   stopClock();
   closeNet();
   session++;
   view = { viewer: null, locked: true };
   ui.closeOverlays();
-  ui.showScreen('menu');
+  ui.showScreen('menu', tab);
   tellCode();
 }
 
@@ -133,8 +194,10 @@ async function beginSetup(p) {
 function placeUnit(id, r, c) {
   if (state.phase !== 'setup' || view.locked) return { ok: false, error: '' };
   if (net && net.role === 'guest') {
-    net.link.send({ t: 'place', id, r, c });
-    return { ok: true };
+    // 방장의 답을 기다리는 동안 말이 제자리로 되돌아가 보이지 않게 내 화면에 먼저 놓는다 (방장이 보내는 판이 곧 덮어쓴다)
+    const res = R.placeUnit(state, state.setupPlayer, id, r, c);
+    if (res.ok) net.link.send({ t: 'place', id, r, c });
+    return res;
   }
   const res = R.placeUnit(state, state.setupPlayer, id, r, c);
   if (res.ok && net) push([]);
@@ -142,8 +205,8 @@ function placeUnit(id, r, c) {
 }
 
 function shuffleUnits(p) {
-  const fresh = randomStartUnits().filter((u) => u.owner === p);
   const mine = state.units.filter((u) => u.owner === p);
+  const fresh = randomStartUnits(Math.random, mine.length).filter((u) => u.owner === p);
   fresh.forEach((f, i) => ([mine[i].r, mine[i].c] = [f.r, f.c]));
 }
 
@@ -202,7 +265,7 @@ function timeoutAction(s) {
 }
 
 function startClock(extra = 0) {
-  if (!state || !ACTIVE.includes(state.phase)) return stopClock();
+  if (!state || !ACTIVE.includes(state.phase) || trial) return stopClock(); // 단계 모드는 시간을 재지 않는다
   if (state.mode === 'ai' && state.current === AI_PLAYER) return stopClock();
   clock.key = seatKey();
   const grace = net && state.phase === 'play' ? BANNER_MS + extra : 0; // 온라인은 턴 표시(와 앞선 스킬 장면)가 나오는 동안 시간을 더 준다
@@ -285,10 +348,13 @@ async function act(action, force = false) {
   }
   if ((view.locked && !force) || !ACTIVE.includes(state.phase)) return;
   if (net && state.current !== net.me) return;
+  const no = trial?.refuse(action);
+  if (no) return ui.toast(no, 'warn');
   const my = session;
   const before = seatKey();
   const res = R.applyAction(state, action);
   if (!res.ok) return ui.toast(res.error);
+  trial?.advance(state);
   const evs = flush();
   if (net) return afterOnlineChange(evs);
   const turnChanged = seatKey() !== before && state.phase !== 'over';
@@ -296,11 +362,29 @@ async function act(action, force = false) {
   ui.render();
   ui.playFx(evs);
   extendClock(evs);
+  if (trial?.done) return finishStage(true);
   if (state.phase === 'over') return finishGame();
   if (turnChanged) {
-    await delay(state.mode === 'hotseat' ? 1300 : state.phase === 'play' ? 700 : 350);
+    const seated = evs.some((e) => ['load', 'place'].includes(e.type)); // 구슬이 꽂히고 원판이 도는 것까지 본다
+    await delay(state.mode === 'hotseat' ? 1300 : state.phase === 'play' ? (seated ? 1200 : 700) : seated ? 800 : 350);
     if (my === session) await enterTurn();
   }
+}
+
+/** 항복. 상대 차례에도 할 수 있다 */
+function surrender() {
+  if (!state || !ACTIVE.includes(state.phase) || trial) return;
+  if (net && net.role === 'guest') return void net.link.send({ t: 'surrender' });
+  giveUp(net ? net.me : state.mode === 'ai' ? 1 - AI_PLAYER : state.current);
+}
+function giveUp(p) {
+  if (!R.surrender(state, p).ok) return;
+  const evs = flush();
+  if (net) return void afterOnlineChange(evs);
+  view.locked = true;
+  ui.render();
+  ui.playFx(evs);
+  finishGame();
 }
 
 async function runAI() {
@@ -312,7 +396,7 @@ async function runAI() {
   if (my !== session) return;
   let guard = 0;
   while (my === session && ACTIVE.includes(state.phase) && state.current === AI_PLAYER) {
-    const action = guard++ > 10 ? { type: 'end' } : decide(ai, state);
+    const action = guard++ > 10 ? { type: 'end' } : trial ? trial.foe(ai, state) : decide(ai, state);
     let res = R.applyAction(state, action);
     if (!res.ok) {
       console.warn('[AI] invalid action', action, res.error);
@@ -323,7 +407,7 @@ async function runAI() {
     ui.playFx(evs);
     if (state.phase === 'over') return finishGame();
     const slow = ['activate', 'execute'].includes(action.type);
-    await delay(slow ? 1100 : AI_TUNING.THINK_DELAY_MS);
+    await delay(slow || ['load', 'place'].includes(action.type) ? 1250 : AI_TUNING.THINK_DELAY_MS);
     await ui.cutinIdle(); // 능력 발동 컷인을 다 보여 준 뒤에 다음 행동
   }
   if (my !== session) return;
@@ -343,6 +427,7 @@ async function runAI() {
 
 let finished = -1; // 결과 창을 이미 띄운 판 (session 번호)
 async function finishGame() {
+  if (trial) return finishStage(state.winner === 0);
   if (finished === session) return;
   finished = session;
   const my = session;
@@ -611,6 +696,7 @@ async function peerLeft(why) {
 
 function startOnlineGame() {
   session++;
+  trial = null;
   state = createGame('online');
   Object.assign(net, { started: true, settled: false });
   if (net.kind === 'ranked' && !Cloud.on()) Rank.openRanked(net.foe);
@@ -680,6 +766,9 @@ function onHostData(m) {
         push([]);
       }
       break;
+    case 'surrender':
+      giveUp(1);
+      break;
     case 'assign':
       if (state.phase === 'setup') {
         const res = R.assignReal(state, 1, m.ids);
@@ -724,6 +813,7 @@ async function onGuestData(m) {
     ui.reset();
     ui.showScreen('game');
   }
+  trial = null;
   state = m.state;
   const key = (x) => x && `${x.phase}|${x.current}|${x.turn}`;
   if (key(prev) !== key(state)) ui.setClock(0);
@@ -779,6 +869,6 @@ async function tellAbandoned(change) {
 }
 
 // 개발 모드 전용 디버그 핸들 (빌드 결과물에는 포함되지 않음)
-if (import.meta.env.DEV) window.__fs = { state: () => state, render: () => ui.render(), net: () => net, fx: (evs) => ui.playFx(evs), act: (a) => act(a) };
+if (import.meta.env.DEV) window.__fs = { trial: () => trial, startTrial, rank: Rank, stages: STAGES, state: () => state, render: () => ui.render(), net: () => net, fx: (evs) => ui.playFx(evs), act: (a) => act(a) };
 
 mountRotateNotice();

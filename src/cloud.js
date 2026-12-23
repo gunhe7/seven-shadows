@@ -145,6 +145,9 @@ async function readLog(uid) {
     throw e;
   }
 }
+// 단계 모드를 어디까지 깼는지는 전적과 같은 글에 한 줄로 끼워 둔다 (이 줄을 모르는 예전 판은 읽을 때 버린다)
+const withTrial = (p) => (p.trial ? [...p.history, { mode: 'trial', at: 0, done: p.trial }] : p.history);
+const trialIn = (rows) => rows.reduce((n, h) => (h?.mode === 'trial' && h.done > n ? h.done : n), 0);
 /** 두 곳의 전적을 시각 순서로 합친다 */
 const merge = (a, b) => [...new Map([...b, ...a].map((h) => [`${h.at}|${h.mode}`, h])).values()].sort((x, y) => y.at - x.at);
 
@@ -164,7 +167,8 @@ async function ensure() {
   }
   const old = Rank.profile().history;
   adopt(doc);
-  Rank.saveProfile(Rank.sanitize({ ...Rank.profile(), history: merge(old, isNew ? [] : await readLog(me.uid)) }));
+  const kept = isNew ? [] : await readLog(me.uid);
+  Rank.saveProfile(Rank.sanitize({ ...Rank.profile(), history: merge(old, kept), trial: Math.max(Rank.profile().trial, trialIn(kept)) }));
   if (isNew) born();
 }
 let opening = null;
@@ -184,7 +188,7 @@ export async function save() {
       server.name = mine;
       Rank.saveProfile({ ...Rank.profile(), name: mine });
     }
-    const log = JSON.stringify(Rank.profile().history);
+    const log = JSON.stringify(withTrial(Rank.profile()));
     if (log === savedLog) return;
     // 처음이면 만들고, 있으면 덮어쓴다
     await call(`${cfg.hosts?.db || HOSTS.db}/${root()}:commit`, { writes: [{ update: { name: `${root()}/logs/${me.uid}`, fields: { log: enc(log) } } }] }, { Authorization: `Bearer ${await token()}` });
@@ -220,7 +224,7 @@ export async function restore(raw) {
   }
   server = null;
   savedLog = '';
-  Rank.saveProfile({ ...Rank.fresh(), name: Rank.profile().name });
+  Rank.saveProfile({ ...Rank.fresh(), name: Rank.profile().name, trial: Rank.profile().trial }); // 여기서 깬 단계는 그대로 둔다
   await ready();
   await resume();
 }

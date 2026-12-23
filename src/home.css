@@ -49,7 +49,7 @@
 .v-home .tagline { margin-top: clamp(6px, 1.1vh, 12px); font-size: clamp(13px, 1.05vw, 17px); }
 
 /* -- 모드 카드 -- */
-.lb-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: clamp(12px, 1.2vw, 22px); height: clamp(132px, 22.5vh, 220px); }
+.lb-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(10px, 1vw, 18px); height: clamp(132px, 22.5vh, 220px); }
 .v-home .mode-card {
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; width: 100% !important; height: 100%; min-height: 0; margin: 0; padding: 11px 11px 0; gap: 0;
   border: 0; background: none; box-shadow: none; cursor: pointer; text-align: center; overflow: visible; transform: none; animation: none;
@@ -61,6 +61,8 @@
 .v-home .mode-card:hover .mc-art i, .v-home .mode-card:focus-visible .mc-art i { scale: 1.08; filter: brightness(1.18); }
 .v-home .mode-card b { flex: none; font-family: var(--serif); font-weight: 800; font-size: clamp(16px, 1.3vw, 22px); line-height: 1; padding: clamp(9px, 1.35vh, 14px) 0 clamp(13px, 1.9vh, 19px); color: #ffe9c0; }
 .v-home .mode-card .mode-tag { --h: clamp(32px, 2.2vw, 40px); position: absolute; left: 17px; top: 17px; justify-self: auto; font: 800 clamp(12px, 0.85vw, 15px) / 1 var(--serif); color: #fff6dd; text-shadow: 0 1px 1px #000, 0 0 5px rgba(0, 0, 0, 0.85); }
+.mode-card[data-card-id='trial'], .mode-card.st-card { --tag3: url('/assets/kit-tag-gold.webp'); }
+.v-home .mode-card[data-card-id='trial'] .mode-tag, .v-home .mode-card.st-card .mode-tag { color: #2b1503; text-shadow: 0 1px 0 rgba(255, 236, 180, 0.7); }
 .mode-card[data-mode='ranked'] { --tag3: url('/assets/kit-tag-tier.webp'); }
 .mode-card[data-mode='match'] { --tag3: url('/assets/kit-tag-live.webp'); }
 .mode-card[data-mode='ai'] { --tag3: url('/assets/kit-tag-red.webp'); }
@@ -71,7 +73,7 @@
 /* 모드 선택: 세로로 긴 카드 */
 .lb-pick { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(14px, 2.6vh, 28px); }
 .v-home .section-title { margin: 0; font-family: var(--serif); font-weight: 800; font-size: clamp(22px, 1.9vw, 32px); color: #ffe9c0; }
-.lb-cards.big { width: min(1320px, 100%); height: clamp(330px, 62vh, 600px); }
+.lb-cards.big { width: min(1440px, 100%); height: clamp(330px, 62vh, 600px); }
 .v-home .mode-card.big b { font-size: clamp(19px, 1.65vw, 28px); padding: clamp(14px, 2.2vh, 22px) 0 clamp(8px, 1.1vh, 12px); }
 .v-home .mode-card.big small { flex: none; font-family: var(--serif); font-weight: 700; font-size: clamp(12.5px, 0.95vw, 16px); line-height: 1.5; height: 3em; margin: 0 clamp(8px, 1vw, 18px) clamp(18px, 2.8vh, 28px); word-break: keep-all; color: #ddd3ea; }
 .big .mc-rank { height: auto; width: 88%; top: 46%; transform: translate(-50%, -50%); }

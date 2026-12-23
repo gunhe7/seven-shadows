@@ -30,6 +30,7 @@ export const ICONS = {
   rules: () => icon(`<circle cx="12" cy="12" r="8.5" ${L}/><path d="M9.8 9.5a2.3 2.3 0 1 1 3.2 2.1c-.7.3-1 .8-1 1.5v.4" ${L}/><circle cx="12" cy="16.6" r=".9" fill="currentColor"/>`),
   soundOn: () => icon(`<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" ${L}/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" ${L}/>`),
   soundOff: () => icon(`<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" ${L}/><path d="M16 9.5l5 5M21 9.5l-5 5" ${L}/>`),
+  flag: () => icon(`<path d="M6 21.5V3" ${L}/><path d="M6.6 4.2c3.2-1.9 5.6 1.5 8.6.6 1.4-.4 2.4-.8 3.6-1.4l-1.9 4.9 1.9 5c-3.7 2-6.3.3-8.7-.3-1.5-.4-2.5 0-3.5.5z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>`),
   more: () => icon(`<circle cx="6" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18" cy="12" r="1.3" fill="currentColor"/>`),
   hand: () => icon(`<rect x="7" y="4" width="10" height="14" rx="2" ${L}/><path d="M4.5 7.5v10a2.5 2.5 0 0 0 2.5 2.5h8" ${L}/>`),
   deck: () => icon(`<rect x="5" y="7" width="14" height="13" rx="2" ${L}/><path d="M7 4h10" ${L}/>`),

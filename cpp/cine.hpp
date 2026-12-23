@@ -10,7 +10,7 @@ static const V3 CCOL[C_KINDS] = {{.22f, .62f, 1.f}, {.20f, .95f, .92f}, {.32f, 1
                                  {.52f, .36f, 1.f}, {.86f, .36f, 1.f}, {1.f, .50f, .12f}, {.62f, .66f, .92f}, {.35f, 1.f, .62f}, {.50f, .26f, 1.f}, {1.f, .74f, .28f}};
 constexpr float C_IN = .85f, C_ORB = .95f, C_OUT = .75f;
 static const float CBEAT[C_KINDS] = {2.25f, 2.45f, 2.20f, 2.50f, 2.15f, 2.15f, 2.35f, 2.45f, 2.80f, 2.15f, 1.95f, 1.45f, 1.60f, 2.2f};
-static const float CHOLD[C_KINDS] = {.85f, .75f, .85f, .85f, .90f, .85f, 1.05f, .65f, .60f, .70f, .90f, .90f, .75f, 3.8f}; // 결과를 보여 주는 시간
+static const float CHOLD[C_KINDS] = {.85f, 1.05f, .85f, .85f, .90f, .85f, 1.05f, .65f, .60f, .70f, .90f, .90f, .75f, 3.8f}; // 결과를 보여 주는 시간
 
 struct Shot { V3 at; float dist, az, el; };
 /** 말 하나에 얹는 연기. gold / ghost 는 -1 이면 원래 값 그대로 */
@@ -139,13 +139,14 @@ static bool blocking(int i) {
       if (between(cine.cell[j] + up(.5f))) return true;
   return false;
 }
+static float sweep();
 /** 새로 생긴 스캔 흔적 / 장애물을 지금 보여 줘도 되는가 */
 static bool markReady(V3 p) {
   if (!held()) return true;
   if (!cine.play) return false;
   if (cine.kind == C_LINE && cine.nc > 1) {
     V3 a = cine.cell[0], b = cine.cell[cine.nc - 1];
-    return dot(p - a, norm(b - a)) < ease(seg(C_ORB - .1f, cine.beat)) * (len(b - a) + 1.2f) - .6f;
+    return dot(p - a, norm(b - a)) < sweep() * (len(b - a) + 1.2f) - .95f;
   }
   if (cine.kind == C_ZONE) return cine.t > C_ORB + .1f + len(p - cine.cell[0]) * .28f;
   return false;
@@ -234,29 +235,72 @@ static void sceneScan(V3 col) {
   if (once(20, cine.beat))
     for (int j = 0; j < cine.n; j++) wave(who(j), verdict(), .8f, 1.5f), sparks(who(j) + up(.5f), verdict(), cine.res == 0 ? 6 : 22, 1.5f, 2.6f, .045f);
 }
+/** 라인 스캔의 구슬: 줄 위를 날며 빛의 막을 드리우고, 끝에서 가슴 높이로 내려와 줄 전체를 꿰뚫는 한 발을 쏜다 */
+static float sweep() { return ease(seg(C_ORB - .1f, cine.beat - .12f)); }
+static V3 scanner() {
+  V3 a = cine.cell[0], b = cine.cell[cine.nc - 1], d = norm(b - a);
+  float s = sweep(), L = len(b - a) + 1.2f, dive = ease(seg(cine.beat - .34f, cine.beat - .02f));
+  return a + d * (s * L - .6f * ease(seg(.45f, C_ORB))) + d * (.35f * dive) + up(mixf(1.86f + .03f * sinf(now * 3), .64f, dive));
+}
 static void sceneLine(V3 col) {
   if (cine.nc < 2) return;
-  V3 a = cine.cell[0], b = cine.cell[cine.nc - 1], d = norm(b - a), n = {-d.z, 0, d.x};
-  if (n.z < 0) n = n * -1;
-  float s = ease(seg(C_ORB - .1f, cine.beat)), L = len(b - a) + 1.2f, fade = 1 - seg(cine.beat - .05f, cine.beat + .3f), on = seg(C_ORB - .25f, C_ORB);
-  V3 h = a + d * (s * L - .6f), e = n * .80f - d * .60f, hot = mix3(col, {1, 1, 1}, .4f);
-  cine.shot = {mix3(a, b, .12f + .76f * s) + up(.42f), 5.9f - .5f * s, atan2f(e.x, e.z), .42f};
-  float al = on * fade;
-  V3 l = h - n * .60f, r = h + n * .60f;
-  streak(l, l + up(1.75f), col, .06f, al), streak(r, r + up(1.75f), col, .06f, al), streak(l + up(1.75f), r + up(1.75f), hot, .05f, al), streak(l + up(.03f), r + up(.03f), hot, .07f, al);
-  for (int k = 1; k < 6; k++) streak(l + up(.29f * k), r + up(.29f * k), col, .018f, al * (.35f + .3f * sinf(now * 17 + k * 2))); // 훑는 빛의 막
-  streak(h, h + up(1.7f), col, .62f, .30f * al);
-  streak(a - d * .5f + up(.03f), h + up(.03f), cine.t > cine.beat ? verdict() : col, .10f, .7f * on * (1 - seg(cine.end - .2f, cine.end + .3f)));
-  decal(h + up(.016f), 1.1f, col, .9f * al, 8);
-  if (al > .3f && rnd() < .7f) spark(h + n * rnd(-.6f, .6f) + up(rnd(0, 1.6f)), d * rnd(-1.6f, -.3f) + up(rnd(0, .7f)), hot, rnd(.02f, .045f), rnd(.3f, .7f), -.6f);
+  V3 a = cine.cell[0], b = cine.cell[cine.nc - 1], d = norm(b - a), n = {-d.z, 0, d.x}, side = n.z < 0 ? n * -1 : n;
+  float s = sweep(), L = len(b - a) + 1.2f, B = cine.beat, W = .50f, close = ease(seg(B - .30f, B - .08f));
+  float lit = seg(C_ORB - .22f, C_ORB) * (1 - close), t = cine.t - B, wide = ease(seg(B - .30f, B + .40f));
+  V3 o = scanner(), h = flat(a + d * (s * L - .6f)), hot = mix3(col, {1, 1, 1}, .45f), v = verdict(), start = a - d * .6f;
+  V3 e = side * mixf(.80f, .90f, wide) - d * mixf(.60f, .42f, wide);
+  cine.shot = {mix3(mix3(a, b, .10f + .80f * s), (a + b) * .5f, .62f * wide) + up(mixf(.84f, .52f, wide)), mixf(6.9f - .4f * s, clampf(4.6f + .42f * L, 6.6f, 9.2f), wide), atan2f(e.x, e.z), mixf(.40f, .34f, wide)};
+  scan.a = {d.x, d.z, dot(h, d)}, scan.b = {dot(a, n), W, 0};
+  scan.c = col * (.95f * lit), scan.d = mix3(col, v, seg(B, B + .15f)) * (.80f * seg(C_ORB - .1f, C_ORB + .1f) * (1 - seg(B + .15f, cine.end)));
+  // 1) 바닥의 유도선 두 줄이 끝까지 먼저 달려간다
+  float rail = 1 - powf(1 - seg(.42f, .84f), 3), rl = rail * L, ra = .85f * (1 - seg(B + .1f, B + .6f));
+  for (int k = -1; k <= 1; k += 2) {
+    V3 q = start + n * (W * k) + up(.028f);
+    beam(q, q + d * rl, mix3(col, v, seg(B, B + .12f)), .046f, ra * seg(.42f, .5f), 1);
+    if (rail > 0 && rail < 1) glow(q + d * rl, .17f, hot, 1.1f), spark(q + d * rl, d * rnd(-1.4f, -.2f) + up(rnd(.1f, .8f)), hot, rnd(.016f, .032f), rnd(.2f, .5f), -1.5f);
+    for (V3 c : (const V3[]){q, q + d * L}) streak(c, c + up(.42f), col, .035f, .7f * ra * (dot(c - q, d) > .1f ? seg(.80f, .88f) : seg(.42f, .5f)));
+  }
+  // 2) 구슬에서 드리운 빛의 막이 줄을 훑는다
+  if (lit > 0) {
+    beam(o - up(.25f), h + up(.012f), col, W, 1.05f * lit, 3);
+    float buzz = .85f + .15f * sinf(now * 61);
+    glow(o - up(.26f), .24f, col, .8f * lit * buzz), glow(o - up(.27f), .10f, {1, 1, 1}, 1.4f * lit * buzz);
+    streak(o - up(.26f) - camRight * .8f, o - up(.26f) + camRight * .8f, hot, .022f, .40f * lit * buzz);
+    decal(h + up(.016f), .95f, col, .34f * lit, 8);
+    for (int k = -1; k <= 1; k += 2) glow(h + n * (W * k) + up(.03f), .12f, hot, .9f * lit * buzz); // 막의 두 모서리가 바닥에 닿은 점
+    if (rnd() < .75f) spark(h + n * rnd(-W, W) + up(rnd(0, 1.2f)), d * rnd(-1.1f, -.2f) + up(rnd(0, .6f)), hot, rnd(.012f, .028f), rnd(.3f, .8f), -.4f);
+  }
+  float ring = seg(.5f, .8f) * (1 - seg(B + .25f, B + .6f)); // 구슬을 감싸고 도는 고리
+  air(o, .50f, col, 1.1f * ring, 13, 1, now * 5), air(o - up(.10f), .37f, hot, .7f * ring, 13, 1, -now * 7);
+  // 3) 말을 지나는 순간
   for (int i = 0; i < MAXU; i++) {
     if (!units[i].used || units[i].gone || lineOff(flat(units[i].to)) > .55f) continue;
-    float x = dot(flat(units[i].to) - h, d), after = cine.t > cine.beat ? expf(-(cine.t - cine.beat) * 2.f) : 0;
-    act[i].glow = 2.4f * expf(-x * x * 3.5f) * al + (cine.res != 0 ? 1.5f * after : 0);
-    if (fabsf(x) < .12f && once(i, 0)) wave(flat(units[i].to), col, .5f, .95f);
+    V3 u = flat(units[i].to);
+    float x = dot(u - h, d), after = t > 0 ? expf(-t * 2.f) : 0;
+    act[i].glow = .9f * expf(-x * x * 6.f) * lit + (cine.res != 0 ? 1.5f : .35f) * after;
+    if (x < .05f && lit > .5f && once(i, 0)) wave(u, col, .45f, .85f), sparks(u + up(.9f), hot, 7, 1.f, 1.4f, .024f);
+    if (t > 0) for (int k = -1; k <= 1; k += 2) glow(u + d * (.30f * k) + up(.64f), .22f, v, .6f * after); // 광선이 드나드는 자리
   }
-  if (once(36, cine.beat))
-    for (int j = 0; j < cine.nc; j++) wave(cine.cell[j], verdict(), .8f, cine.res == 0 ? .8f : 1.1f), sparks(cine.cell[j], verdict(), cine.res == 0 ? 1 : 5, .8f, 2.2f, .04f);
+  // 4) 판정: 끝에서 되쏜 굵은 광선이 줄 전체를 꿰뚫는다
+  float charge = seg(B - .34f, B);
+  if (t < 0 && charge > 0) {
+    glow(o, .25f + .75f * charge, col, .9f * charge * charge), glow(o, .22f * charge, {1, 1, 1}, 1.6f * charge);
+    for (int k = 0; k < 2; k++) { V3 r = norm(V3{rnd(-1, 1), rnd(-.4f, 1), rnd(-1, 1)}) * rnd(.6f, 1.1f); spark(o + r, r * -3.2f, hot, rnd(.016f, .034f), .26f, 0); }
+  }
+  if (t >= 0) {
+    float run = 1 - powf(1 - clampf(t / .13f, 0, 1), 2), gone = 1 - ease(seg(B + .22f, cine.end + .1f)), kick = expf(-t * 7.f), big = cine.res == 0 ? .72f : 1.f;
+    V3 tip = o - d * (run * (L + .9f));
+    beam(o, tip, v, (.21f + .15f * kick) * big * (.45f + .55f * gone), (.50f + .55f * kick) * gone, 0);
+    glow(o, .50f + .4f * kick, v, (.55f + .8f * kick) * gone), glow(o - d * .30f, .16f, {1, 1, 1}, 1.1f * gone);
+    streak(o - camRight * 1.5f, o + camRight * 1.5f, v, .034f, (.35f + .9f * kick) * gone);
+    if (run < 1) glow(tip, .5f, {1, 1, 1}, 1.f);
+   if (gone > .15f) for (int k = 0; k < 2; k++) spark(mix3(o, tip, rnd()) + up(rnd(-.08f, .08f)), {rnd(-.35f, .35f), rnd(-.15f, .55f), rnd(-.35f, .35f)}, v, rnd(.012f, .030f), rnd(.4f, .9f), -.3f);
+  }
+  if (once(36, B)) {
+    cine.shake = cine.res == 0 ? .04f : .08f;
+    wave(o, v, .7f, 1.8f), wave(start, v, .8f, 1.6f), sparks(start + up(.6f), v, cine.res == 0 ? 10 : 30, 2.f, 1.8f, .036f);
+    for (int j = 0; j < cine.nc; j++) sparks(cine.cell[j] + up(.6f), v, cine.res == 0 ? 2 : 6, 1.f, 1.6f, .030f);
+  }
 }
 static void sceneZone(V3 col) {
   V3 c = cine.cell[0];
@@ -704,16 +748,19 @@ static void stepCine(float dt) {
   V3 f = crowd ? cine.mid : cine.n ? cine.kind == C_SCAN || cine.kind == C_COMPARE || cine.kind == C_SWAP ? cine.mid : who(0) : cine.kind == C_LINE ? cine.cell[0] : cine.kind == C_ZONE ? cine.cell[0] : cine.mid;
   if (cine.kind == C_SHOCK && cine.n > 1) f = who(1);
   float pop = seg(.18f, .55f), dive = seg(C_ORB - .22f, C_ORB), stay = cine.kind == C_PIN && cine.t < cine.beat ? 1.f : 0.f;
+  bool ride = cine.kind == C_LINE && cine.nc > 1; // 라인 스캔은 구슬이 터지지 않고 줄 위를 난다
+  if (ride) stay = 1 - seg(cine.beat + .20f, cine.beat + .50f);
   float oy = 1.78f + .05f * sinf(now * 3) - (stay > 0 ? 0 : .60f * dive * dive), os = .40f * pop * (1 + .5f * hump(pop)) * (stay > 0 ? .8f : 1 - .55f * dive);
   if (cine.t < C_ORB || stay > 0) {
     V3 o = f + up(oy);
+    if (ride) o = scanner(), os = .30f * pop * (1 + .5f * hump(pop)) * stay;
     glow(o, os * 2.6f, col, .34f * pop + .9f * dive * dive * (1 - stay));
     if (orbTex) quad(o, os, {1, 1, 1}, fminf(1, pop * 2), 2, 0, (float)cine.kind);
     if (rnd() < .5f) spark(o + V3{rnd(-.4f, .4f), rnd(-.4f, .4f), rnd(-.2f, .2f)}, V3{rnd(-.2f, .2f), rnd(-.1f, .4f), 0}, col, rnd(.02f, .05f), rnd(.3f, .7f), 0);
   }
-  if (cine.t < cine.end && once(39, C_ORB)) sparks(f + up(1.15f), col, 34, 2.2f, 1.6f, .045f), wave(f, col, .7f, 1.7f);
+  if (!ride && cine.t < cine.end && once(39, C_ORB)) sparks(f + up(1.15f), col, 34, 2.2f, 1.6f, .045f), wave(f, col, .7f, 1.7f);
   float flash = cine.t > C_ORB ? expf(-(cine.t - C_ORB) * 9.f) : 0;
-  glow(f + up(1.15f), 1.5f, mix3(col, {1, 1, 1}, .4f), 1.3f * flash);
+  if (!ride) glow(f + up(1.15f), 1.5f, mix3(col, {1, 1, 1}, .4f), 1.3f * flash);
   // 발밑의 마법진
   float circle = seg(.35f, .95f) * (1 - seg(cine.beat + .15f, cine.beat + .65f));
   if (cine.kind != C_LINE && cine.kind != C_BARRIER && cine.kind != C_REMOTE && cine.kind != C_ZONE && !crowd)
@@ -733,7 +780,7 @@ static void stepCine(float dt) {
     case C_TRACK: sceneTrack(col); break;
     case C_BARRIER: sceneBarrier(col); break;
   }
-  if (cine.kind != C_ZONE) cine.shot.at.y += .42f * (1 - ease(seg(C_ORB - .1f, C_ORB + .55f))); // 처음에는 떠오른 구슬이 보이게 조금 위를 본다
+  if (cine.kind != C_ZONE && !ride) cine.shot.at.y += .42f * (1 - ease(seg(C_ORB - .1f, C_ORB + .55f))); // 처음에는 떠오른 구슬이 보이게 조금 위를 본다
   if (cine.cut && cine.peak > 0) cine.shot = was;
   if (cine.t >= cine.beat) cine.freed = true;
   if (cine.t >= cine.end + back) cine = Cine();

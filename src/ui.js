@@ -58,6 +58,9 @@ import {
   scanCount,
 } from './cards.js';
 import { createPouch } from './pouch.js';
+import { createSeat, SEAT } from './socket.js';
+import { STAGES } from './trial.js';
+import { createCoach, todoHTML, clearHTML } from './coach.js';
 import { ICONS, CARD_ICON, CARD_TINT, orbStyle, ART_URL, ORB_URL, GAME_BG_URL, CELL_URLS, SHADOW_URLS } from './icons.js';
 
 const MEMO = ['', 'X', '?', '!'];
@@ -322,6 +325,7 @@ ${HOME_HTML(isMuted() ? ICONS.soundOff() : ICONS.soundOn())}
   ${VIOLET_SCENE('game')}
   <header class="hud">
     <div class="team-plate p0" id="plate0"></div>
+    <button class="give-up" id="giveUp" type="button" title="항복하고 이 판을 끝냅니다" hidden>${ICONS.flag()}<span>항복</span></button>
     <div class="hud-center">
       <span class="hud-title" aria-hidden="true"><i></i>SHADOWS<i></i></span>
       <div class="hud-banner"><span class="hud-mode" id="hudMode"></span><span class="hud-turn" id="turnLabel"></span><span class="hud-sub" id="turnSub"></span></div>
@@ -369,7 +373,8 @@ ${HOME_HTML(isMuted() ? ICONS.soundOff() : ICONS.soundOn())}
       </section>
     </section>
     <aside class="sidebar side side-r">
-      <section class="panel log-panel">
+      <section class="panel log-panel coach-panel" id="coach"></section>
+      <section class="panel log-panel" id="logPanel">
         <div class="panel-head"><span class="label">전투 기록</span></div>
         <ol class="log" id="log"></ol>
       </section>
@@ -484,6 +489,7 @@ export function createUI(root, ctl) {
     arena: $('#arena'),
     scanTools: $('#scanTools'),
     boardCam: $('#boardCam'),
+    giveUp: $('#giveUp'),
     curtain: $('#curtain'),
     modal: $('#modal'),
     rules: $('#rules'),
@@ -576,8 +582,19 @@ export function createUI(root, ctl) {
     reveal();
     return f;
   });
-  const pouch = createPouch({ sound: sfx, forge: () => forge, calm: () => matchMedia('(prefers-reduced-motion: reduce)').matches });
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const pouch = createPouch({ sound: sfx, forge: () => forge, calm });
+  const socketFx = createSeat({ sound: sfx, forge: () => forge, calm });
   let b3 = null;
+  /** 지금 하고 있는 단계 (단계 모드가 아니면 null) */
+  const run = () => (S_()?.trial ? ctl.trial() : null);
+  /** 단계의 안내와 다른 행동이면 까닭을 알리고 true */
+  const refuse = (a) => {
+    const why = run()?.refuse(a);
+    if (why) toast(why, 'warn'), sfx('error');
+    return !!why;
+  };
+  const coach = createCoach({ root, game: el.game, board: el.board, b3: () => b3, cell: cellEl, run, calm });
   let b3Starting = false;
   const cam = createBoardCam({ area: el.arena.parentElement, board: el.board, box: el.boardCam, icons: ICONS, b3: () => b3 });
   async function start3D() {
@@ -816,8 +833,9 @@ export function createUI(root, ctl) {
     if (ui.tool === 'move') {
       // 기본 선택 도구: 1칸 이동할 수 있는 칸 + 처형 대상
       if (ui.selected) {
-        for (const m of legalMoves(s, ui.selected)) h.cells.add(key(m.r, m.c));
-        executeTargets(s, ui.selected).forEach((id) => h.enemy.add(id));
+        const ok = (a) => !run() || run().ok(a);
+        for (const m of legalMoves(s, ui.selected)) if (ok({ type: 'move', unitId: ui.selected, r: m.r, c: m.c })) h.cells.add(key(m.r, m.c));
+        executeTargets(s, ui.selected).forEach((id) => ok({ type: 'execute', attacker: ui.selected, target: id }) && h.enemy.add(id));
       }
     } else if (ui.tool === 'execute') {
       if (ui.selected) executeTargets(s, ui.selected).forEach((id) => h.enemy.add(id));
@@ -877,6 +895,7 @@ export function createUI(root, ctl) {
     if (!s) return;
     const vw = viewer();
     const interact = canInteract();
+    if (carry?.on && !canCarry()) dropCarry(); // 끄는 사이 배치 시간이 끝났다
     const placing = s.phase === 'setup' && ui.setupStep === 'place' && !V_().locked;
     if (!interact) {
       if (!placing) ui.selected = null;
@@ -921,10 +940,12 @@ export function createUI(root, ctl) {
     renderDock(s, vw, interact);
     renderHint(s, interact);
     renderLog(s, vw);
+    coach.sync(s, ui, interact || (s.phase === 'setup' && !V_().locked));
   }
 
   function renderHud(s) {
-    const PH = { setup: ['준비', '본체 지정'], order: ['준비', '배치 순서 선택'], placement: ['배치', `${playerName(s.current)} 배치 중`] };
+    el.giveUp.hidden = !!s.trial || !['order', 'placement', 'play'].includes(s.phase);
+    const PH = { setup: ['준비', ui.setupStep === 'place' ? '말 배치' : '본체 지정'], order: ['준비', '배치 순서 선택'], placement: ['배치', `${playerName(s.current)} 배치 중`] };
     el.turnLabel.textContent = PH[s.phase] ? PH[s.phase][0] : s.phase === 'over' ? '종료' : `턴 ${s.turn}`;
     const mine = meOf(s);
     const turnOf = (p) =>
@@ -935,7 +956,7 @@ export function createUI(root, ctl) {
         ? turnOf(s.current)
         : `${playerName(s.winner)} 승리`;
     const pair = s.mode === 'online' ? ctl.match() : null;
-    el.hudMode.textContent = s.mode === 'online' ? { ranked: '경쟁전', match: '빠른 대전' }[pair?.kind] || '친구 대전' : { ai: '컴퓨터 대전', hotseat: '로컬 대전' }[s.mode] || '';
+    el.hudMode.textContent = s.trial ? `단계 ${s.trial} / ${STAGES.length}` : s.mode === 'online' ? { ranked: '경쟁전', match: '빠른 대전' }[pair?.kind] || '친구 대전' : { ai: '컴퓨터 대전', hotseat: '로컬 대전' }[s.mode] || '';
     el.game.classList.toggle('my-turn', s.phase === 'play' && (mine === null || s.current === mine));
     el.game.classList.toggle('foe-turn', s.phase === 'play' && mine !== null && s.current !== mine);
     for (const p of [0, 1]) {
@@ -1091,7 +1112,7 @@ export function createUI(root, ctl) {
         el.turnWho.innerHTML = `<span class="who p${s.setupPlayer}">${playerName(s.setupPlayer)}</span>말 배치`;
         const off = V_().locked ? 'disabled' : '';
         el.actions.innerHTML = `<div class="real-pick">
-            <p class="real-msg place-tip"><i>${ICONS.move()}</i><span>내 말을 누르고 진영 안 빈칸을 누르면 옮겨집니다.<br>다른 내 말을 누르면 자리가 바뀝니다.</span></p>
+            <p class="real-msg place-tip"><i>${ICONS.move()}</i><span>내 말을 마우스로 끌어서 원하는 칸에 놓으세요.<br>다른 내 말이 있는 칸에 놓으면 자리가 바뀝니다.</span></p>
             <button class="real-ok alt" data-act="setup-shuffle" ${off}>${ICONS.swapArrows()}<span>무작위 배치</span></button>
             <button class="real-ok" data-act="setup-done" ${off}>${ICONS.crown()}<span>배치 완료</span></button>
           </div>`;
@@ -1165,7 +1186,7 @@ export function createUI(root, ctl) {
         </button>`
       : `<button class="gbtn hero empty" data-act="use" disabled>
           <span class="gb-orb none"></span>
-          <span class="gb-hero-text"><small>12시 구슬</small><b>${s.armed ? CARD_DEFS[s.armed.type].name : '없음'}</b><em>${s.armed ? '상대가 사용 중' : '이번 턴에 쓸 구슬 없음'}</em></span>
+          <span class="gb-hero-text"><small>12시 구슬</small><b>${s.armed ? CARD_DEFS[s.armed.type].name : '비어 있음'}</b><em>${s.armed ? '상대가 사용 중' : '이번 턴은 쉽니다'}</em></span>
         </button>`;
     const left = s.execLeft[me];
     const execSub = !left
@@ -1181,13 +1202,13 @@ export function createUI(root, ctl) {
       tile('data-act="draw"', 'blue', art3d('orb'), '구슬 뽑기', s.ap < CONFIG.DRAW_AP ? `AP ${CONFIG.DRAW_AP} 필요` : drawSub, CONFIG.DRAW_AP, interact && canDraw(s)) +
       `</div>` +
       tile('data-act="memo"', 'slate', art3d('memo-mark'), '메모', '상대 말 표시', null, isPlayer(V_().viewer), ui.memoMode) +
-      `<p class="gb-tip"><span>내 말을 누르고 옆 칸을 누르면 1칸 이동 (1 AP)</span> <span>보유 구슬을 원판 칸에 끌어다 놓기 (${CONFIG.LOAD_AP} AP)</span></p>` +
+      `<p class="gb-tip"><span>내 말을 누르고 옆 칸을 누르면 1칸 이동 (1 AP)</span> <span>보유 구슬을 원판 칸에 끌어다 놓기 (${CONFIG.LOAD_AP} AP)</span> <span>주머니에 끌어다 놓으면 버리기 (AP 없음)</span></p>` +
       `<button class="btn primary block" data-act="end" ${interact ? '' : 'disabled'}>턴 종료</button>`;
   }
 
   /** 보유 구슬을 끌어다 놓을 수 있는 원판 칸: 배치 단계 = 빈 칸, 본 게임 = 12시 외 모든 칸(교체) */
   function canDropOn(s, i) {
-    const ok = s.phase === 'placement' ? !s.wheel[i] : s.phase === 'play' && i !== 0;
+    const ok = s.phase === 'placement' ? !s.wheel[i] : canLoad(s) && i !== 0;
     if (!ok) return false;
     // 같은 구슬은 원판에 최대 WHEEL_SAME_MAX 개: 고른(끌고 있는) 구슬 기준으로 막는다
     const uid = (ui.pending && ui.pending.uid) || ui.drag;
@@ -1199,8 +1220,8 @@ export function createUI(root, ctl) {
     const uid = (ui.pending && ui.pending.uid) || ui.drag;
     const card = uid && s.cards[s.current].hand.find((c) => c.uid === uid);
     if (!card) return null;
-    if (i === null) return s.wheel.some((_, k) => canDropOn(s, k)) ? null : card.type;
-    const open = s.phase === 'placement' ? !s.wheel[i] : s.phase === 'play' && i !== 0;
+    if (i === null) return (s.phase === 'play' && !canLoad(s)) || s.wheel.some((_, k) => canDropOn(s, k)) ? null : card.type;
+    const open = s.phase === 'placement' ? !s.wheel[i] : canLoad(s) && i !== 0;
     return open && !canDropOn(s, i) ? card.type : null;
   }
   /** 왜 놓을 수 없는지 알린다. 원판에 이미 놓인 같은 구슬들이 붉게 빛난다 */
@@ -1213,6 +1234,7 @@ export function createUI(root, ctl) {
   }
 
   function renderTray(s, vw, interact) {
+    pouch.ready(interact && canDraw(s), interact && s.phase === 'play' && s.cards[s.current].hand.length >= CONFIG.HAND_MAX);
     if (s.phase === 'setup') {
       const k = 'empty|setup';
       if (ui.trayKey === k) return;
@@ -1227,10 +1249,10 @@ export function createUI(root, ctl) {
     const placing = s.phase === 'placement';
     const loadable = myTurn && (placing || canLoad(s));
     const items = pc
-      ? pc.hand.map((c) => ({ c, playable: loadable, sel: !!ui.pending && ui.pending.uid === c.uid }))
+      ? pc.hand.map((c) => ({ c, playable: loadable, grab: loadable || (myTurn && s.phase === 'play'), sel: !!ui.pending && ui.pending.uid === c.uid }))
       : [];
     if (pc) pouch.count(pc.deck.length);
-    const k = JSON.stringify([owner, s.phase, ui.arriving, items.map((i) => [i.c.uid, i.c.type, i.playable, i.sel])]);
+    const k = JSON.stringify([owner, s.phase, ui.arriving, items.map((i) => [i.c.uid, i.c.type, i.playable, i.grab, i.sel])]);
     if (ui.trayKey === k) return;
     ui.trayKey = k;
     const handHTML = pc
@@ -1239,8 +1261,8 @@ export function createUI(root, ctl) {
           items.length
             ? items
                 .map(
-                  ({ c, playable, sel }) => `
-          <button class="card ${sel ? 'selected' : ''} ${playable ? '' : 'locked'} ${ui.arriving === c.uid ? 'arriving' : ''}" style="${orbStyle(c.type)}" data-card="${c.uid}" data-type="${c.type}" ${playable ? 'draggable="true"' : 'aria-disabled="true"'}>
+                  ({ c, playable, grab, sel }) => `
+          <button class="card ${sel ? 'selected' : ''} ${playable ? '' : 'locked'} ${ui.arriving === c.uid ? 'arriving' : ''}" style="${orbStyle(c.type)}" data-card="${c.uid}" data-type="${c.type}" ${grab ? 'draggable="true"' : ''} ${playable ? '' : 'aria-disabled="true"'}>
             <span class="face"><span class="card-art">${CARD_ICON[c.type]}</span>
             <span class="cname">${CARD_DEFS[c.type].name}</span></span>
             <span class="pop"><b>${CARD_DEFS[c.type].name}</b>${CARD_DEFS[c.type].desc}</span>
@@ -1320,7 +1342,11 @@ export function createUI(root, ctl) {
     wheel.querySelector('.wheel-hub small').textContent = play ? '턴' : `/${CONFIG.WHEEL_SLOTS}`;
     wheel.querySelector('.trigger-plaque').classList.toggle('on', play && !!s.armed);
     // 원판 그림 + 칸 + 구슬이 함께 돈다 (턴마다 한 칸)
-    wheel.querySelector('.wheel-spin').style.setProperty('--spin', `${spinCount(s) * STEP_DEG}deg`);
+    const spin = wheel.querySelector('.wheel-spin');
+    // 구슬을 끼우며 차례가 넘어가면, 자물쇠가 잠긴 뒤에 원판이 돈다
+    const fresh = s.wheel.filter((x) => x && !ui.tokens.has(x.card.uid)).length;
+    spin.style.transitionDelay = fresh === 1 && socketFx.ready() && !calm() ? `${SEAT.lock + 60}ms` : '';
+    spin.style.setProperty('--spin', `${spinCount(s) * STEP_DEG}deg`);
 
     // 칸(소켓): 클릭/드롭 대상, 받는 플레이어 색
     const sockets = wheel.querySelectorAll('.socket');
@@ -1387,11 +1413,16 @@ export function createUI(root, ctl) {
   const CANCEL = `<button class="hint-x" data-act="cancel" title="취소 (Esc 또는 오른쪽 누르기)">${ICONS.close()}<span>취소</span></button>`;
   function renderHint(s, interact) {
     let h = '';
-    if (s.phase === 'setup') {
+    const st = run()?.now();
+    if (st && s.phase === 'play') {
+      h = interact || s.current === 0 ? todoHTML(st) + (ui.tool === 'move' ? '' : CANCEL) : '<span class="thinking"><i></i><i></i><i></i></span>상대 차례입니다. 어떻게 두는지 지켜보세요';
+    } else if (run()?.done) {
+      h = '<b>완료</b>잘했습니다!';
+    } else if (s.phase === 'setup') {
       h = V_().locked
         ? ''
         : ui.setupStep === 'place'
-          ? `<b>말 배치</b>${playerName(s.setupPlayer)}, 내 말 ${UNITS_PER_SIDE}개를 진영(내 쪽 4줄) 안에서 원하는 곳에 놓으세요.`
+          ? `<b>말 배치</b>${playerName(s.setupPlayer)}, 내 말 ${s.units.length / 2}개를 끌어서 진영(내 쪽 4줄) 안에 원하는 대로 놓으세요.`
           : `<b>본체 지정</b>${playerName(s.setupPlayer)}, 본체로 쓸 말 ${CONFIG.REALS}개를 고르세요. 상대에게는 보이지 않습니다.`;
     } else if (s.phase === 'over') {
       h = ''; // 판 위의 왕관 명패가 말해 준다 (맨 윗줄 명패를 가리지 않게 띠도 감춘다)
@@ -1463,7 +1494,6 @@ export function createUI(root, ctl) {
     move: 'move',
     rotate: 'rotate',
     arm: 'trigger',
-    place: 'place',
     scan: 'scan',
     swap: 'whoosh',
     card: 'use',
@@ -1471,6 +1501,7 @@ export function createUI(root, ctl) {
 
   function playFxEvents(evs, vw, s, markSpun) {
     let spun = false;
+    const seats = socketFx.ready() && evs.some((e) => ['load', 'place'].includes(e.type));
     const me = meOf(s);
     const fin = sceneReady() && evs.some((e) => e.type === 'gameOver') ? finaleSpec(s, evs, me, seat, s.mode === 'ai' ? '컴퓨터' : '상대') : null;
     if (fin) cutin({ fin, spec: fin.spec });
@@ -1489,8 +1520,12 @@ export function createUI(root, ctl) {
         if (spec) continue; // 결과와 빛은 장면이 보여 준다
       }
       if (ev.type === 'execute') sfx(ev.hit ? 'hit' : 'miss');
-      else if (ev.type === 'load') sfx(ev.replaced ? 'replace' : 'place');
-      else if (EVENT_SFX[ev.type] && !big) sfx(EVENT_SFX[ev.type]); // 컷인이 뜨면 컷인 소리로 대신한다
+      else if (EVENT_SFX[ev.type] && !big) {
+        // 구슬을 끼우고 바로 도는 원판의 소리는 자물쇠가 잠긴 뒤에 낸다
+        const after = seats && ['rotate', 'arm'].includes(ev.type) ? SEAT.lock + 60 : 0;
+        if (after) setTimeout(() => sfx(EVENT_SFX[ev.type]), after);
+        else sfx(EVENT_SFX[ev.type]);
+      } // 컷인이 뜨면 컷인 소리로 대신한다
       switch (ev.type) {
         case 'scan': {
           const tmp = document.createElement('div');
@@ -1522,7 +1557,7 @@ export function createUI(root, ctl) {
           linkFx(ev.attacker, ev.target, 'link strike');
           burst3D(ev.target, 0, ev.player);
           if (ev.hit) {
-            toast(`${ev.target}는 본체였습니다 - 남은 본체 ${ev.left}기`, 'warn');
+            toast(`${josa(ev.target, '은/는')} 본체였습니다 - 남은 본체 ${ev.left}기`, 'warn');
             pulse(el.plates[1 - ev.player], 'gain', 900);
           }
           else toast(`${ev.target}는 분신 - 처형 기회 ${ev.chances}번 남음`, ev.chances <= 2 ? 'warn' : '');
@@ -1541,6 +1576,7 @@ export function createUI(root, ctl) {
           break;
         case 'load':
         case 'place':
+          seatOrb(ev, vw);
           if (vw !== ev.player)
             toast(
               ev.replaced
@@ -1566,6 +1602,14 @@ export function createUI(root, ctl) {
             pouch.foe(el.plates[ev.player]);
           } else drawShow(s.cards[ev.player].hand.at(-1));
           break;
+        case 'toss':
+          if (vw !== ev.player) toast(`${playerName(ev.player)} - 보유 구슬 1개를 주머니로 되돌림`);
+          else if (ui.tossed) {
+            if (!pouch.put(ui.tossed)) sfx('pouch');
+            toast(`주머니로 되돌림 - ${CARD_DEFS[ui.tossed.type].name}`, 'good');
+          }
+          ui.tossed = null;
+          break;
         case 'order':
           toast(`${playerName(ev.first)}가 먼저 배치합니다`);
           break;
@@ -1578,6 +1622,24 @@ export function createUI(root, ctl) {
       }
     }
     if (spun) markSpun();
+  }
+
+  const midOf = (node, r) => {
+    const b = node.getBoundingClientRect();
+    return { x: b.left + b.width / 2, y: b.top + b.height / 2, r: r || b.width / 2 };
+  };
+  /** 구슬이 날아와 원판 칸에 꽂힌다. 꽂힐 때까지 그 칸의 구슬은 감춰 둔다 */
+  function seatOrb(ev, vw) {
+    const mine = vw === ev.player;
+    const from = (mine && ui.from) || midOf(mine ? el.tray : el.plates[ev.player], 22);
+    ui.from = null;
+    const slot = () => el.dock.querySelector(`[data-slot="${ev.slot}"]`);
+    const token = ui.tokens.get(S_().wheel[ev.slot]?.card.uid)?.node;
+    if (!token) return;
+    const shown = socketFx.play({ type: ev.card, from, slot, wheel: () => el.dock.querySelector('.wheel'), swap: !!ev.replaced, land: () => token.classList.remove('seating') });
+    if (!shown) return;
+    token.classList.remove('entering');
+    token.classList.add('seating');
   }
 
   /** 뽑은 구슬이 주머니에서 솟아 보유 구슬 칸으로 날아간다. 도착할 때까지 그 칸은 빈 홈으로 둔다 */
@@ -1676,7 +1738,8 @@ export function createUI(root, ctl) {
       : '이 브라우저에서는 바로 설치 창을 띄울 수 없습니다.<br><b>PC (Chrome / Edge)</b>: 주소창 오른쪽의 <b>설치</b> 아이콘을 누르세요.<br><b>안드로이드 (Chrome)</b>: 오른쪽 위 메뉴에서 <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 누르세요.<br>이미 설치했다면 홈 화면이나 바탕화면의 SHADOWS 아이콘으로 여세요.';
     modal('앱 설치', body, [{ label: '확인', cls: 'primary' }]);
   }
-  function modal(title, body, buttons) {
+  function modal(title, body, buttons, keep = false) {
+    el.modal.dataset.keep = keep ? '1' : ''; // 턴 시간이 끝나도 닫지 않는 창 (항복, 나가기)
     el.modal.querySelector('.alert').classList.remove('coin-toss', 'landed');
     el.modal.querySelector('.rr')?.remove();
     el.modal.querySelector('h3').textContent = title;
@@ -1716,6 +1779,7 @@ export function createUI(root, ctl) {
   function endReason(s, me) {
     const foe = s.mode === 'ai' ? '컴퓨터' : '상대';
     const won = me === null || s.winner === me;
+    if (s.winReason === 'surrender') return won ? `${foe}가 항복했습니다.` : '항복했습니다.';
     if (s.winReason === 'chances') return won ? `${foe}의 남은 처형 기회로는 내 본체를 모두 쓰러뜨릴 수 없습니다.` : `남은 처형 기회로는 ${foe}의 본체를 모두 쓰러뜨릴 수 없습니다.`;
     return won ? `${foe}의 본체 ${CONFIG.REALS}기를 모두 처형했습니다.` : `내 본체 ${CONFIG.REALS}기가 모두 처형되었습니다.`;
   }
@@ -1760,6 +1824,7 @@ export function createUI(root, ctl) {
 
 
   function openExecute(attacker, target) {
+    if (refuse({ type: 'execute', attacker, target })) return;
     const s = S_();
     const left = s.execLeft[s.current];
     const realsLeft = CONFIG.REALS - realsLost(s, 1 - s.current);
@@ -1796,6 +1861,7 @@ export function createUI(root, ctl) {
 
   /** 발동 대기 구슬의 대상 선택 완료 -> 바로 사용 */
   function playSelected(params) {
+    if (refuse({ type: 'activate', params })) return void render();
     ui.card = null;
     ui.tool = 'move';
     ui.selected = null;
@@ -1818,13 +1884,34 @@ export function createUI(root, ctl) {
   }
 
   /** 보유 구슬을 원판 빈 칸에 장착 (클릭 후 칸 선택, 또는 끌어다 놓기) */
-  function loadInto(slot, uid = ui.pending && ui.pending.uid) {
+  function loadInto(slot, uid = ui.pending && ui.pending.uid, at = null) {
     const s = S_();
     if (!canInteract() || !uid || !canDropOn(s, slot)) return;
+    const held = el.tray.querySelector(`[data-card="${uid}"]`);
+    ui.from = at || (held && midOf(held)); // 구슬이 떠나는 자리
+    hideOrbInfo();
     ui.pending = null;
     ui.drag = null;
     if (ui.tool === 'slot') ui.tool = 'move';
     ctl.act({ type: s.phase === 'placement' ? 'place' : 'load', uid, slot });
+  }
+
+  /** 보유 구슬을 주머니로 되돌린다 (행동력 없음). at = 놓은 자리 */
+  const canToss = () => canInteract() && S_().phase === 'play';
+  function tossOrb(uid, at = null) {
+    const card = canToss() && S_().cards[S_().current].hand.find((c) => c.uid === uid);
+    if (!card) return;
+    const held = el.tray.querySelector(`[data-card="${uid}"]`);
+    ui.tossed = { type: card.type, from: at || (held && midOf(held)) };
+    hideOrbInfo();
+    ui.pending = ui.drag = null;
+    if (ui.tool === 'slot') ui.tool = 'move';
+    ctl.act({ type: 'toss', uid });
+  }
+  function drawAct() {
+    ui.tool = 'move';
+    ui.selected = ui.pending = null;
+    return ctl.act({ type: 'draw' });
   }
 
   /** 원판 칸 클릭: 장착 칸 선택 */
@@ -1962,7 +2049,87 @@ export function createUI(root, ctl) {
     }
   }
 
+  // -- 말 배치: 마우스로 집어서 끌어다 놓기 (눌렀다 떼기만 하면 예전처럼 고르기) --
+  let carry = null; // { id, i, pid, x, y, on = 끌기 시작함, to = 지금 놓으면 들어갈 칸 }
+  let carried = 0; // 방금 내려놓은 시각: 뒤따르는 click 을 거른다
+  const canCarry = () => {
+    const s = S_();
+    return !!s && s.phase === 'setup' && ui.setupStep === 'place' && !V_().locked;
+  };
+  const mineAt = (s, e) => {
+    const cell = cellFromEvent(e);
+    const u = cell && unitAt(s, ...cell);
+    return u && u.owner === s.setupPlayer ? u : null;
+  };
+  /** 손을 비운다 (다시 그리기는 부른 쪽이 한다) */
+  function dropCarry() {
+    const c = carry;
+    carry = null;
+    document.documentElement.classList.remove('carrying');
+    if (!c?.on) return null;
+    carried = performance.now();
+    ui.selected = null;
+    b3?.letGo();
+    return c;
+  }
+  function moveCarry(e) {
+    const s = S_();
+    let cell;
+    let at = null;
+    if (b3) {
+      const r = el.board.getBoundingClientRect();
+      const p = b3.pick((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, carry.i);
+      at = p.at;
+      cell = p.cell;
+      // 바닥 칸이 놓을 수 없는 곳이면, 마우스가 몸통을 가리키는 내 말의 칸을 본다
+      const o = s.units[p.unit];
+      if (o && o.owner === s.setupPlayer && !(cell && canPlaceAt(s, s.setupPlayer, ...cell))) cell = [o.r, o.c];
+    } else cell = cellFromEvent(e);
+    const to = cell && canPlaceAt(s, s.setupPlayer, ...cell) ? cell : null;
+    if (to && carry.to?.join() !== to.join()) sfx('hover');
+    carry.to = to;
+    const o = to && unitAt(s, ...to);
+    if (at) b3.hold(carry.i, at, to, o && o.id !== carry.id ? s.units.indexOf(o) : -1);
+  }
+  function endCarry(put) {
+    const c = dropCarry();
+    if (!c) return;
+    const s = S_();
+    const u = s && getUnit(s, c.id);
+    const moved = put && u && c.to && canCarry() && (c.to[0] !== u.r || c.to[1] !== u.c);
+    const res = moved ? ctl.placeUnit(c.id, ...c.to) : null;
+    if (res && !res.ok && res.error) toast(res.error, 'warn');
+    else if (put && !c.to) toast('내 진영(내 쪽 4줄) 안에만 놓을 수 있습니다', 'warn');
+    sfx('setDown');
+    render();
+  }
+  el.board.addEventListener('pointerdown', (e) => {
+    if (!e.isPrimary || e.button !== 0 || !canCarry()) return;
+    const s = S_();
+    const u = mineAt(s, e);
+    if (!u) return;
+    e.stopPropagation(); // 확대한 판이 함께 밀리지 않게
+    carry = { id: u.id, i: s.units.indexOf(u), pid: e.pointerId, x: e.clientX, y: e.clientY, on: false, to: [u.r, u.c] };
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!carry || e.pointerId !== carry.pid) return;
+    if (!e.buttons || !canCarry()) return endCarry(false);
+    if (!carry.on) {
+      if (Math.hypot(e.clientX - carry.x, e.clientY - carry.y) < 5) return;
+      carry.on = true;
+      ui.selected = carry.id;
+      document.documentElement.classList.add('carrying');
+      sfx('lift');
+      render();
+    }
+    moveCarry(e);
+  });
+  window.addEventListener('pointerup', (e) => carry && e.pointerId === carry.pid && endCarry(true));
+  window.addEventListener('pointercancel', () => endCarry(false));
+  window.addEventListener('blur', () => endCarry(false));
+
   el.board.addEventListener('click', (e) => {
+    if (performance.now() - carried < 250) return;
     const s = S_();
     const cell = cellFromEvent(e);
     if (!s || !cell) return;
@@ -2045,6 +2212,7 @@ export function createUI(root, ctl) {
     e.preventDefault();
     const s = S_();
     if (!s) return;
+    if (carry?.on) return endCarry(false);
     if (ui.card || ui.selected || ui.tool !== 'move') return cancelSelection();
     const cell = cellFromEvent(e);
     if (!cell || s.phase !== 'play') return;
@@ -2055,6 +2223,7 @@ export function createUI(root, ctl) {
 
   el.board.addEventListener('mousemove', (e) => {
     const cell = cellFromEvent(e);
+    el.board.classList.toggle('grabbable', canCarry() && !!mineAt(S_(), e));
     const k = cell ? cell.join(',') : '';
     if (k === (ui.hover ? ui.hover.join(',') : '')) return;
     ui.hover = cell;
@@ -2094,7 +2263,7 @@ export function createUI(root, ctl) {
   };
   el.tray.addEventListener('dragstart', (e) => {
     const t = e.target.closest('[data-card]');
-    if (!t || !canInteract() || t.classList.contains('locked')) return e.preventDefault();
+    if (!t || !canInteract() || !t.draggable) return e.preventDefault();
     ui.drag = t.dataset.card;
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', t.dataset.card);
@@ -2113,11 +2282,13 @@ export function createUI(root, ctl) {
       el.dock.querySelectorAll('.slot[data-slot]').forEach((x) => {
         if (canDropOn(s, Number(x.dataset.slot))) x.classList.add('pickable');
       });
+      if (canToss()) pouch.aim(true);
     }, 0);
   });
   // 놓는 순간 다시 그려져 끌던 요소가 사라지므로 dragend 는 document 에서 받는다
   const endDrag = () => {
     dropOrb();
+    pouch.aim(false);
     if (!ui.drag && !el.tray.classList.contains('dragging-card')) return;
     ui.drag = ui.warned = null;
     el.tray.classList.remove('dragging-card');
@@ -2131,6 +2302,9 @@ export function createUI(root, ctl) {
   el.dock.addEventListener('dragover', (e) => {
     const slot = slotFromEvent(e);
     el.dock.querySelectorAll('.slot.over').forEach((x) => x.classList.remove('over'));
+    const bag = !!ui.drag && canToss() && !!e.target.closest('.pouch-slot');
+    if (ui.drag && canToss()) pouch.aim(true, bag);
+    if (bag) return e.preventDefault(), void (e.dataTransfer.dropEffect = 'move');
     if (slot === null && ui.drag) {
       const over = e.target.closest('.slot[data-slot]');
       const type = over && tooMany(S_(), Number(over.dataset.slot));
@@ -2143,9 +2317,13 @@ export function createUI(root, ctl) {
   });
   el.dock.addEventListener('drop', (e) => {
     const slot = slotFromEvent(e);
+    if (ui.drag && canToss() && e.target.closest('.pouch-slot')) {
+      e.preventDefault();
+      return tossOrb(ui.drag, { x: e.clientX, y: e.clientY, r: 28 });
+    }
     if (slot === null || !ui.drag) return;
     e.preventDefault();
-    loadInto(slot, ui.drag);
+    loadInto(slot, ui.drag, { x: e.clientX, y: e.clientY, r: 32 });
   });
 
   /** 보유 구슬 클릭: 장착할 칸 선택 모드 (끌어다 놓기의 대안) */
@@ -2208,6 +2386,8 @@ export function createUI(root, ctl) {
     }
     if (!t.disabled) sfx(t.dataset.card || t.dataset.slot !== undefined ? 'select' : 'click');
     if (t.dataset.mode) return ctl.startMode(t.dataset.mode);
+    if (t.dataset.trial) return ctl.startTrial(Number(t.dataset.trial));
+    if (t.hasAttribute('data-trial-list')) return ctl.toTrials();
     if (t.hasAttribute('data-lobby-close')) {
       el.lobby.classList.add('hidden');
       lobbyBusy = false;
@@ -2263,10 +2443,18 @@ export function createUI(root, ctl) {
     if (t.id === 'menuBtn') {
       plainAlert();
       const ranked = ctl.match()?.kind === 'ranked' && S_().phase !== 'over';
-      return modal('홈으로 나갈까요?', ranked ? '<b>경쟁전 도중에 나가면 패배로 기록되고 진행도가 내려갑니다.</b>' : '진행 중인 게임은 저장되지 않습니다.', [
+      return modal('홈으로 나갈까요?', ranked ? '<b>경쟁전 도중에 나가면 패배로 기록되고 진행도가 내려갑니다.</b>' : S_().trial ? '깬 단계는 저장되어 있습니다. 이 단계는 다음에 처음부터 다시 합니다.' : '진행 중인 게임은 저장되지 않습니다.', [
         { label: '나가기', cls: 'danger', onClick: () => ctl.toMenu() },
         { label: '계속하기', cls: 'ghost' },
-      ]);
+      ], true);
+    }
+    if (t.id === 'giveUp') {
+      const ranked = ctl.match()?.kind === 'ranked';
+      plainAlert();
+      return modal('항복할까요?', ranked ? '이 판은 바로 패배로 끝납니다.<br><b>경쟁전이라 진행도가 내려갑니다.</b>' : '이 판은 바로 패배로 끝납니다.', [
+        { label: '항복하기', cls: 'danger', onClick: () => ctl.surrender() },
+        { label: '계속 싸우기', cls: 'ghost' },
+      ], true);
     }
     if (t.id === 'confirmSetup' && ui.setupPicks.length === CONFIG.REALS) return finishSetup();
     if (t.dataset.tool === 'move') return cancelSelection();
@@ -2295,9 +2483,7 @@ export function createUI(root, ctl) {
       case 'execute':
         return executeAction();
       case 'draw':
-        ui.tool = 'move';
-        ui.selected = null;
-        return ctl.act({ type: 'draw' });
+        return drawAct();
       case 'memo':
         ui.memoMode = !ui.memoMode;
         ui.selected = null;
@@ -2496,10 +2682,11 @@ export function createUI(root, ctl) {
     if (!def || !anchor) return;
     const kind = INFO_TYPES.has(type) ? '정보 구슬' : '전술 구슬';
     el.orbInfo.style.cssText = orbStyle(type);
+    const uid = anchor.dataset.card; // 내 보유 구슬이면 바로 버릴 수 있는 단추를 함께
     popInfo(
       anchor,
       `<div class="oi-head"><span class="oi-orb">${CARD_ICON[type]}</span><div><b>${def.name}</b><small>${kind}</small></div></div>
-      <p>${def.desc}</p>${extra ? `<em>${extra}</em>` : ''}`,
+      <p>${def.desc}</p>${extra ? `<em>${extra}</em>` : ''}${uid && canToss() ? `<button class="oi-toss" data-toss="${uid}"><span>주머니로 버리기</span><small>AP 없음</small></button>` : ''}`,
     );
   }
   /** 주머니를 누르면: 남은 구슬을 종류별로 (나오는 순서는 알려 주지 않는다) */
@@ -2531,6 +2718,9 @@ export function createUI(root, ctl) {
     let x = r.left + r.width / 2 - w / 2;
     let y = r.top - h - 10;
     if (y < 8) y = r.bottom + 10;
+    // 보유 구슬의 설명은 끼울 원판을 가리지 않게 판자 옆에 띄운다
+    const side = anchor.matches('[data-card]') && anchor.closest('.side')?.getBoundingClientRect();
+    if (side && side.right + w + 20 < innerWidth) (x = side.right + 12), (y = r.top + r.height / 2 - h / 2);
     x = Math.max(8, Math.min(innerWidth - w - 8, x));
     y = Math.max(8, Math.min(innerHeight - h - 8, y));
     el.orbInfo.style.left = `${x}px`;
@@ -2538,6 +2728,10 @@ export function createUI(root, ctl) {
     clearTimeout(infoTimer);
     infoTimer = setTimeout(hideOrbInfo, 6000);
   }
+  el.orbInfo.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-toss]');
+    if (b) tossOrb(b.dataset.toss);
+  });
   function hideOrbInfo() {
     clearTimeout(infoTimer);
     el.orbInfo.classList.add('hidden');
@@ -2552,6 +2746,13 @@ export function createUI(root, ctl) {
   el.dock.addEventListener('click', (e) => {
     const bag = e.target.closest('[data-pouch]');
     if (!bag) return;
+    const s = S_();
+    // 내 차례에는 주머니를 누르면 구슬을 뽑는다. 남은 개수 명패를 누르거나 뽑을 때가 아니면 속을 보여 준다
+    if (!e.target.closest('[data-bag]') && canInteract() && s.phase === 'play') {
+      if (canDraw(s)) return hideOrbInfo(), drawAct();
+      const full = s.cards[s.current].hand.length >= CONFIG.HAND_MAX;
+      return toast(full ? `보유 구슬이 ${CONFIG.HAND_MAX}개로 가득 찼습니다. 버릴 구슬을 주머니로 끌어다 놓으세요 (AP 없음)` : s.ap < CONFIG.DRAW_AP ? `구슬 뽑기에는 행동력(AP)이 ${CONFIG.DRAW_AP} 필요합니다` : '주머니가 비었습니다', 'warn');
+    }
     if (el.orbInfo.classList.contains('hidden')) showBag(bag);
     else hideOrbInfo();
   });
@@ -2579,6 +2780,7 @@ export function createUI(root, ctl) {
       return;
     }
     if (e.key === 'Escape') {
+      if (carry?.on) return endCarry(false);
       el.modal.classList.add('hidden');
       if (coinPending) coinPending();
       el.rules.classList.add('hidden');
@@ -2678,6 +2880,52 @@ export function createUI(root, ctl) {
     await new Promise((r) => setTimeout(r, 280));
     if (live && !cutinRunning) forge.stop();
     el.turnBanner.className = 'turn-banner hidden';
+  }
+  /** 단계가 열릴 때의 큰 글씨 */
+  async function stageBanner(n) {
+    const st = STAGES[n - 1];
+    el.turnBanner.className = 'turn-banner p0 mine';
+    el.turnBanner.innerHTML = `<div class="tb-band"><span class="tb-flash"></span>
+        <div class="tb-text"><small>TUTORIAL</small><b>STAGE ${n}</b><em>${st.name}</em></div></div>`;
+    const live = !!forge && !forge.dead;
+    if (live) {
+      el.turnBanner.classList.add('fg');
+      forge.banner(el.turnBanner, 0).catch(() => el.turnBanner.classList.remove('fg'));
+    }
+    sfx('turn');
+    clearTimeout(bannerTimer);
+    await new Promise((r) => (bannerTimer = setTimeout(r, 1500)));
+    el.turnBanner.classList.add('out');
+    await new Promise((r) => setTimeout(r, 280));
+    if (live && !cutinRunning) forge.stop();
+    el.turnBanner.className = 'turn-banner hidden';
+  }
+  /** 단계를 깼다. done = 깬 단계 수, opened = 이번에 모두 깨서 새 모드가 열렸는지 */
+  function stageClear(n, { done, opened }) {
+    const last = n >= STAGES.length;
+    if (!titled) sfx('win');
+    titled = false;
+    duckMusic(1);
+    modal(
+      '완료',
+      clearHTML(n, done) + (opened ? '<b class="co-open">모든 단계를 마쳤습니다. 경쟁전과 빠른 대전이 열렸습니다!</b>' : ''),
+      opened
+        ? [{ label: '새로 열린 모드 보기', cls: 'primary', onClick: () => ctl.toMenu('play') }]
+        : [...(last ? [] : [{ label: '다음 단계', cls: 'primary', onClick: () => ctl.startTrial(n + 1) }]), { label: '다시 하기', onClick: () => ctl.restart() }, { label: '단계 목록', onClick: () => ctl.toTrials() }],
+    );
+    el.modal.querySelector('.alert').className = 'alert result win stage-clear';
+  }
+  /** 실전 단계에서 졌다 */
+  function stageFail(n) {
+    const s = S_();
+    if (!titled) sfx('lose');
+    titled = false;
+    duckMusic(1);
+    modal('패배', `<span class="re-why">${endReason(s, 0)}<br>괜찮습니다. 몇 번이든 다시 할 수 있습니다.</span><span class="co-learned"><span>${s.winReason === 'chances' ? '처형 기회는 네 번뿐입니다. 구슬로 확인한 말부터 처형하세요' : '내 본체 옆에 상대 말이 다가오면 달아나거나 치환으로 숨기세요'}</span><span>정보 구슬의 결과는 메모로 남겨 두면 헷갈리지 않습니다</span></span>`, [
+      { label: '다시 하기', cls: 'primary', onClick: () => ctl.startTrial(n) },
+      { label: '단계 목록', onClick: () => ctl.toTrials() },
+    ]);
+    el.modal.querySelector('.alert').className = 'alert result lose';
   }
   function yourTurn() {
     const s = S_();
@@ -2799,13 +3047,15 @@ export function createUI(root, ctl) {
   const stepSeconds = (s) => ((s.phase === 'setup' && ui.setupStep === 'real') || s.phase === 'order' || s.phase === 'placement' ? CONFIG.QUICK_SECONDS : CONFIG.TURN_SECONDS);
   /** 세팅 단계(말 배치 / 본체 지정)의 마감 시각. 내가 조작할 수 있을 때만 잰다 */
   function setupDeadline(s) {
-    if (s.phase !== 'setup' || V_().locked || s.real[s.setupPlayer].length) return 0;
+    if (s.trial || s.phase !== 'setup' || V_().locked || s.real[s.setupPlayer].length) return 0; // 단계 모드는 시간을 재지 않는다
     const key = `${s.setupPlayer}|${ui.setupStep}`;
     if (!ui.setupClock[key]) ui.setupClock[key] = Date.now() + stepSeconds(s) * 1000;
     return ui.setupClock[key];
   }
+  /** 시간이 다 되면 고르던 창(치환 등)은 닫는다. 항복이나 나가기를 묻는 창은 그대로 둔다 */
+  const closeAsk = () => el.modal.dataset.keep || el.modal.classList.add('hidden');
   function setupTimeUp(s) {
-    el.modal.classList.add('hidden');
+    closeAsk();
     ui.selected = null;
     if (ui.setupStep === 'place') {
       ui.setupStep = 'real';
@@ -2847,7 +3097,7 @@ export function createUI(root, ctl) {
   function timeUp(p, phase = 'play') {
     const s = S_();
     const mine = meOf(s);
-    el.modal.classList.add('hidden'); // 고르던 창(치환 등)은 닫는다
+    closeAsk();
     cancelSelection();
     const what = phase === 'order' ? '배치 순서를 무작위로 정합니다' : phase === 'placement' ? '구슬을 무작위 빈 칸에 놓습니다' : '턴이 자동으로 넘어갑니다';
     toast(mine === null || mine === p ? `시간 초과 - ${what}` : `${playerName(p)} 시간 초과`, 'warn');
@@ -2863,7 +3113,6 @@ export function createUI(root, ctl) {
   let cutinRunning = null; // 진행 중이면 끝날 때 풀리는 Promise
   let cutinSkip = null;
   let sceneHeld = false; // 엔진이 판의 변화를 붙잡아 두고 장면을 기다리는 중
-  const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   /** 지금 3D 장면을 보여 줄 수 있는지 */
   const sceneReady = () => !!b3 && !calm() && !document.hidden && !el.game.classList.contains('hidden');
   if (import.meta.env.DEV) Object.assign(window, { __cutin: (ev) => cutin({ ev, card: true }), __banner: turnBanner });
@@ -3057,6 +3306,7 @@ export function createUI(root, ctl) {
   // -- 공개 API -------------------------------
   function reset() {
     pouch.finish();
+    socketFx.finish();
     ui = freshUI();
     b3?.reset();
     unitEls.forEach((d) => d.remove());
@@ -3117,12 +3367,13 @@ export function createUI(root, ctl) {
     clearInterval(matchTimer);
     el.matching.classList.add('hidden');
   }
-  function showScreen(name) {
+  function showScreen(name, view = 'main') {
+    if (name !== 'game') coach.stop();
     el.menu.classList.toggle('hidden', name !== 'menu');
     el.codex.classList.toggle('hidden', name !== 'codex');
     el.game.classList.toggle('hidden', name !== 'game');
     setMusic(name === 'game' ? 'game' : 'home');
-    if (name === 'menu') homeView('main');
+    if (name === 'menu') homeView(view);
     if (name === 'menu') forgeReady.then((f) => f && !f.dead && !el.menu.classList.contains('hidden') && f.home(el.menu));
     else forge?.homeEnd();
     if (name === 'codex') castCodex(el.codex);
@@ -3155,6 +3406,11 @@ export function createUI(root, ctl) {
     cutinIdle,
     showing: () => !!cutinRunning,
     turnBanner,
+    stageBanner,
+    stageClear,
+    stageFail,
+    /** 잠긴 모드가 풀리는 장면을 다음에 홈이 보일 때 보여 준다 */
+    unlockShow: () => home.unlock(() => sfx('unlock')),
     openLobby,
     lobbyStatus,
     openMatching,
