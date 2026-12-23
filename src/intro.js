@@ -1,5 +1,6 @@
 // 시작 로고: 게임을 켜면 어둠 속에서 SHADOWS 가 드러난 뒤 홈으로 넘어간다. 그림은 forge.js 의 intro (C++), 소리는 sound.js.
 // 첫 화면이 번쩍이지 않도록 어둠(#boot)은 index.html 이 처음부터 깔아 둔다.
+import { asset } from './icons.js';
 import { introSound, loadIntro, wakeMusic } from './sound.js';
 
 // 시작 음악(assets/intro.m4a)의 흐름에 맞춘 시각 (초). 음악을 바꾸면 여기도 다시 잰다
@@ -36,7 +37,7 @@ export async function playIntro(forge) {
     if (forge) await forge.intro(boot, { hit: HIT, swell: SWELL, end: still ? 2.4 : END, still, skip: skipped, onStart: sound });
     else {
       boot.classList.add('play');
-      boot.insertAdjacentHTML('beforeend', '<p class="boot-logo">SHADOWS<small>섀도우즈</small></p>'); // 금속 렌더러가 없는 기기
+      boot.insertAdjacentHTML('beforeend', `<img class="boot-logo" src="${asset('logo-full.webp')}" alt="SHADOWS 섀도우즈">`); // 금속 렌더러가 없는 기기: 구워 둔 같은 로고
       await Promise.race([wait(2400), skipped]);
       boot.querySelector('.boot-logo').classList.add('out');
       await wait(300);

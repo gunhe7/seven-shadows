@@ -95,14 +95,12 @@ for (const [name, tint, hot2, gem, spark] of [
       c.fillText('본체', 42.5, 17.5);
     }, { bevel: 2.7, soft: 2, rim: 1, k: 6, blur: 3, shadow: 1, slope: 1.1, glow: [0.25, 0.12, 0.03, 5], pad: 14 });
   });
-// 게임 화면 위의 제목
-await document.fonts.load("800 40px 'Cinzel'", 'SHADOWS');
-const t = Object.assign(document.createElement('div'), { textContent: 'SHADOWS' });
-t.style.cssText = "position:fixed;left:16px;top:8px;font:800 40px/1.2 'Cinzel',serif;letter-spacing:.06em;color:transparent;white-space:nowrap";
-document.body.append(t);
-const r = t.getBoundingClientRect();
-save('ui-title', Math.ceil(r.width + 32), Math.ceil(r.height + 16), ({ text }) => text(t, { bevel: 0.085, soft: 2, rim: 0.04, slope: 1, k: 6, glow: [0.16, 0.08, 0.25, 7], pad: 16 }));
-t.remove();
+// SHADOWS 로고 (시작 로고와 같은 금속): 게임 화면 위쪽과 글 속에서 쓴다
+await f.logoFonts();
+const LOGO = { sub: false, glint: 0, glow: [0.16, 0.08, 0.02, 0], gain: 1.7 };
+save('logo', 460, 120, ({ logo }) => logo(230, 86, 400, { ...LOGO, k: 4 }));
+save('logo-bar', 354, 62, ({ logo }) => logo(177, 45.5, 232, { ...LOGO, k: 4, wide: 330, gain: 2 })); // 게임 화면 위쪽: 양옆 금줄까지
+save('logo-full', 460, 160, ({ logo }) => logo(230, 86, 400, { ...LOGO, sub: true, k: 4 }));
 window.names = Object.keys(window.baked);
 window.bake = async () => 0;
 document.title = 'ready';

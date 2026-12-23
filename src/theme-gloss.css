@@ -44,11 +44,6 @@
 @keyframes sweep { 0%, 58% { left: -40%; } 88%, 100% { left: 130%; } }
 
 /* -- 제목 / 턴 표시: 금속 글자 위로 빛이 흐른다 -- */
-#game .hud-title {
-  background-image: linear-gradient(105deg, transparent 42%, rgba(255, 255, 255, 0.95) 50%, transparent 58%), linear-gradient(180deg, #ffffff 0%, #f1ebff 26%, #a795d2 49%, #fbe6b0 52%, #e0b25c 70%, #9a6620 90%, #f3d58e 100%);
-  background-size: 320% 100%, 100% 100%; background-position: 130% 0, 0 0; animation: titleShine 7.5s ease-in-out infinite;
-}
-@keyframes titleShine { 0%, 55% { background-position: 130% 0, 0 0; } 90%, 100% { background-position: -40% 0, 0 0; } }
 
 /* -- 초상 / 본체 칸: 볼록한 유리와 보석 -- */
 
@@ -66,5 +61,5 @@
 .phone-land .v-game::before, .phone-land .v-game::after, .phone-land #game .wheel.shared::after { animation: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .v-game::before, .v-game::after, #game .wheel.shared::after, #game .hud-title, #game .turn-panel .btn.primary.block::after, #game .real-ok::after, #game .turn-panel .gbtn.hero.live::after { animation: none; }
+  .v-game::before, .v-game::after, #game .wheel.shared::after, #game .turn-panel .btn.primary.block::after, #game .real-ok::after, #game .turn-panel .gbtn.hero.live::after { animation: none; }
 }

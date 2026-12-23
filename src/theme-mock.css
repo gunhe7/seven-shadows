@@ -55,24 +55,6 @@
 #game .dock-head small { color: #c9bfdc; font-size: 12.5px; line-height: 1.5; margin-top: 4px; }
 #game .panel-head { border-bottom: 1px solid rgba(206, 164, 92, 0.18); }
 
-/* -- 제목: 은빛에서 금빛으로 흐르는 금속 글자 + 위 별 장식 -- */
-#game .hud-title {
-  position: relative;
-  background: linear-gradient(180deg, #ffffff 0%, #f1ebff 28%, #b7a6da 50%, #f6dc9a 68%, #b07e2c 88%, #f3d58e 100%);
-  -webkit-background-clip: text; background-clip: text; color: transparent; letter-spacing: 0.04em;
-  filter: drop-shadow(0 2px 0 #000) drop-shadow(0 0 14px rgba(150, 100, 255, 0.55)) drop-shadow(0 0 2px rgba(255, 220, 150, 0.5));
-}
-#game .hud-title::before {
-  content: ''; position: absolute; left: 50%; top: -0.42em; width: 1.4em; height: 0.7em; transform: translateX(-50%);
-  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2060%2030%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23fff3c4%22%2F%3E%3Cstop%20offset%3D%22.35%22%20stop-color%3D%22%23e2b866%22%2F%3E%3Cstop%20offset%3D%22.7%22%20stop-color%3D%22%239a6a24%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23f0cf86%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%20%3Cpath%20d%3D%22M30%200L33%2012L44%2015L33%2018L30%2030L27%2018L16%2015L27%2012Z%22%20fill%3D%22url(%23g)%22%2F%3E%20%3Cpath%20d%3D%22M2%2015H22M38%2015H58%22%20stroke%3D%22url(%23g)%22%20stroke-width%3D%221%22%2F%3E%3C%2Fsvg%3E") center / contain no-repeat; filter: drop-shadow(0 0 6px rgba(255, 210, 120, 0.7));
-}
-#game .hud-title i {
-  height: 12px;
-  background:
-    linear-gradient(45deg, transparent 33%, #f6dc9a 34% 66%, transparent 67%) right center / 12px 12px no-repeat,
-    linear-gradient(90deg, transparent, rgba(160, 110, 255, 0.9) 45%, #e8c477) left center / calc(100% - 14px) 2px no-repeat;
-  filter: drop-shadow(0 0 4px rgba(150, 100, 255, 0.8));
-}
 
 /* -- 모드 / 턴 표시: 금테 탭 -- */
 #game .hud-mode, #game .hud-turn {

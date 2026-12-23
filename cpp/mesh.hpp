@@ -14,7 +14,7 @@ struct Vtx {
   float mat, edge, ao; // edge = 천 가장자리까지의 거리(금테 폭 계산용)
 };
 
-constexpr int MAXV = 60000, MAXI = 260000;
+constexpr int MAXV = 80000, MAXI = 260000;
 struct Mesh {
   Vtx* v;
   uint32_t* idx;

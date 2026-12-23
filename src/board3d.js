@@ -7,7 +7,7 @@ import { glImports } from './glbridge.js';
 const CELLS_W = 9.5; // 판 크기 (칸 폭 단위)
 const CELLS_H = 8.0829;
 const N = 9;
-// 캔버스는 판 상자보다 크다: 빛 번짐과 솟아오른 말이 잘리지 않도록 (상자 크기에 대한 비율)
+// 방을 그리지 않을 때(그림 굽기 도구) 캔버스는 판 상자보다 조금 크다: 빛 번짐과 솟아오른 말이 잘리지 않도록 (상자 크기에 대한 비율)
 const PAD = { l: 0.09, r: 0.09, t: 0.16, b: 0.1 };
 
 export const FLAG = { alive: 1, real: 2, exposed: 4, smoked: 8, tracked: 16, selected: 32, pickable: 64, targetable: 128, memo: 256 }; // memo 는 x1 = X, x2 = ?, x3 = !
@@ -15,7 +15,7 @@ export const MARK = { target: 0, scan: 1, preview: 2, ghost: 3, next: 4, reveal:
 
 /**
  * board 안에 3D 캔버스를 만든다.
- * opts: { phone, envUrl, orbsUrl, visible(): boolean, onMove(units): void, onView(): void, onLost(): void }
+ * opts: { phone, hall (방과 테이블까지 그릴 때 캔버스를 넣을 화면 전체 크기의 층), envUrl, orbsUrl, visible(): boolean, onMove(units): void, onView(): void, onLost(): void }
  */
 export async function createBoard3D(board, opts) {
   if (typeof WebAssembly === 'undefined') return null;
@@ -35,6 +35,8 @@ export async function createBoard3D(board, opts) {
   x._initialize?.();
   let quality = opts.phone ? 1 : 2;
   x.init(quality, hdr ? 1 : 0);
+  const hall = opts.hall;
+  if (hall) x.hall_on();
   if (gl.isContextLost()) return null;
 
   // 배경 그림을 금속과 돌에 비치게 한다
@@ -65,7 +67,8 @@ export async function createBoard3D(board, opts) {
   };
   if (opts.orbsUrl) orbs.src = opts.orbsUrl;
 
-  board.prepend(canvas);
+  const home = () => (hall ? hall.append(canvas) : board.prepend(canvas)); // 평소 캔버스가 있는 곳
+  home();
   const size = { bw: 0, bh: 0, l: 0, t: 0, cw: 0, ch: 0 }; // CSS px: 상자, 캔버스 여백, 캔버스 크기
   let H = null; // 판 좌표(칸) -> 상자 px
   let Hinv = null;
@@ -77,8 +80,8 @@ export async function createBoard3D(board, opts) {
     const bw = board.clientWidth;
     const bh = board.clientHeight;
     if (!bw || !bh) return;
-    if (show) {
-      // 스킬 장면: 캔버스가 화면 전체를 덮고, 판은 원래 있던 그 자리에서 시작한다
+    if (hall || show) {
+      // 캔버스가 화면 전체를 덮고, 판은 제 상자 자리에 놓인다. 스킬 장면도 그 자리에서 시작한다
       const r = board.getBoundingClientRect();
       Object.assign(size, { bw, bh, l: r.left, t: r.top, cw: window.innerWidth, ch: window.innerHeight });
       canvas.style.cssText = 'left:0;top:0;width:100%;height:100%';
@@ -88,7 +91,7 @@ export async function createBoard3D(board, opts) {
     }
     // PC 는 1.5배 이상으로 그려 줄여 보여 준다 (가는 금선이 자글거리지 않게)
     let k = Math.min(Math.max(window.devicePixelRatio || 1, opts.phone ? 1 : 1.5), 2) * Math.min(Math.max(zoom, 1), 2) * detail;
-    const cap = opts.phone ? 1.5e6 : show ? 2.8e6 : 3.4e6;
+    const cap = opts.phone ? 1.5e6 : hall ? 3.9e6 : show ? 2.8e6 : 3.4e6;
     k = Math.min(k, Math.sqrt(cap / (size.cw * size.ch)));
     const w = Math.max(2, Math.round(size.cw * k));
     const h = Math.max(2, Math.round(size.ch * k));
@@ -134,6 +137,10 @@ export async function createBoard3D(board, opts) {
     if (!busy && !dirty && t - drawn < 31) return;
     const dt = Math.min((t - drawn) / 1000, 0.25);
     drawn = t;
+    if (hall && !show) {
+      const r = board.getBoundingClientRect(); // 판 상자가 옮겨졌으면 따라간다
+      if (Math.abs(r.left - size.l) > 0.4 || Math.abs(r.top - size.t) > 0.4 || window.innerWidth !== size.cw || window.innerHeight !== size.ch) layout();
+    }
     clock += dt;
     dirty = false;
     draw(dt);
@@ -166,7 +173,7 @@ export async function createBoard3D(board, opts) {
     const { done, guard } = show;
     clearTimeout(guard);
     show = null;
-    board.prepend(canvas);
+    home();
     layout();
     x.frame(clock, 0);
     done();

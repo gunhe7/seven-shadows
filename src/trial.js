@@ -115,7 +115,7 @@ export const STAGES = [
   },
   {
     name: '구슬 다루기',
-    art: 'trial-orb.webp',
+    art: 'trial-wheel.webp',
     brief: '뽑고, 버리고, 원판에 끼우기',
     goal: '새 구슬을 뽑아 원판에 끼우고, 내 차례에 써 보세요.',
     learned: ['주머니를 누르면 구슬을 뽑습니다 (AP 2)', '원판에 끼운 구슬은 턴마다 한 칸씩 12시로 다가옵니다', '보유 구슬이 6개로 차면 주머니에 끌어다 버립니다 (AP 없음)'],

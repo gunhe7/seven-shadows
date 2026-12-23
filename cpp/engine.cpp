@@ -7,17 +7,20 @@
 #include "gl.hpp"
 #include "math3d.hpp"
 #include "mesh.hpp"
+#include "render.hpp"
+#include "hall.hpp"
 #include "shaders.hpp"
+#include "hall_shaders.hpp"
 
 #define EXPORT(name) extern "C" __attribute__((export_name(#name)))
 
 // ---------------------------------------------------------------- 셰이더 프로그램
 enum Uni {
   U_VP, U_Flip, U_Eye, U_KeyPos, U_LightVP, U_Shadow, U_Env, U_Time, U_EnvOn, U_ShadowPx, U_Taps, U_A, U_B, U_Refl, U_Ext, U_Res, U_ReflOn,
-  U_Mirror, U_Right, U_Up, U_T, U_Px, U_First, U_K, U_Bloom, U_Exposure, U_Slab, U_Cut, U_Tag, U_ScanA, U_ScanB, U_ScanC, U_ScanD, U_COUNT
+  U_Mirror, U_Right, U_Up, U_T, U_Px, U_First, U_K, U_Bloom, U_Exposure, U_Slab, U_Cut, U_Tag, U_ScanA, U_ScanB, U_ScanC, U_ScanD, U_Tile, U_COUNT
 };
 static const char* const UNAME[U_COUNT] = {"uVP", "uFlip", "uEye", "uKeyPos", "uLightVP", "uShadow", "uEnv", "uTime", "uEnvOn", "uShadowPx", "uTaps", "uA", "uB", "uRefl", "uExt", "uRes", "uReflOn",
-                                           "uMirror", "uRight", "uUp", "uT", "uPx", "uFirst", "uK", "uBloom", "uExposure", "uSlab", "uCut", "uTag", "uScanA", "uScanB", "uScanC", "uScanD"};
+                                           "uMirror", "uRight", "uUp", "uT", "uPx", "uFirst", "uK", "uBloom", "uExposure", "uSlab", "uCut", "uTag", "uScanA", "uScanB", "uScanC", "uScanD", "uTile"};
 struct Prog {
   int id = 0, u[U_COUNT];
   void make(const char* vs, const char* fs) {
@@ -29,78 +32,24 @@ struct Prog {
   }
   void use() const { glUseProgram(id); }
 };
-static Prog pBoard, pPiece, pDepth, pDecal, pPart, pBeam, pDown, pUp, pFinal;
+static Prog pBoard, pPiece, pDepth, pDecal, pPart, pBeam, pDown, pUp, pFinal, pHall, pBack, pTable, pTableD;
+static int uCandle[CANDLES];
 
 // ---------------------------------------------------------------- 화면 버퍼
-struct Tex { int id = 0, w = 0, h = 0; };
-static int colorFmt = GL_RGBA16F, colorType = GL_HALF_FLOAT;
-static Tex makeTex(int w, int h, int ifmt, int fmt, int type, int minf, int magf) {
-  Tex t{glCreateTexture(), w, h};
-  glBindTexture(GL_TEXTURE_2D, t.id);
-  glTexImage(0, ifmt, w, h, fmt, type);
-  glTexParam(GL_TEXTURE_MIN_FILTER, minf);
-  glTexParam(GL_TEXTURE_MAG_FILTER, magf);
-  glTexParam(GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-  glTexParam(GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  return t;
-}
-static int makeFbo(const Tex& t) {
-  int f = glCreateFramebuffer();
-  glBindFramebuffer(GL_FRAMEBUFFER, f);
-  glFramebufferTexture(GL_COLOR_ATTACHMENT0, t.id);
-  return f;
-}
 constexpr int BLOOM = 5;
 static struct {
   int w = 0, h = 0;
   int msFbo = 0, msColor = 0, msDepth = 0, fbo = 0;
-  Tex color, bloom[BLOOM], refl;
-  int bloomFbo[BLOOM] = {}, reflFbo = 0, reflDepth = 0;
+  Tex color, bloom[BLOOM], refl, hall;
+  int bloomFbo[BLOOM] = {}, reflFbo = 0, reflDepth = 0, hallFbo = 0;
 } rt;
 static int quality = 2; // 2 = PC, 1 = 휴대폰, 0 = 느린 기기
-static Tex shadowTex, texA, texB;
+static Tex shadowTex, texA, texB, tileTex;
 static int shadowFbo = 0, envTex = 0, tagTex = 0, rimTex = 0, orbTex = 0, emptyVao = 0;
 static bool envReady = false;
 
-// ---------------------------------------------------------------- 도형 버퍼
-struct Inst { float pos[4], a[4], b[4], c[4]; };
-struct Model {
-  int vao = 0, ibuf = 0, n = 0, cap = 0;
-  void upload(const Builder& b, int maxInst) {
-    vao = glCreateVertexArray();
-    glBindVertexArray(vao);
-    int vb = glCreateBuffer(), ib = glCreateBuffer();
-    glBindBuffer(GL_ARRAY_BUFFER, vb);
-    glBufferData(GL_ARRAY_BUFFER, b.m.v, b.m.nv * (int)sizeof(Vtx), GL_STATIC_DRAW);
-    const int st = sizeof(Vtx);
-    glVertexAttrib(0, 3, st, 0, 0);
-    glVertexAttrib(1, 3, st, 12, 0);
-    glVertexAttrib(2, 2, st, 24, 0);
-    glVertexAttrib(3, 3, st, 32, 0);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, b.m.idx, b.m.ni * 4, GL_STATIC_DRAW);
-    n = b.m.ni;
-    if (maxInst) instances(maxInst);
-    glBindVertexArray(0);
-  }
-  void instances(int maxInst) {
-    ibuf = glCreateBuffer(), cap = maxInst;
-    glBindBuffer(GL_ARRAY_BUFFER, ibuf);
-    glBufferData(GL_ARRAY_BUFFER, nullptr, maxInst * (int)sizeof(Inst), GL_DYNAMIC_DRAW);
-    for (int i = 0; i < 4; i++) glVertexAttrib(4 + i, 4, sizeof(Inst), i * 16, 1);
-  }
-  void fill(const Inst* p, int k) const {
-    if (!k) return;
-    glBindBuffer(GL_ARRAY_BUFFER, ibuf);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, p, k * (int)sizeof(Inst));
-  }
-  void draw(int k) const {
-    if (!k) return;
-    glBindVertexArray(vao);
-    glDrawElementsInstanced(GL_TRIANGLES, n, GL_UNSIGNED_INT, 0, k);
-  }
-};
-static Model mBoard, mPiece, mBarrier, mOrn, mSeal, mTag, mCrown;
+// ---------------------------------------------------------------- 도형
+static Model mBoard, mPiece, mBarrier, mOrn, mSeal, mTag, mCrown, mHall, mColumn, mLantern, mStatue, mTable;
 struct Quads { // 점 4개 + 인스턴스 자료
   int vao = 0, buf = 0;
   void make(int maxInst) {
@@ -214,6 +163,62 @@ static void decal(V3 p, float size, V3 col, float alpha, int kind, float born = 
 
 #include "cine.hpp"
 
+// ---------------------------------------------------------------- 방: 판 뒤에 까는 성소
+// 방은 따로 그려 두고(시점이 바뀔 때만 다시) 뒤에 깐다. 판은 위에서 내려다보지만 방은 사람 눈높이의 그림처럼 보여야 하므로
+// 평소에는 "그림 시점"으로 그리고, 스킬 장면으로 들어가면 판과 똑같은 진짜 시점으로 이어진다.
+static bool hallOn = false, hallDirty = true, hallSharp = false;
+static M4 hallVP;
+static V3 hallEye, hallRight;
+static float hallScale = 1;
+static struct { float fov = 47, dist = 21, eyeY = 1.6f, horizon = .33f, slide = .55f; } pic; // 화각(도), 테이블까지의 거리, 눈높이, 지평선의 화면 높이(위에서), 옆으로 도는 폭
+/** trueEye, trueAt, q = 진짜 시점과 그쪽으로 옮겨 간 정도 */
+static void hallCamera(V3 trueEye, V3 trueAt, float trueFov, float shiftY, float q) {
+  float up = clampf((seen.el - ELEV) / (30 * PI / 180), -1, 1), hi = fmaxf(up, 0), lo = fmaxf(-up, 0);
+  float fov = 2 * atanf(tanf(pic.fov * PI / 360) / powf(seen.zoom, .30f));
+  V3 e = {sinf(seen.az) * pic.dist * pic.slide, pic.eyeY + 5.5f * hi - .6f * lo, cosf(seen.az) * pic.dist};
+  float yaw = atan2f(e.x, e.z), pitch = -.42f * hi, hz = pic.horizon - .10f * hi + .05f * lo + seen.py * .22f * view.bh / view.h, sx = seen.px * .30f * view.bw / view.w;
+  // 진짜 시점과 섞는다
+  V3 d = trueAt - trueEye;
+  float ty = atan2f(-d.x, -d.z), tp = atan2f(d.y, sqrtf(d.x * d.x + d.z * d.z));
+  ty += 2 * PI * roundf((yaw - ty) / (2 * PI));
+  e = mix3(e, trueEye, q), yaw = mixf(yaw, ty, q), pitch = mixf(pitch, tp, q), fov = mixf(fov, trueFov, q);
+  V3 f = {-sinf(yaw) * cosf(pitch), sinf(pitch), -cosf(yaw) * cosf(pitch)};
+  M4 V = lookAt(e, e + f, {0, 1, 0}), S = M4::zero();
+  S.m[0] = S.m[5] = S.m[10] = S.m[15] = 1, S.m[12] = mixf(sx * 2, 0, q), S.m[13] = mixf(1 - 2 * hz, shiftY, q);
+  hallVP = S * perspective(fov, (float)view.w / view.h, .5f, 110) * V;
+  hallEye = e, hallRight = {V.m[0], V.m[4], V.m[8]}, hallDirty = true;
+}
+constexpr int LAMPS = 4;
+static const V3 LAMP[LAMPS] = {{-11.7f, 0, -9}, {11.7f, 0, -9}, {-11.7f, 0, 7}, {11.7f, 0, 7}};
+static Quad farq[80];
+static int nFar = 0;
+/** 방 안에서 살아 움직이는 빛: 등불의 일렁임, 제단의 별, 떠다니는 불티 */
+static void stepHall() {
+  nFar = 0;
+  auto put = [&](V3 p, float size, V3 c, float a, float kind = 0, float seed = 0, float tall = 0) { farq[nFar++] = {{p.x, p.y, p.z, size}, {c.x, c.y, c.z, a}, {kind, 0, seed, tall}}; };
+  auto flick = [](float s) { return .5f + .5f * sinf(now * (5.1f + s) + s * 9) * sinf(now * (3.3f + s * .7f) + s * 5) ; };
+  for (int i = 0; i < LAMPS; i++) put({LAMP[i].x, FLOOR + LAMP_Y - .1f, LAMP[i].z + .9f}, 2.1f, {1.f, .44f, .12f}, .20f + .12f * flick(i * .7f));
+  V3 star = {0, FLOOR + DAIS + 4.75f, BACK_Z + .5f};
+  put(star, 3.4f, {.50f, .30f, 1.5f}, .26f + .10f * sinf(now * .9f)), put(star, .9f, {1.f, .9f, 1.3f}, .30f + .22f * sinf(now * 1.7f));
+  V3 high = {0, FLOOR + 13.7f, BACK_Z + 2.6f};
+  put(high, 5.2f, {.44f, .26f, 1.35f}, .20f + .06f * sinf(now * .7f + 1)), put(high, 1.3f, {1.f, .82f, 1.1f}, .26f + .16f * sinf(now * 1.3f + 2));
+  for (int i = 0; i < 46; i++) { // 떠오르는 불티와 먼지
+    float s = fmodf(i * .6180340f, 1.f), s2 = fmodf(i * .7548777f, 1.f), s3 = fmodf(i * .5698403f, 1.f), life = fmodf(now * (.018f + .020f * s2) + s3, 1.f);
+    bool warm = i % 3 == 0;
+    V3 p = {(s * 2 - 1) * 15 + .8f * sinf(now * .31f + i), FLOOR + .5f + life * 15, mixf(-29, 2, s2) + .8f * cosf(now * .27f + i * 2)};
+    put(p, warm ? .085f : .065f, warm ? V3{1.f, .50f, .16f} : V3{.55f, .40f, 1.4f}, (1.0f + .5f * sinf(now * 2.1f + i * 4)) * sinf(PI * life));
+  }
+}
+static float candleLit(int i) { return .84f + .16f * sinf(now * (6.3f + i) + i * 2.1f) * sinf(now * (2.7f + i * .4f) + i); }
+/** 테이블 위 촛불의 불꽃 */
+static void flames() {
+  for (int i = 0; i < CANDLES && nQ < MAXQ; i++) {
+    float s = i < 2 ? .155f : i < 6 ? .130f : .140f, k = candleLit(i);
+    quads[nQ++] = {{CANDLE[i].x, CANDLE[i].y + s * .70f, CANDLE[i].z, s}, {1, 1, 1, .9f * k}, {6, 0, i * .37f + .1f, 1.9f}};
+    if (nQ < MAXQ) quads[nQ++] = {{CANDLE[i].x, CANDLE[i].y + .10f, CANDLE[i].z, i < 6 ? .62f : .52f}, {1.f, .42f, .13f, .16f * k}, {0, 0, 0, 0}};
+  }
+}
+
 // ---------------------------------------------------------------- 카메라: 석판의 화면 크기가 지정한 상자에 꼭 맞게
 static struct { V3 eye, at; float fov = 0; } freeCam; // fov = 0 이면 쓰지 않는다
 static M4 baseVP; // 사람이 고른 시점 그대로의 투영. 스킬 장면으로 카메라가 떠나 있어도 클릭과 이름표는 이것을 쓴다
@@ -225,6 +230,7 @@ static void updateCamera() {
     M4 V = lookAt(eye = freeCam.eye, freeCam.at, {0, 1, 0});
     camRight = {V.m[0], V.m[4], V.m[8]}, camUp = {V.m[1], V.m[5], V.m[9]};
     VP = baseVP = perspective(freeCam.fov, (float)view.w / view.h, .8f, 60) * V;
+    hallCamera(eye, freeCam.at, freeCam.fov, 0, 1);
     return;
   }
   V3 at = {0, 0, .1f};
@@ -253,7 +259,7 @@ static void updateCamera() {
   M4 F = M4::zero();
   F.m[0] = sx, F.m[5] = sy, F.m[10] = 1, F.m[15] = 1, F.m[12] = tx, F.m[13] = ty;
   VP = baseVP = F * B;
-  if (cine.k <= 0) return;
+  if (cine.k <= 0) return hallCamera(eye, at, camFov, 0, 0);
   // 스킬 장면: 지금 시점에서 장면의 시점까지 거리(로그), 각도, 화각을 함께 옮긴다
   float q = cine.k, jx = cine.shake * sinf(now * 61), jy = cine.shake * sinf(now * 73 + 1);
   V3 to = mix3(at, cine.shot.at, q) + V3{jx, jy, 0};
@@ -263,6 +269,7 @@ static void updateCamera() {
   camRight = {V.m[0], V.m[4], V.m[8]}, camUp = {V.m[1], V.m[5], V.m[9]};
   F.m[0] = mixf(sx, H / W, q), F.m[5] = mixf(sy, 1, q), F.m[12] = mixf(tx, 0, q), F.m[13] = mixf(ty, .07f, q);
   VP = F * perspective(mixf(camFov, 36.f * PI / 180, q), 1, .5f, 60) * V;
+  hallCamera(eye, to, 36.f * PI / 180, .07f, q);
 }
 
 static void freeTargets() {
@@ -270,6 +277,7 @@ static void freeTargets() {
   glDeleteFramebuffer(rt.msFbo), glDeleteFramebuffer(rt.fbo), glDeleteFramebuffer(rt.reflFbo);
   glDeleteRenderbuffer(rt.msColor), glDeleteRenderbuffer(rt.msDepth), glDeleteRenderbuffer(rt.reflDepth);
   glDeleteTexture(rt.color.id), glDeleteTexture(rt.refl.id);
+  if (rt.hallFbo) glDeleteTexture(rt.hall.id), glDeleteFramebuffer(rt.hallFbo), rt.hallFbo = 0;
   for (int i = 0; i < BLOOM; i++) glDeleteTexture(rt.bloom[i].id), glDeleteFramebuffer(rt.bloomFbo[i]);
 }
 static void makeTargets(int w, int h) {
@@ -285,6 +293,7 @@ static void makeTargets(int w, int h) {
   glFramebufferRenderbuffer(GL_DEPTH_ATTACHMENT, rt.msDepth);
   rt.color = makeTex(w, h, colorFmt, GL_RGBA, colorType, GL_LINEAR, GL_LINEAR);
   rt.fbo = makeFbo(rt.color);
+  if (hallOn) rt.hall = makeTex(w, h, colorFmt, GL_RGBA, colorType, GL_LINEAR, GL_LINEAR), rt.hallFbo = makeFbo(rt.hall), hallDirty = true;
   int bw = w, bh = h;
   for (int i = 0; i < BLOOM; i++) {
     bw = bw > 3 ? bw / 2 : 2, bh = bh > 3 ? bh / 2 : 2;
@@ -355,6 +364,43 @@ EXPORT(init) void init(int q, int hasFloat) {
   Tex e = makeTex(1, 1, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_NEAREST, GL_NEAREST);
   envTex = e.id;
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  updateCamera();
+}
+/** 방과 테이블을 켠다 (캔버스가 화면 전체를 덮는 게임 화면에서만. 그림을 굽는 도구는 판만 그린다) */
+EXPORT(hall_on) void hall_on() {
+  if (hallOn) return;
+  hallOn = true;
+  Builder b;
+  buildHall(b), mHall.upload(b, 1);
+  b = Builder(), buildColumn(b), mColumn.upload(b, 16);
+  b = Builder(), buildLantern(b), mLantern.upload(b, LAMPS);
+  b = Builder(), buildPiece(b), mStatue.upload(b, LAMPS);
+  b = Builder(), buildTable(b), mTable.upload(b, 0);
+  static Inst q[16];
+  auto at = [](V3 p, float size, float yaw, float statue, float seed) -> Inst { return {{p.x, p.y, p.z, size}, {yaw, statue, seed, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}}; };
+  q[0] = at({0, 0, 0}, 1, 0, 0, 0), mHall.fill(q, 1);
+  for (int i = 0; i < 16; i++) q[i] = at({i & 1 ? COL_X : -COL_X, FLOOR, BACK_Z + 4 + (i >> 1) * COL_GAP}, 1, 0, 0, i * .37f);
+  mColumn.fill(q, 16);
+  for (int i = 0; i < LAMPS; i++) q[i] = at({LAMP[i].x, FLOOR, LAMP[i].z}, 1, LAMP[i].x > 0 ? -.34f : .34f, 0, i * .61f);
+  mLantern.fill(q, LAMPS);
+  for (int i = 0; i < LAMPS; i++) q[i] = at({LAMP[i].x, FLOOR + LAMP_TOP, LAMP[i].z}, 2.75f, LAMP[i].x > 0 ? -.62f : .62f, 1, i * .23f);
+  mStatue.fill(q, LAMPS);
+  pHall.make(HALL_VS, HALL_FS), pBack.make(BAKE_VS, BACK_FS), pTable.make(TABLE_VS, TABLE_FS), pTableD.make(TABLE_VS, VOID_FS);
+  for (int i = 0; i < CANDLES; i++) {
+    char s[] = "uCandle[0]";
+    s[8] = (char)('0' + i);
+    uCandle[i] = glUniformLocation(pTable.id, s, 10);
+  }
+  Prog tile;
+  tile.make(BAKE_VS, TILE_FS);
+  tileTex = makeTex(1024, 1024, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_LINEAR_MIPMAP_LINEAR, GL_LINEAR);
+  glTexParam(GL_TEXTURE_WRAP_S, GL_REPEAT), glTexParam(GL_TEXTURE_WRAP_T, GL_REPEAT);
+  int f = makeFbo(tileTex);
+  glDisable(GL_BLEND), glDisable(GL_DEPTH_TEST), glViewport(1024, 1024);
+  tile.use(), glBindVertexArray(emptyVao), glDrawArraysInstanced(GL_TRIANGLES, 0, 3, 1);
+  glBindTexture(GL_TEXTURE_2D, tileTex.id), glGenerateMipmap(), glTexAniso(4);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0), glDeleteFramebuffer(f);
+  if (rt.w) makeTargets(rt.w, rt.h);
   updateCamera();
 }
 /** 배경 그림(이미 올린 텍스처)을 반사에 쓴다 */
@@ -719,6 +765,57 @@ static void fullscreen(int fbo, int w, int h) {
   glDrawArraysInstanced(GL_TRIANGLES, 0, 3, 1);
 }
 
+static void bindTile(const Prog& p) { glActiveTexture(8), glBindTexture(GL_TEXTURE_2D, tileTex.id), glUniform1i(p.u[U_Tile], 8); }
+/** 방을 그려 둔다. 움직이는 동안에는 작게, 멈추면 또렷하게 한 번 더 */
+static void drawHall(bool still) {
+  if (!hallDirty && (hallSharp || !still)) return;
+  hallDirty = false, hallSharp = still;
+  hallScale = still ? 1 : fminf(1, sqrtf((quality == 2 ? 1.25e6f : .6e6f) / ((float)rt.w * rt.h)));
+  int w = (int)(rt.w * hallScale), h = (int)(rt.h * hallScale);
+  hallScale = (float)w / rt.w;
+  glEnable(GL_DEPTH_TEST), glDisable(GL_BLEND), glDepthMask(1), glDisable(GL_CULL_FACE);
+  pHall.use();
+  glUniformMatrix(pHall.u[U_VP], hallVP.m), glUniform3f(pHall.u[U_Eye], hallEye.x, hallEye.y, hallEye.z);
+  glUniform1i(pHall.u[U_Refl], 2), glUniform2f(pHall.u[U_Res], (float)rt.w, (float)rt.h);
+  bindTile(pHall);
+  auto all = [&]() { mLantern.draw(LAMPS), mStatue.draw(LAMPS), mColumn.draw(16), mHall.draw(1); }; // 앞의 것부터: 가려진 곳은 칠하지 않는다
+  bool refl = quality >= 1;
+  if (refl) { // 바닥에 비친 방
+    glActiveTexture(2), glBindTexture(GL_TEXTURE_2D, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, rt.reflFbo), glViewport((int)(rt.refl.w * hallScale), (int)(rt.refl.h * hallScale));
+    glClear(0, 0, 0, 1, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glUniform1f(pHall.u[U_Mirror], 1), all();
+    glBindTexture(GL_TEXTURE_2D, rt.refl.id), glGenerateMipmap();
+  }
+  glBindFramebuffer(GL_FRAMEBUFFER, rt.msFbo), glViewport(w, h);
+  glClear(.02f, .01f, .05f, 1, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+  glUniform1f(pHall.u[U_Mirror], 0), glUniform1f(pHall.u[U_ReflOn], refl ? 1.f : 0.f), all();
+  glBlit(rt.msFbo, rt.hallFbo, w, h);
+}
+/** 그려 둔 방을 깔고 그 위에 살아 있는 빛을 얹는다 */
+static void drawBack() {
+  glDisable(GL_DEPTH_TEST), glDisable(GL_BLEND), glDepthMask(0);
+  pBack.use(), bindTile(pBack);
+  glActiveTexture(0), glBindTexture(GL_TEXTURE_2D, rt.hall.id);
+  float dim = cine.on ? mixf(1, .62f, clampf(cine.k, 0, 1)) : 1;
+  glUniform1i(pBack.u[U_T], 0), glUniform2f(pBack.u[U_Px], 1.f / rt.w, 1.f / rt.h), glUniform2f(pBack.u[U_Ext], hallScale, hallScale);
+  glUniform1f(pBack.u[U_K], clampf(cine.k, 0, 1) * rt.h * .0062f * hallScale), glUniform1f(pBack.u[U_Time], now), glUniform1f(pBack.u[U_Exposure], dim);
+  glBindVertexArray(emptyVao), glDrawArraysInstanced(GL_TRIANGLES, 0, 3, 1);
+  glEnable(GL_BLEND), glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  pPart.use();
+  glUniformMatrix(pPart.u[U_VP], hallVP.m), glUniform1f(pPart.u[U_Time], now);
+  glUniform3f(pPart.u[U_Right], hallRight.x, hallRight.y, hallRight.z), glUniform3f(pPart.u[U_Up], 0, 1, 0);
+  for (int i = 0; i < nFar; i++) farq[i].col[3] *= dim;
+  qPart.draw(&farq[0].pos[0], nFar);
+  glEnable(GL_DEPTH_TEST);
+}
+static void drawTable() {
+  pTable.use(), lightUniforms(pTable, true), bindTile(pTable);
+  glUniformMatrix(pTable.u[U_VP], VP.m), glUniform2f(pTable.u[U_Slab], SLAB_X, SLAB_Z), glUniform1f(pTable.u[U_Cut], SLAB_CUT);
+  for (int i = 0; i < CANDLES; i++) glUniform4f(uCandle[i], CANDLE[i].x, CANDLE[i].y + .12f, CANDLE[i].z, candleLit(i) * (i < 2 ? .85f : i < 6 ? .45f : .60f));
+  mTable.draw(1);
+}
+
 /** 고른 시점을 부드럽게 따라간다. 움직였으면 true */
 static bool stepView(float dt) {
   float k = 1 - expf(-dt * 16), far = 0;
@@ -734,6 +831,7 @@ EXPORT(frame) int frame(float t, float dt) {
   dt = clampf(dt, 0, .25f);
   bool moved = stepView(dt), was = cine.k > 0;
   stepScene(dt);
+  if (hallOn) flames(), stepHall();
   if (moved || was || cine.k > 0) updateCamera();
   mPiece.fill(instP, nP), mBarrier.fill(instB, nB), mOrn.fill(instO, 4), mSeal.fill(instS, nS), mTag.fill(instT, nP), mCrown.fill(instC, nC);
   // 1) 그림자 지도
@@ -743,7 +841,9 @@ EXPORT(frame) int frame(float t, float dt) {
   glEnable(GL_POLYGON_OFFSET_FILL), glPolygonOffset(1.6f, 3.f);
   pDepth.use();
   drawPieces(pDepth, lightVP, -1);
+  if (hallOn) pTableD.use(), glUniformMatrix(pTableD.u[U_VP], lightVP.m), mTable.draw(1);
   glDisable(GL_POLYGON_OFFSET_FILL);
+  if (hallOn) drawHall(!moved && cine.k <= 0);
   // 2) 바닥에 비친 말 (위아래를 뒤집어 그려 돌판이 읽는다)
   bool refl = quality >= 1;
   if (refl) {
@@ -756,12 +856,14 @@ EXPORT(frame) int frame(float t, float dt) {
   // 3) 본 장면
   glBindFramebuffer(GL_FRAMEBUFFER, rt.msFbo), glViewport(rt.w, rt.h);
   glClear(0, 0, 0, 0, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+  if (hallOn) drawBack();
   glEnable(GL_BLEND), glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA), glDepthMask(0);
   pDecal.use();
   glUniformMatrix(pDecal.u[U_VP], VP.m), glUniform1f(pDecal.u[U_Time], now);
   Quad under = {{0, SLAB_Y - SLAB_H, .25f, 6.4f}, {0, 0, 0, 1}, {12, 1, 0, 0}};
-  qDecal.draw(&under.pos[0], 1);
+  if (!hallOn) qDecal.draw(&under.pos[0], 1);
   glDisable(GL_BLEND), glDepthMask(1);
+  if (hallOn) drawTable();
   pBoard.use(), lightUniforms(pBoard, true), scanUniforms(pBoard);
   glUniformMatrix(pBoard.u[U_VP], VP.m), glUniform1f(pBoard.u[U_Flip], flip);
   glUniform2f(pBoard.u[U_Ext], EXT_X, EXT_Z), glUniform2f(pBoard.u[U_Res], (float)rt.w, (float)rt.h), glUniform1f(pBoard.u[U_ReflOn], refl ? 1.f : 0.f);
@@ -783,7 +885,7 @@ EXPORT(frame) int frame(float t, float dt) {
   }
   pPart.use();
   glActiveTexture(7), glBindTexture(GL_TEXTURE_2D, orbTex), glUniform1i(pPart.u[U_T], 7);
-  glUniformMatrix(pPart.u[U_VP], VP.m);
+  glUniformMatrix(pPart.u[U_VP], VP.m), glUniform1f(pPart.u[U_Time], now);
   glUniform3f(pPart.u[U_Right], camRight.x, camRight.y, camRight.z), glUniform3f(pPart.u[U_Up], camUp.x, camUp.y, camUp.z);
   qPart.draw(&quads[0].pos[0], nQ);
   if (nL) {

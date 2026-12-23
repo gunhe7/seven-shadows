@@ -120,15 +120,9 @@
 .re-camp i.dead b { color: #a99bb8; text-decoration: line-through; text-decoration-color: #d3414a; text-decoration-thickness: 2px; }
 .re-camp i.dead small { color: #ff9d94; }
 
-/* -- 판 시점: 확대한 판은 캔버스 가장자리에서 부드럽게 사라진다 -- */
+/* -- 판 시점: 확대한 판은 방 안에서 그대로 커진다. 누르는 자리와 이름표만 가운데 칸 안에 둔다 -- */
 .stage-row { position: relative; }
 #game.board-3d .board.zoomed { clip-path: inset(-16% -8% -10% -8%); cursor: grab; }
-#game.board-3d .board.zoomed .board3d-canvas {
-  pointer-events: auto;
-  -webkit-mask: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent), linear-gradient(180deg, transparent, #000 7%, #000 95%, transparent);
-  mask: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent), linear-gradient(180deg, transparent, #000 7%, #000 95%, transparent);
-  -webkit-mask-composite: source-in; mask-composite: intersect;
-}
 /* 확대한 판은 안내 줄과 아래 행동 바의 뒤로 지나간다 */
 #game.board-3d .hint, #game.board-3d .turn-panel { position: relative; z-index: 5; }
 .cam-pan, .cam-pan * { cursor: grabbing !important; }

@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- 3D 원판(cpp/wheel.cpp)을 크게 띄워 보고, 정지 그림을 굽는 도구. 게임에는 들어가지 않는다.
+     개발 서버에서 /tools/bake-wheel3d.html 을 열면 window.w3 로 다룰 수 있고, window.still 이 정지 그림이다. -->
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<title>...</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;800;900&family=Nanum+Myeongjo:wght@700;800&display=swap" />
+<style>
+  body { margin: 0; background: #120b24; }
+  #host { position: relative; width: 868px; height: 800px; }
+  .wheel3d-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<div id="host"></div>
+<script type="module">
+import { createWheel3D } from '/src/wheel3d.js';
+import { ORB_URL } from '/src/icons.js';
+const q = new URLSearchParams(location.search);
+const host = document.querySelector('#host');
+if (q.get('w')) host.style.width = `${q.get('w')}px`, (host.style.height = `${Math.round(q.get('w') / 1.085)}px`);
+const w3 = (window.w3 = await createWheel3D(host, { orbsUrl: ORB_URL, slots: () => null, visible: () => true }));
+await w3.ready;
+await document.fonts.ready;
+w3.orbs((q.get('orbs') || 'scan,smoke,lineScan,swap,sonar,,zoneScan').split(',').map((t) => t || null), 0);
+w3.hub(q.get('hub') ?? '12', '턴');
+w3.lit(q.get('lit') !== '0');
+await new Promise((r) => setTimeout(r, 900));
+window.still = () => {
+  const c = Object.assign(document.createElement('canvas'), { width: w3.canvas.width, height: w3.canvas.height });
+  w3.raw.frame(0, c.width, c.height);
+  c.getContext('2d').drawImage(w3.canvas, 0, 0);
+  return c;
+};
+document.title = 'ready';
+</script>
+</body>
+</html>

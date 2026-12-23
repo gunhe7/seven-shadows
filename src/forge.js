@@ -6,7 +6,7 @@ import WASM_URL from './forge.wasm?url';
 import { glImports } from './glbridge.js';
 import { ORB_ART, ORB_ORDER } from './orbart.js';
 
-const KIND = { relief: 0, plate: 1, glow: 2, band: 3, coin: 4, orb: 5, intro: 6 };
+const KIND = { relief: 0, plate: 1, glow: 2, band: 3, coin: 4, orb: 5, intro: 6, logo: 7 };
 const GROUP = { fix: 0, front: 1, back: 2, behind: 3, slide: 4, band: 5, slab: 6, ring: 7 };
 const SCENE = { flat: 0, card: 1, coin: 2 };
 const MAT = { gold: 0, ivory: 1, ink: 2, metal: 3, glow: 4 };
@@ -196,6 +196,79 @@ async function start() {
     }
   }
 
+  const STAR4 = (c, cx, cy, R, r) => {
+    c.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4 - Math.PI / 2;
+      const q = i & 1 ? r : R;
+      c.lineTo(cx + Math.cos(a) * q, cy + Math.sin(a) * q);
+    }
+    c.closePath();
+    c.fill();
+  };
+  // -- SHADOWS 로고: 시작 로고와 같은 자료 --
+  const LATIN = "800 100px Cinzel, 'Times New Roman', serif";
+  const HAN = "800 100px 'Nanum Myeongjo', serif";
+  const logoFonts = (ms = 2000) => Promise.race([Promise.all([document.fonts.load(LATIN, 'SHADOWS'), document.fonts.load(HAN, '섀도우즈')]).catch(() => 0), new Promise((r) => setTimeout(r, ms))]);
+  /** lw = SHADOWS 글자 줄의 너비(px), sub = 아래에 섀도우즈와 금줄도 넣기, wide = 양옆으로 금줄을 뻗은 가로 띠의 너비. 돌려주는 w, h, base(글자 밑줄)는 px */
+  function logoMask(lw, k, sub = true, wide = 0) {
+    const fs = lw / 5.05; // 글자 크기 (자간 포함 로고 너비가 lw 가 되도록 아래에서 맞춘다)
+    const pad = fs * 0.22;
+    const w = (wide || lw) + pad * 2;
+    const h = fs * (sub ? 1.42 : 1.0) + pad * 2;
+    k = Math.min(k, 2100 / w);
+    const base = pad + fs * 0.93; // 제목 밑줄
+    const low = pad + fs * 1.36;
+    const row = (c, font, size, text, gap, cx, y, width) => {
+      c.font = font.replace('100px', `${size}px`);
+      const adv = [...text].map((ch) => c.measureText(ch).width + size * gap);
+      const total = adv.reduce((a, b) => a + b, 0) - size * gap;
+      const q = width ? width / total : 1;
+      c.save();
+      c.translate(cx, y);
+      c.scale(q, q);
+      [...text].reduce((at, ch, i) => (c.fillText(ch, at, 0), at + adv[i]), -total / 2);
+      c.restore();
+      return total * q;
+    };
+    const tex = relief(sub ? 'intro' : `logo${Math.round(wide)}`, w, h, k, fs * 0.075, 1, (c) => {
+      const m = w / 2;
+      row(c, LATIN, fs, 'SHADOWS', 0.05, m, base, lw);
+      if (wide) {
+        // 글자 옆: 별에서 시작해 끝으로 갈수록 가늘어지는 금줄
+        const y = base - fs * 0.35;
+        for (const s of [-1, 1]) {
+          const at = m + s * (lw / 2 + fs * 0.42);
+          STAR4(c, at, y, fs * 0.2, fs * 0.055);
+          c.beginPath();
+          c.moveTo(at + s * fs * 0.27, y - fs * 0.034);
+          c.lineTo(m + (s * wide) / 2, y);
+          c.lineTo(at + s * fs * 0.27, y + fs * 0.034);
+          c.fill();
+        }
+      }
+      if (!sub) return;
+      const half = row(c, HAN, fs * 0.19, '섀도우즈', 0.9, m, low) / 2 + fs * 0.2;
+      for (const s of [-1, 1]) {
+        // 부제 양옆: 끝으로 갈수록 가늘어지는 금줄과 네 갈래 별
+        const [a, b, y] = [m + s * (half + fs * 0.1), m + s * lw * 0.49, low - fs * 0.07];
+        c.beginPath();
+        c.moveTo(a, y - fs * 0.014);
+        c.lineTo(b, y);
+        c.lineTo(a, y + fs * 0.014);
+        c.fill();
+        STAR4(c, m + s * half, y, fs * 0.075, fs * 0.022);
+      }
+    });
+    return { tex, w, h, hw: w / 2, hh: h / 2, k, fs, base, split: 1 - (base + fs * 0.12) / h };
+  }
+  /** 로고를 화면의 (cx, 글자 밑줄 y) 자리에 놓는다 */
+  function logo(cx, y, lw, o = {}) {
+    const { sub = true, wide = 0, turn = 0, glint = 1.4, shadow = 1, glow = [0.10, 0.05, 0.02, 0], gain = 1.06, k = texK(), ...rest } = o; // gain = 밝기 (작게 쓸수록 어두워 보여 올린다)
+    const m = logoMask(lw, k, sub, wide);
+    return add({ kind: KIND.logo, tex: m.tex, x: px(cx), y: py(y - m.base + m.hh), hw: m.hw, hh: m.hh, a: [m.hw, m.hh, m.k, shadow], b: [turn, glint, m.fs * 0.10, m.fs * 0.055], c: [...glow.slice(0, 3), glow[3] || m.fs * 0.11], d: [539 / (lw / 2 + m.fs * 0.22), gain], ...rest });
+  }
+
   // -- 굽기 도구용 (tools/bake-ui.html): w x h 상자를 k 배로 한 장 그린다 --
   api.still = (w, h, k, build) => {
     center = null;
@@ -203,11 +276,12 @@ async function start() {
     K = k;
     Object.assign(canvas, { width: Math.round(w * k), height: Math.round(h * k) });
     x.begin(SCENE.flat, w, h, 0);
-    build({ plate, text, carve });
+    build({ plate, text, carve, logo });
     x.frame(4, canvas.width, canvas.height);
   };
 
   // -- 구슬 --
+  api.logoFonts = logoFonts;
   api.orbGlyph = (type, n = 384) => {
     const { s, f } = ORB_ART[type];
     return relief(`keep:orb:${type}`, n, n, 1, 0, 0, (c) => {
@@ -305,22 +379,10 @@ async function start() {
 
   // ================================================================ 홈 화면
   const shown = (el) => !!el && el.getClientRects().length > 0;
-  const STAR4 = (c, cx, cy, R, r) => {
-    c.beginPath();
-    for (let i = 0; i < 8; i++) {
-      const a = (i * Math.PI) / 4 - Math.PI / 2;
-      const q = i & 1 ? r : R;
-      c.lineTo(cx + Math.cos(a) * q, cy + Math.sin(a) * q);
-    }
-    c.closePath();
-    c.fill();
-  };
   // ================================================================ 시작 로고
   /** host 를 가득 채운 어둠에서 SHADOWS 가 드러난다. hit = 타격 순간(초), swell = 빛이 한 번 더 지나가는 순간(초), end = 사라지기 시작(초). skip = 건너뛰기 약속. 화면이 완전히 어두워지면 끝난다 */
   api.intro = async (host, { hit, swell, end, still = false, skip, onStart }) => {
-    const LATIN = "800 100px Cinzel, 'Times New Roman', serif";
-    const HAN = "800 100px 'Nanum Myeongjo', serif";
-    await Promise.race([Promise.all([document.fonts.load(LATIN, 'SHADOWS'), document.fonts.load(HAN, '섀도우즈')]).catch(() => 0), new Promise((r) => setTimeout(r, 2000))]);
+    await logoFonts();
     const keep = detail;
     let logo = null;
     const layout = () => {
@@ -329,41 +391,7 @@ async function start() {
       mount(host, box, 2.6e6);
       x.begin(SCENE.flat, box.width, box.height, 0);
       const lw = Math.min(box.width * 0.62, box.height * 1.3);
-      const fs = lw / 5.05; // 글자 크기 (자간 포함 로고 너비가 lw 가 되도록 아래에서 맞춘다)
-      const pad = fs * 0.22;
-      const w = lw + pad * 2;
-      const h = fs * 1.42 + pad * 2;
-      const k = Math.min(K * 1.1, 2100 / w);
-      const base = pad + fs * 0.93; // 제목 밑줄
-      const sub = pad + fs * 1.36;
-      const row = (c, font, size, text, gap, cx, y, width) => {
-        c.font = font.replace('100px', `${size}px`);
-        const adv = [...text].map((ch) => c.measureText(ch).width + size * gap);
-        const total = adv.reduce((a, b) => a + b, 0) - size * gap;
-        const q = width ? width / total : 1;
-        c.save();
-        c.translate(cx, y);
-        c.scale(q, q);
-        [...text].reduce((at, ch, i) => (c.fillText(ch, at, 0), at + adv[i]), -total / 2);
-        c.restore();
-        return total * q;
-      };
-      const tex = relief('intro', w, h, k, fs * 0.075, 1, (c) => {
-        const m = w / 2;
-        row(c, LATIN, fs, 'SHADOWS', 0.05, m, base, lw);
-        const half = row(c, HAN, fs * 0.19, '섀도우즈', 0.9, m, sub) / 2 + fs * 0.2;
-        for (const s of [-1, 1]) {
-          // 부제 양옆: 끝으로 갈수록 가늘어지는 금줄과 네 갈래 별
-          const [a, b, y] = [m + s * (half + fs * 0.1), m + s * lw * 0.49, sub - fs * 0.07];
-          c.beginPath();
-          c.moveTo(a, y - fs * 0.014);
-          c.lineTo(b, y);
-          c.lineTo(a, y + fs * 0.014);
-          c.fill();
-          STAR4(c, m + s * half, y, fs * 0.075, fs * 0.022);
-        }
-      });
-      logo = { tex, hw: w / 2, hh: h / 2, k, split: 1 - (base + fs * 0.12) / h };
+      logo = logoMask(lw, K * 1.1);
     };
     layout();
     api.onDetail = layout;
@@ -469,18 +497,9 @@ async function start() {
         }
         all(el, id);
       }
-      for (const el of q('.logo-en')) text(el, { bevel: 0.085, soft: 2, rim: 0.034, slope: 1.15, blur: 8, off: [2, -7], shadow: 1, glow: [0.26, 0.14, 0.05, 16], pad: 40, delay: lag() });
-      for (const el of q('.logo-ko')) text(el, { bevel: 0.09, rim: 0.05, shadow: 1, delay: lag() });
-      for (const [i, el] of q('.v-sub i').entries()) {
+      for (const el of q('.logo-en')) {
         const r = at(el);
-        const b = { left: r.left, top: r.top - 7, width: r.width, height: 14 };
-        carve(`rule${i}`, b, (c) => {
-          c.save();
-          if (i) c.translate(b.width, 0), c.scale(-1, 1);
-          c.beginPath(), c.moveTo(0, 7), c.lineTo(b.width - 14, 5.4), c.lineTo(b.width - 14, 8.6), c.closePath(), c.fill();
-          STAR4(c, b.width - 7, 7, 7, 3);
-          c.restore();
-        }, { bevel: 2, rim: 0.8 });
+        logo(r.left + r.width / 2, r.top + r.height * 0.84, r.width, { delay: lag(), glow: [0.2, 0.1, 0.03, 0] });
       }
       for (const el of q('.tagline')) text(el, { mat: MAT.ivory, bevel: 0.08, rim: 0.05, shadow: 1, delay: lag() });
       for (const el of q('.v-play')) {
@@ -533,7 +552,7 @@ async function start() {
       clearTimeout(queued);
       queued = setTimeout(layout, 30);
     };
-    await fonts([...host.querySelectorAll('.ft')]);
+    await Promise.all([fonts([...host.querySelectorAll('.ft')]), logoFonts()]);
     if (dead || homeEl !== host) return;
     const over = (on) => (e) => {
       const b = e.target.closest?.('button');

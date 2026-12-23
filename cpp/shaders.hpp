@@ -428,8 +428,12 @@ void main(){ vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; vUv=q; float a=iS.
   gl_Position=uVP*vec4(iPos.xyz+(uRight*r.x+uUp*r.y)*iPos.w,1.); }
 )";
 static const char PART_FS[] = NOISE_FN R"(
-in vec2 vUv; flat in vec4 vC,vS; out vec4 o; uniform sampler2D uT;
+in vec2 vUv; flat in vec4 vC,vS; out vec4 o; uniform sampler2D uT; uniform float uTime;
 void main(){
+  if(vS.x>5.5){ // 촛불: 심지 둘레의 푸른 기, 흔들리며 가늘어지는 불꽃
+    float y=vUv.y*.5+.5, sway=(fbm(vec2(vS.z*7.+y*1.6,uTime*1.9+vS.z*3.))-.5)*y*y*1.5, x=vUv.x-sway, w=.40*pow(max(y,.001),.42)*pow(max(1.-y,0.),.78)*1.55; float d=abs(x)/max(w,.001), f=smoothstep(1.,.25,d)*smoothstep(0.,.06,y);
+    vec3 c=mix(vec3(1.,.33,.05),vec3(1.,.78,.36),smoothstep(.95,.1,d+y*.35)); c=mix(c,vec3(.25,.35,1.2),smoothstep(.16,.02,y)*.8); float core=smoothstep(.62,.05,length(vec2(x/.17,(y-.34)/.34)));
+    float r=length(vUv*vec2(1.,.75)+vec2(0.,.12)); o=vec4((c*f*(1.5+2.2*(1.-y))+vec3(1.,.86,.55)*core*3.2+vec3(1.,.42,.12)*exp(-r*r*7.)*.16*(1.-smoothstep(.7,1.,r)))*vC.a,0.); return; }
   if(vS.x>4.5){ // 연막 표시: 어두운 원판 위의 구름과 둘레를 도는 안개 결
     vec2 p=vUv; float r=length(p); if(r>1.) discard; float an=atan(p.y,p.x), e=1.6*fwidth(r);
     vec2 q=p-vec2(0.,-.02); float d=min(min(length(q-vec2(-.24,-.05))-.185,length(q-vec2(.01,.10))-.265),length(q-vec2(.27,-.04))-.175); vec2 b=abs(q-vec2(.015,-.125))-vec2(.255,.0); d=min(d,length(max(b,0.))-.11);

@@ -92,24 +92,6 @@ ${P} {
 #game .dock-head small { color: #c9bfdc; font-size: 12.5px; line-height: 1.5; margin-top: 4px; }
 #game .panel-head { border-bottom: 1px solid rgba(206, 164, 92, 0.18); }
 
-/* -- 제목: 은빛에서 금빛으로 흐르는 금속 글자 + 위 별 장식 -- */
-#game .hud-title {
-  position: relative;
-  background: linear-gradient(180deg, #ffffff 0%, #f1ebff 28%, #b7a6da 50%, #f6dc9a 68%, #b07e2c 88%, #f3d58e 100%);
-  -webkit-background-clip: text; background-clip: text; color: transparent; letter-spacing: 0.04em;
-  filter: drop-shadow(0 2px 0 #000) drop-shadow(0 0 14px rgba(150, 100, 255, 0.55)) drop-shadow(0 0 2px rgba(255, 220, 150, 0.5));
-}
-#game .hud-title::before {
-  content: ''; position: absolute; left: 50%; top: -0.42em; width: 1.4em; height: 0.7em; transform: translateX(-50%);
-  background: ${STAR} center / contain no-repeat; filter: drop-shadow(0 0 6px rgba(255, 210, 120, 0.7));
-}
-#game .hud-title i {
-  height: 12px;
-  background:
-    linear-gradient(45deg, transparent 33%, #f6dc9a 34% 66%, transparent 67%) right center / 12px 12px no-repeat,
-    linear-gradient(90deg, transparent, rgba(160, 110, 255, 0.9) 45%, #e8c477) left center / calc(100% - 14px) 2px no-repeat;
-  filter: drop-shadow(0 0 4px rgba(150, 100, 255, 0.8));
-}
 
 /* -- 모드 / 턴 표시: 금테 탭 -- */
 #game .hud-mode, #game .hud-turn {

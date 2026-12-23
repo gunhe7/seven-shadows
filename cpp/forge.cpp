@@ -32,9 +32,9 @@ struct Prog {
     for (int i = 0; i < U_COUNT; i++) u[i] = glUniformLocation(id, UNAME[i], (int)strlen(UNAME[i]));
   }
 };
-enum Kind { K_RELIEF, K_PLATE, K_GLOW, K_BAND, K_COIN, K_ORB, K_INTRO, K_COUNT };
+enum Kind { K_RELIEF, K_PLATE, K_GLOW, K_BAND, K_COIN, K_ORB, K_INTRO, K_LOGO, K_COUNT };
 static Prog prog[K_COUNT];
-static const char* const SRC[K_COUNT] = {FG_RELIEF, FG_PLATE, FG_GLOW, FG_BAND, FG_COIN, FG_ORB, FG_INTRO};
+static const char* const SRC[K_COUNT] = {FG_RELIEF, FG_PLATE, FG_GLOW, FG_BAND, FG_COIN, FG_ORB, FG_INTRO, FG_LOGO};
 static int emptyVao = 0;
 EXPORT(init) void init() { emptyVao = glCreateVertexArray(); }
 /** 셰이더 하나를 컴파일하도록 맡긴다 (처음 쓸 때, 또는 미리). 기다리지 않는다 */

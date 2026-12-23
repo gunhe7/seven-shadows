@@ -48,13 +48,13 @@ export function createSeat({ sound, forge, calm }) {
     g.fillStyle = q;
     g.fillRect(x - r, y - r, r * 2, r * 2);
   }
-  function ring(g, x, y, r, w, c, a) {
+  function ring(g, x, y, r, w, c, a, flat = 1) {
     if (a <= 0.01 || r <= 0) return;
     for (const [k, b] of [[3.2, 0.22], [1, 1]]) {
       g.strokeStyle = rgb(c, a * b);
       g.lineWidth = w * k;
       g.beginPath();
-      g.arc(x, y, r, 0, 7);
+      g.ellipse(x, y, r, r * flat, 0, 0, 7);
       g.stroke();
     }
   }
@@ -77,9 +77,10 @@ export function createSeat({ sound, forge, calm }) {
 
   /**
    * type = 구슬, from = { x, y, r } 떠나는 곳 (화면 px), slot() = 도착할 칸, wheel() = 원판, land = 꽂힌 순간.
+   * w3 = 3D 원판(wheel3d.js). 있으면 발톱과 원판의 빛은 엔진이 그리고, 여기서는 날아가는 구슬과 불티만 그린다.
    * 보여 줄 수 없으면 false
    */
-  function play({ type, from, slot, wheel, land, swap = false }) {
+  function play({ type, from, slot, wheel, land, swap = false, w3 = null }) {
     finish();
     sound(swap ? 'replace' : 'place');
     if (!pics || calm() || document.hidden || !from || !slot()?.offsetWidth) return false;
@@ -114,6 +115,13 @@ export function createSeat({ sound, forge, calm }) {
       landed = true;
       land?.();
     };
+    const hole = w3 ? w3.hole(+slot().dataset.slot) : 0;
+    const flat = w3 ? w3.places().squash : 1; // 원판이 누운 만큼 고리도 눕힌다
+    const spot3 = () => {
+      const r = w3.canvas.getBoundingClientRect();
+      const p = w3.places().holes[hole];
+      return { x: r.left + p.x, y: r.top + p.y, r: p.r };
+    };
     const me = { raf: 0, timer: 0, stop };
     function stop() {
       if (job !== me) return;
@@ -121,7 +129,8 @@ export function createSeat({ sound, forge, calm }) {
       cancelAnimationFrame(me.raf);
       clearTimeout(me.timer);
       c.remove();
-      wheel()?.style.removeProperty('translate');
+      if (w3) w3.seat(hole, -1);
+      else wheel()?.style.removeProperty('translate');
       arrive();
     }
     const orb = (x, y, r, t, yaw, tilt, lit) => {
@@ -138,7 +147,8 @@ export function createSeat({ sound, forge, calm }) {
       if (!el?.isConnected || !wh) return stop();
       const dt = t - last;
       last = t;
-      const at = spot(el);
+      const at = w3 ? spot3() : spot(el);
+      w3?.seat(hole, t, glow);
       const hub = spot(wh);
       const R = at.r;
       const aim = Math.atan2(hub.y - at.y, hub.x - at.x);
@@ -150,7 +160,7 @@ export function createSeat({ sound, forge, calm }) {
       const click = span(t, SEAT.lock - 8, SEAT.lock) * Math.exp(-Math.max(0, t - SEAT.lock) / 120);
       const turn = -0.42 * ease(span(t, SEAT.open, SEAT.hover)) + 0.52 * out(span(t, SEAT.bite + 45, SEAT.lock)) - 0.1 * ease(span(t, SEAT.lock, SEAT.lock + 120));
       g.globalCompositeOperation = 'lighter';
-      halo(g, at.x, at.y, R * 1.35, glow, 0.85 * wait);
+      halo(g, at.x, at.y, R * 1.35, glow, (w3 ? 0.55 : 0.85) * wait);
       g.globalCompositeOperation = 'source-over';
       const fly = ease(span(t, 0, SEAT.hover));
       const fall = span(t, SEAT.drop, SEAT.land) ** 2;
@@ -163,7 +173,7 @@ export function createSeat({ sound, forge, calm }) {
         const y = mix(from.y, at.y, fly) - arc * R * 0.9 - lift * R * 0.2 + bob * lift;
         const r = mix(from.r, R, fly) * (1 + 0.34 * lift);
         // 발톱보다 위에 떠 있으므로 자물쇠를 먼저 그린다
-        lock(g, pose(t), at.x, at.y, R, turn, show);
+        if (!w3) lock(g, pose(t), at.x, at.y, R, turn, show);
         if (fly > 0.35) {
           const s = g.createRadialGradient(at.x, at.y, 0, at.x, at.y, R * (1.1 + 0.5 * lift));
           s.addColorStop(0, `rgba(4,1,12,${0.62 * span(fly, 0.35, 1)})`);
@@ -180,6 +190,7 @@ export function createSeat({ sound, forge, calm }) {
       } else {
         arrive();
         // 3) 꽂힘: 발톱이 물고, 비틀어 잠그고, 테 속으로 접힌다
+        if (!w3) {
         const s = g.createRadialGradient(at.x, at.y, R * 0.62, at.x, at.y, R * 1.02);
         const shade = 0.5 * show * span(t, SEAT.land, SEAT.bite);
         s.addColorStop(0, 'rgba(4,1,12,0)');
@@ -190,6 +201,7 @@ export function createSeat({ sound, forge, calm }) {
         g.fill();
         const jolt = 1 + 0.05 * Math.sin(Math.PI * span(t, SEAT.lock, SEAT.lock + 110));
         lock(g, pose(t), at.x, at.y, R * jolt, turn, show);
+        }
       }
       g.globalCompositeOperation = 'lighter';
       // 4) 부딪친 빛: 번쩍 + 퍼지는 고리 두 겹 + 사방으로 튀는 불티
@@ -201,9 +213,9 @@ export function createSeat({ sound, forge, calm }) {
       halo(g, at.x, at.y, R * 2.5, hot, 0.75 * hit);
       halo(g, at.x, at.y, R * 1.1, WHITE, 0.7 * hit * hit);
       const k1 = span(t, SEAT.land, SEAT.land + 360);
-      if (k1 > 0 && k1 < 1) ring(g, at.x, at.y, R * (1 + 1.15 * out(k1)), 2.6 * (1 - k1) + 0.4, glow, 0.95 * (1 - k1));
+      if (k1 > 0 && k1 < 1) ring(g, at.x, at.y, R * (1 + 1.15 * out(k1)), 2.6 * (1 - k1) + 0.4, glow, 0.95 * (1 - k1), flat);
       const k2 = span(t, SEAT.lock, SEAT.lock + 300);
-      if (k2 > 0 && k2 < 1) ring(g, at.x, at.y, R * (1.05 + 0.42 * out(k2)), 2 * (1 - k2) + 0.4, WHITE, 0.8 * (1 - k2));
+      if (k2 > 0 && k2 < 1) ring(g, at.x, at.y, R * (1.05 + 0.42 * out(k2)), 2 * (1 - k2) + 0.4, WHITE, 0.8 * (1 - k2), flat);
       halo(g, at.x, at.y, R * 1.9, GOLD, 0.5 * click);
       // 유리를 가로지르는 광택
       const sh = span(t, SEAT.lock - 20, SEAT.lock + 260);
@@ -222,6 +234,7 @@ export function createSeat({ sound, forge, calm }) {
         g.restore();
       }
       // 5) 기운이 살을 따라 한가운데로 흘러들고, 원판 테를 한 바퀴 훑는다
+      if (!w3) {
       const run = span(t, SEAT.lock, SEAT.hub);
       const L = Math.hypot(hub.x - at.x, hub.y - at.y);
       const [a0, a1] = [R * 1.05, L - hub.r * 0.235];
@@ -255,6 +268,7 @@ export function createSeat({ sound, forge, calm }) {
             halo(g, x, y, i ? 11 - i * 0.7 : 17, i ? glow : hot, (1 - i / 9) * 0.6 * fade);
           }
       }
+      }
       // 불티: 나는 쪽으로 늘어진 짧은 줄
       g.lineCap = 'round';
       for (const p of bits) {
@@ -278,6 +292,7 @@ export function createSeat({ sound, forge, calm }) {
       bits = bits.filter((p) => p.life < p.ttl);
       g.globalCompositeOperation = 'source-over';
       // 6) 무게: 꽂힐 때 원판이 눌렸다 돌아오고, 잠길 때 한 번 더 떤다
+      if (w3) return;
       const push = 3.4 * hit * Math.cos((t - SEAT.land) / 17) + 1.5 * click * Math.cos((t - SEAT.lock) / 13);
       wh.style.translate = Math.abs(push) > 0.05 ? `${(Math.cos(aim) * push).toFixed(2)}px ${(Math.sin(aim) * push).toFixed(2)}px` : '';
     }

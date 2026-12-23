@@ -32,8 +32,8 @@ const build = (src, out) =>
       done(!code);
     });
   });
-// 판과 말 / 홈, 카드, 동전, 구슬
+// 판과 말, 방 / 홈, 카드, 동전, 구슬 / 공용 원판
 const only = process.argv[2];
-const jobs = [['cpp/engine.cpp', 'src/board3d.wasm'], ['cpp/forge.cpp', 'src/forge.wasm']].filter(([s]) => !only || s.includes(only));
+const jobs = [['cpp/engine.cpp', 'src/board3d.wasm'], ['cpp/forge.cpp', 'src/forge.wasm'], ['cpp/wheel.cpp', 'src/wheel.wasm']].filter(([s]) => !only || s.includes(only));
 const ok = await Promise.all(jobs.map(([s, o]) => build(s, o)));
 if (ok.includes(false)) process.exit(1);

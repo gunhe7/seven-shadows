@@ -324,7 +324,7 @@
 @media (min-width: 761px) { .hand-slot .hand { min-height: 128px; align-content: center; } }
 @media (min-width: 761px) and (max-height: 720px) {
   .hand-slot .hand { min-height: 96px; }
-  .hud-title { font-size: 21px; }
+  .hud-logo { font-size: 21px; }
   .hud-sub { height: 32px; font-size: 16px; }
   .hint { height: 32px; font-size: 12px; }
   .turn-panel { height: 120px; }

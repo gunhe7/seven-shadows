@@ -77,9 +77,10 @@ node tools/simulate.mjs 300     # 헤드리스 AI vs AI 회귀/밸런스 테스�
 - 라인 스캔은 가로 줄 또는 사선 두 방향(\ , /) 중 하나. R 키로 방향 전환.
 
 ## 그림 에셋
-- `public/assets/wheel-obsidian.webp` - 공용 원판 (7칸 고리 + 가운데 버튼). `tools/bake-wheel.html`이 돌/금 재질로 구운 그림이고, 구멍 자리는 처음 그림(`wheel.webp`)과 같다. 칸 위치는 CSS의 `--rad`(크기의 27.75%)로 그림 고리에 맞춤.
+- `public/assets/wheel-obsidian.webp` - 3D를 쓸 수 없을 때 나오는 그림 원판 (7칸 고리 + 가운데 버튼). 평소에는 아래 '3D 원판'이 나온다. `tools/bake-wheel.html`이 돌/금 재질로 구운 그림이고, 구멍 자리는 처음 그림(`wheel.webp`)과 같다. 칸 위치는 CSS의 `--rad`(크기의 27.75%)로 그림 고리에 맞춤.
 - `public/assets/orbs-glass.webp` - 구슬 13종 (1920 x 1152, 5 x 3칸). `tools/bake-orbs.html`이 C++ 렌더러로 굽는다. 화면의 작은 구슬은 두 번에 나눠 곱게 줄인 `orbs-glass-s.webp`(한 칸 128px)를 쓰고, 큰 그림은 발동 카드와 주머니 장면에 쓴다. 순서는 `src/orbart.js`의 `ORB_ORDER`. (예전 그림 `orbs.webp`는 이제 쓰지 않는다)
-- `public/assets/ui-*.webp` - 게임 위쪽의 판과 제목. `tools/bake-ui.html`이 C++ 렌더러로 굽는다. 위쪽 차례판(`ui-crest*`: 내 차례 금색 / 상대 차례 빨강 / 준비 보라), 이름표(`ui-tab`), 안내 띠(`ui-band`), 시간 막대(`ui-bar`)는 양 끝이 뾰족해 좌우만 나누는 3조각이다.
+- `public/assets/logo.webp`, `logo-bar.webp`, `logo-full.webp` - 화면 곳곳의 SHADOWS 글자. 시작 로고와 같은 금속 글자를 `tools/bake-ui.html`이 굽는다.
+- `public/assets/ui-*.webp` - 게임 위쪽의 판. `tools/bake-ui.html`이 C++ 렌더러로 굽는다. 위쪽 차례판(`ui-crest*`: 내 차례 금색 / 상대 차례 빨강 / 준비 보라), 이름표(`ui-tab`), 안내 띠(`ui-band`), 시간 막대(`ui-bar`)는 양 끝이 뾰족해 좌우만 나누는 3조각이다.
 - `public/assets/ui-reveal-blue / -red.webp` - 게임이 끝났을 때 본체 위에 뜨는 왕관 명패 (`tools/bake-ui.html`).
 - `public/assets/kit-*.webp` - 두께가 있는 화면 부품. `tools/bake-scene.html`의 `bakeKit`이 `tools/scene/kit.glsl`을 빛 추적으로 굽는다 (`await bakeKit('plates' | 'hex' | 'small' | 'hero')`). 앞에서 비스듬히 내려다본 모습이라 아래쪽에 옆면이 보인다.
   - 버튼 판 `kit-stone(-hot) / amber / red / violet / gold`, 프로필 명판 `kit-plate-*`: 9조각 테두리 그림. 아래 조각이 옆면 두께만큼 더 크다 (34 34 42 34).
@@ -97,7 +98,10 @@ node tools/simulate.mjs 300     # 헤드리스 AI vs AI 회귀/밸런스 테스�
 - 상대 말에 적은 메모(X / ? / !)도 엔진이 그린다: 말의 가슴에 달리는 금테 인장(`buildSeal`), 바꾸면 동전처럼 뒤집힌다. `set_unit` 깃발의 비트 8, 9로 넘긴다.
 - 좌표 글자(A-I, 1-9)는 화면 위에 얹지 않고 석판 테두리에 새긴다(`BOARD_FS`의 `rimAt`). 말 뒤로 가려지므로, 윗줄이 말에 덮여도 읽을 수 있게 아래 테두리에도 새긴다.
 - 파랑(언제나 화면을 보는 사람)은 판 건너의 상대를, 빨강은 보는 사람을 바라본다. 스킬 장면에서는 주인공이 카메라 쪽으로, 때리는 말은 맞는 말 쪽으로 돌아섰다가 돌아온다(`cpp/cine.hpp`의 `facing`).
-- WebGL2가 없거나 설정에서 '3D 판'을 끄면 기존 2D 판이 그대로 나온다. 느린 기기에서는 해상도와 효과를 스스로 낮춘다.
+- 판은 3D 신전 방 한가운데의 돌 테이블 위에 놓인다. 방과 테이블의 모양은 `cpp/hall.hpp`, 재질과 빛은 `cpp/hall_shaders.hpp`. 평소에는 예전 배경 그림과 같은 구도로 보이고, 판을 기울이거나 스킬 장면이 시작되면 진짜 카메라로 자연스럽게 이어진다(`engine.cpp`의 `hallCamera`).
+- 공용 원판은 세 번째 모듈 `src/wheel.wasm`이 그린다: `cpp/wheel.cpp` 모양과 움직임, `cpp/wheel_shaders.hpp` 재질과 빛, `src/wheel3d.js` 게임과의 연결. 누르는 칸은 HTML 버튼 그대로이고, 그려진 구슬 자리에 매 장면 붙는다. 이 모듈만 고칠 때는 `npm run build:3d wheel`, 크게 띄워 볼 때는 `tools/bake-wheel3d.html`.
+- `cpp/render.hpp`는 두 엔진이 함께 쓰는 텍스처와 도형 버퍼.
+- WebGL2가 없거나 설정에서 '3D 판'을 끄면 기존 2D 판과 그림 원판이 그대로 나온다. 느린 기기에서는 해상도와 효과를 스스로 낮춘다.
 
 ## 구슬 스킬 장면
 - 누구든 구슬을 쓰면 카메라가 판 위로 날아가 구슬마다 다른 3D 장면을 보여 준다. 상대가 쓰면 능력 카드가 먼저 나온다. 누르거나 Esc / Enter / Space 로 넘긴다.

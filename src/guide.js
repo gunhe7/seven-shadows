@@ -1,7 +1,8 @@
 // 게임 방법: 게임의 3D 엔진으로 찍은 장면(tools/bake-guide.html) + 짧은 문장. 한 장씩 넘겨 본다. 모양은 guide.css.
 import { CONFIG } from './config.js';
 import { CARD_DEFS } from './cards.js';
-import { ICONS, asset, orbStyle } from './icons.js';
+import { ICONS, asset, orbStyle, ORB_URL } from './icons.js';
+import { createWheel3D } from './wheel3d.js';
 
 const UNITS = CONFIG.START_UNITS.length / 2;
 const SLOTS = CONFIG.WHEEL_SLOTS;
@@ -26,7 +27,7 @@ const arrows = (w, h, ...list) =>
     .join('')}</svg>`;
 const shot = (file, inner = '', cls = '') => `<figure class="gd-shot ${cls}"><img src="${asset(file)}" alt="" loading="lazy" decoding="async" draggable="false" />${inner}</figure>`;
 
-// -- 도는 원판: 실제 게임 원판과 같은 그림, 같은 방향, 같은 순서 --
+// -- 도는 원판: 실제 게임의 3D 원판을 그대로 돌린다. 3D 를 쓸 수 없으면 아래의 그림 원판이 보인다 --
 const HOLES = [[622, 280], [910.6, 423], [966.8, 723.9], [770, 951.5], [460, 950.5], [271.2, 722.9], [332.4, 421.5]]; // ui.js 의 구멍 자리
 const WHEEL = ['scan', 'smoke', 'lineScan', 'swap', 'sonar', 'pinpoint', 'zoneScan'];
 const wheelHTML = () => {
@@ -49,7 +50,7 @@ const ART = {
     [
       shot('guide-step.webp', arrows(480, 920, [186, 352, 262, 262, 324, 392]) + note('말 1칸 이동', '맞닿은 빈칸으로', gems(1))),
       shot('guide-pouch.webp', note('구슬 뽑기', '내 주머니에서 하나', gems(CONFIG.DRAW_AP))),
-      shot('guide-socket.webp', arrows(480, 920, [356, 232, 414, 330, 350, 448]) + note('원판에 놓기', '원하는 칸에', gems(CONFIG.LOAD_AP))),
+      shot('guide-wheel.webp', arrows(480, 920, [356, 232, 414, 330, 350, 448]) + note('원판에 놓기', '원하는 칸에', gems(CONFIG.LOAD_AP))),
     ].join(''),
   scan: () =>
     shot('guide-scan.webp', `<span class="gd-result">${orb('lineScan')}이 줄에 본체 있음</span>` + tag(23.9, 74, '분신 같다', 'dark up') + tag(50, 74, '모르겠다', 'dark up') + tag(76.1, 74, '본체 같다', 'dark up') + note('결과는 쓴 사람만 봅니다', '알아낸 것은 X ? ! 인장으로 남기세요.')),
@@ -156,14 +157,53 @@ export function guideHTML() {
   </div>`;
 }
 
-/** 원판을 한 턴씩 돌린다. 보이지 않게 되면 스스로 멈춘다 */
-function bindWheel(root) {
+/** 원판을 한 턴씩 돌린다. 보이지 않게 되면 스스로 멈춘다. flat() = 3D 를 꺼 두었는지 */
+function bindWheel(root, flat) {
   const el = root.querySelector('.gd-spinner');
   const $ = (s) => el.querySelector(s);
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   let n = 0;
   let timer = 0;
+  let w3 = null;
+  let turn = 0; // 여는 중에 닫히면 버린다
+  const box = $('.gd-wheel');
+  const TEAM = { me: [0.08, 0.3, 1], foe: [1, 0.05, 0.07] };
+  /** 3D 원판을 연다. 이 장을 떠나면 지운다 */
+  async function open() {
+    if (w3 || flat()) return;
+    const my = ++turn;
+    box.classList.add('wait');
+    const w = await createWheel3D(box, {
+      orbsUrl: ORB_URL,
+      visible: () => box.getClientRects().length > 0,
+      light: (slot, t) => (slot ? null : [...TEAM[n % 2 ? 'foe' : 'me'], 1.5 + 0.5 * Math.sin(t / 260)]),
+      onPlace: (p) => p.studs.forEach(({ x, y }, i) => {
+        const b = box.querySelector(`[data-in="${SLOTS - 1 - i}"]`);
+        Object.assign(b.style, { left: `${x.toFixed(1)}px`, top: `${y.toFixed(1)}px` });
+      }),
+      onLost: shut,
+    }).catch(() => null);
+    await w?.ready;
+    box.classList.remove('wait');
+    if (my !== turn) return w?.destroy();
+    w3 = w;
+    if (!w3) return;
+    w3.orbs(WHEEL, 0);
+    w3.lit(true);
+    box.classList.add('on3d');
+    draw();
+  }
+  function shut() {
+    turn++;
+    w3?.destroy();
+    w3 = null;
+    box.classList.remove('on3d', 'wait');
+    box.querySelectorAll('.gd-in').forEach((b) => (b.style.left = b.style.top = ''));
+  }
   const draw = () => {
+    w3?.spin(n);
+    w3?.hub(String(n + 1), '턴');
+    w3?.lit(true);
     const after = (k) => WHEEL[(((-n - k) % SLOTS) + SLOTS) % SLOTS]; // k 턴 뒤 12시에 올 구슬
     const side = (k) => ((n + k) % 2 ? 'foe' : 'me');
     el.style.setProperty('--n', n);
@@ -180,14 +220,15 @@ function bindWheel(root) {
   };
   const stop = () => (clearInterval(timer), (timer = 0));
   return {
-    stop,
+    stop: () => (stop(), shut()),
     start() {
       stop();
       n = 0;
       draw();
+      open();
       if (calm.matches) return;
       timer = setInterval(() => {
-        if (!el.getClientRects().length) return stop();
+        if (!el.getClientRects().length) return stop(), shut();
         n++;
         draw();
       }, 2600);
@@ -195,9 +236,9 @@ function bindWheel(root) {
   };
 }
 
-/** 탭 / 이전 / 다음 넘기기. onCodex: 구슬 도감 열기 */
-export function bindGuide(root, onCodex) {
-  const wheel = bindWheel(root);
+/** 탭 / 이전 / 다음 넘기기. onCodex: 구슬 도감 열기, flat(): 3D 를 꺼 두었는지 */
+export function bindGuide(root, onCodex, flat = () => false) {
+  const wheel = bindWheel(root, flat);
   const pages = root.querySelectorAll('.gd-page');
   let cur = 0;
   const show = (i, load = true) => {
