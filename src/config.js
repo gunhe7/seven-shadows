@@ -9,6 +9,7 @@ export const CONFIG = Object.freeze({
   BOARD_SIZE: 9,
   PILLARS: [], // 고정 장애물 없음 - 장애물은 '장애물 설치' 구슬로만 생긴다
   REALS: 2, // 본체 수. 상대 본체를 모두 처형하면 승리
+  TRAPS: 2, // 함정 수. 함정을 처형한 사람은 자기 본체 하나를 잃는다. 함정은 스스로도 남의 힘으로도 움직이지 않는다
   SCAN_UNITS: 3, // 스캔 구슬: 상대 유닛 3기를 골라 그 안의 본체 수를 판독
 
   // 보드: 9 x 9 벌집(육각 칸). 홀수 행이 반 칸 오른쪽으로 밀려 있다.
@@ -27,7 +28,7 @@ export const CONFIG = Object.freeze({
   HAND_MAX: 6,
   WHEEL_SAME_MAX: 2, // 원판 하나에 같은 구슬은 최대 2개까지
   TURN_SECONDS: 30, // 본 게임 한 턴 / 말 배치 제한 시간 (지나면 자동으로 턴 종료)
-  QUICK_SECONDS: 10, // 본체 고르기 / 구슬 배치 한 번의 제한 시간
+  QUICK_SECONDS: 10, // 본체 고르기 / 함정 고르기 / 구슬 배치 한 번의 제한 시간
 
   // 구슬 정의는 cards.js CARD_DEFS
   DECK: {
@@ -38,7 +39,8 @@ export const CONFIG = Object.freeze({
     sonar: 3, // 내 말에서 가장 가까운 본체까지 거리
     compare: 1, // 상대 2기의 정체가 같은지
     chain: 1, // 상대 1기와 맞닿은 상대 유닛 중 본체 수
-    pinpoint: 1, // 상대 1기가 본체인지
+    pinpoint: 1, // 상대 1기가 본체인지 함정인지 분신인지
+    trapScan: 2, // 칸 하나 + 둘레 TRAP_RADIUS 칸에 함정이 있는지
     // 전술 구슬
     swap: 5,
     remoteSwap: 2,
@@ -46,12 +48,19 @@ export const CONFIG = Object.freeze({
     smoke: 4,
     tracker: 2,
     barrier: 3,
+    disguise: 2,
+    shield: 2,
+    march: 2,
   },
   ZONE_RADIUS: 2, // 2칸 반경 = 최대 19칸
+  TRAP_RADIUS: 1, // 함정 탐지: 1칸 반경 = 최대 7칸
+  MARCH_UNITS: 3, // 행군: 한 번에 옮기는 최대 말 수 (한 칸씩)
   // 지속 시간 (발동 턴 기준 +n 턴까지 유효, 1턴 = 한 플레이어의 차례)
   SMOKE_TURNS: 3, // 쓴 턴 이후 3턴 동안 (턴 번호 기준 = 상대 턴 2번이 끝날 때까지)
   TRACKER_TURNS: 5, // 붙인 턴 이후 5턴 동안 (상대 턴 3번)
   BARRIER_TURNS: 6, // 3라운드
+  DISGUISE_TURNS: 3, // 위장: 쓴 턴 이후 3턴 동안
+  SHIELD_TURNS: 1, // 보호막: 바로 다음 상대 턴이 끝날 때까지
 
   PLAYER_NAMES: ['P1', 'P2'],
   // 유닛 이름과 소속만. 위치는 게임마다 START_ROWS 안에서 무작위로 정한다.
@@ -74,6 +83,8 @@ export const AI_TUNING = Object.freeze({
   PROBE_CHANCE: 0.5,
   PROBE_MIN: 0.34, // 찔러볼 최소 본체 확률
   LAST_MISS_MIN: 0.5, // 한 번 더 빗나가면 패배(처형 기회 부족)일 때 찌를 최소 확률
+  TRAP_FEAR: 0.3, // 함정일 확률을 이만큼 곱해 본체일 확률에서 뺀다 (본체가 하나 남았으면 두 배)
+  MASKED: 0.3, // 상대의 연막이나 위장이 걸려 있을 수 있을 때, 결과와 어긋나는 가설을 믿는 정도
   LOAD_CHANCE: 0.9,
   LOADS_PER_TURN: 1, // AI가 한 턴에 원판 교체하는 최대 장수 (교체도 AP를 쓴다)
   LOAD_MIN_GAIN: 2.5, // 교체로 얻는 원판 평가 이득이 이 이상일 때만

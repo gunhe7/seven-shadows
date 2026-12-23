@@ -5,14 +5,14 @@ import { planCoin, animateCoin } from './coin.js';
 import { guideHTML, bindGuide } from './guide.js';
 import { createBoard3D, FLAG, MARK } from './board3d.js';
 import { createBoardCam } from './boardcam.js';
-import { isSkill, sceneSpec, sceneText, finaleSpec, finaleTimes } from './cine.js';
+import { isSkill, isSprung, sceneSpec, sceneText, sprungSpec, sprungText, finaleSpec, finaleTimes } from './cine.js';
 import { loadForge } from './forge.js';
 import { playIntro } from './intro.js';
 import * as Cloud from './cloud.js';
 import { HOME_HTML, bindHome, emblem, esc, vsHTML, resultHTML, playResult } from './home.js';
 import { rankOf, profile } from './rank.js';
 import { recordHTML, whoName, josa } from './record.js';
-import { sfx, skillSound, finaleSound, duckMusic, coinSound, isMuted, setMuted, initMusic, setMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
+import { sfx, skillSound, sprungSound, finaleSound, duckMusic, coinSound, isMuted, setMuted, initMusic, setMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
 import {
   N,
   COL_LABELS,
@@ -28,10 +28,14 @@ import {
   fireDelay,
   wheelCount,
   isReal,
+  isTrap,
+  isShielded,
+  isDisguised,
   realsLost,
   colorName,
   coordLabel,
   isFree,
+  hexDist,
 } from './state.js';
 import {
   executeOptions,
@@ -49,6 +53,11 @@ import {
   CARD_DEFS,
   INFO_TYPES,
   zoneCells,
+  trapCells,
+  smokeTargets,
+  disguiseTargets,
+  marchCells,
+  marchUnits,
   infoText,
   shockTargets,
   swapPartners,
@@ -516,9 +525,9 @@ export function createUI(root, ctl) {
       hover: null,
       lineAxis: 'row',
       memoMode: false,
-      setupPicks: [],
-
-      setupStep: 'place', // 세팅: 'place' 말 배치 -> 'real' 본체 지정
+      setupPicks: [], // 고른 본체
+      setupTraps: [], // 고른 함정
+      setupStep: 'place', // 세팅: 'place' 말 배치 -> 'real' 본체 지정 -> 'trap' 함정 지정
       setupClock: {}, // 세팅 단계별 마감 시각 ('0|place' -> ms). 한 번 정하면 되돌아가도 다시 늘지 않는다
       memos: [{}, {}],
     noted: null, // 단계 모드가 마지막으로 적어 둔 메모
@@ -725,6 +734,7 @@ export function createUI(root, ctl) {
     });
   }
   const seat = (p) => (el.game.classList.contains('swap-colors') ? 1 - p : p); // 화면에서의 색 (0 파랑, 1 빨강)
+  const UNIT_FLAGS = ['real', 'exposed', 'smoked', 'tracked', 'selected', 'pickable', 'targetable', 'trap', 'caught', 'shielded', 'disguised'];
   function sync3D(s) {
     if (!b3) return;
     b3.setFlip(el.game.classList.contains('flip-board'));
@@ -733,7 +743,7 @@ export function createUI(root, ctl) {
     s.units.forEach((u, i) => {
       const cl = unitElFor(u).classList;
       let f = u.alive ? FLAG.alive : 0;
-      for (const k of ['real', 'exposed', 'smoked', 'tracked', 'selected', 'pickable', 'targetable']) if (cl.contains(k)) f |= FLAG[k];
+      for (const k of UNIT_FLAGS) if (cl.contains(k)) f |= FLAG[k];
       f |= memoOf(s, u) * FLAG.memo;
       b3.unit(i, u.r, u.c, seat(u.owner), f);
     });
@@ -868,6 +878,9 @@ export function createUI(root, ctl) {
     render();
   }
 
+  /** 마우스를 올리면 범위를 미리 보여 주는 구슬 */
+  const isArea = (type) => ['lineScan', 'zoneScan', 'trapScan'].includes(type);
+
   /** 현재 모드에서 강조할 칸/유닛 */
   function highlights(s) {
     const h = { cells: new Set(), own: new Set(), enemy: new Set(), sel: new Set() };
@@ -908,7 +921,7 @@ export function createUI(root, ctl) {
           else mine.filter((u) => swapPartners(s, u.id).length).forEach((u) => h.own.add(u.id));
           break;
         case 'remoteSwap':
-          mine.filter((u) => u.id !== data.a && pick(u.id)).forEach((u) => h.own.add(u.id));
+          smokeTargets(s, me).filter((u) => u.id !== data.a && pick(u.id)).forEach((u) => h.own.add(u.id)); // 함정은 고를 수 없다
           break;
         case 'shockwave':
           if (data.unit) {
@@ -930,9 +943,22 @@ export function createUI(root, ctl) {
           } else for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (pick(key(r, c)) && canPlaceBarrier(s, r, c)) h.cells.add(key(r, c));
           break;
         case 'sonar':
-        case 'smoke':
-          mine.forEach((u) => h.own.add(u.id));
+        case 'shield':
+          mine.filter((u) => pick(u.id)).forEach((u) => h.own.add(u.id));
           break;
+        case 'smoke':
+          smokeTargets(s, me).filter((u) => pick(u.id)).forEach((u) => h.own.add(u.id));
+          break;
+        case 'disguise':
+          disguiseTargets(s, me).filter((u) => pick(u.id)).forEach((u) => h.own.add(u.id));
+          break;
+        case 'march': {
+          const moves = data.moves || [];
+          moves.forEach((m) => h.sel.add(m.id));
+          if (data.unit) marchCells(s, me, data.unit, moves).forEach(([r, c]) => pick(key(r, c)) && h.cells.add(key(r, c)));
+          marchUnits(s, me, moves).filter((id) => id !== data.unit && pick(id)).forEach((id) => h.own.add(id));
+          break;
+        }
         case 'compare':
         case 'chain':
         case 'pinpoint':
@@ -972,7 +998,7 @@ export function createUI(root, ctl) {
       el.game.querySelectorAll('.row-labels span').forEach((x, i) => (x.textContent = flip ? N - i : i + 1));
     }
     // 고르던 스캔이 끝나면 미리 보기 위치도 지운다 (손가락 화면은 마우스처럼 저절로 지워지지 않는다)
-    if (TOUCH() && !(ui.tool === 'card' && ui.card && ['lineScan', 'zoneScan'].includes(ui.card.type))) ui.hover = null;
+    if (TOUCH() && !(ui.tool === 'card' && ui.card && isArea(ui.card.type))) ui.hover = null;
     renderBoardTools(s);
     if (ui.selected) {
       const su = getUnit(s, ui.selected);
@@ -1002,7 +1028,7 @@ export function createUI(root, ctl) {
 
   function renderHud(s) {
     el.giveUp.hidden = !!s.trial || !['order', 'placement', 'play'].includes(s.phase);
-    const PH = { setup: ['준비', ui.setupStep === 'place' ? '말 배치' : '본체 지정'], order: ['준비', '배치 순서 선택'], placement: ['배치', `${playerName(s.current)} 배치 중`] };
+    const PH = { setup: ['준비', { place: '말 배치', real: '본체 지정', trap: '함정 지정' }[ui.setupStep]], order: ['준비', '배치 순서 선택'], placement: ['배치', `${playerName(s.current)} 배치 중`] };
     el.turnLabel.textContent = PH[s.phase] ? PH[s.phase][0] : s.phase === 'over' ? '종료' : `턴 ${s.turn}`;
     const mine = meOf(s);
     const turnOf = (p) =>
@@ -1018,7 +1044,7 @@ export function createUI(root, ctl) {
     el.game.classList.toggle('foe-turn', s.phase === 'play' && mine !== null && s.current !== mine);
     for (const p of [0, 1]) {
       const pc = s.cards[p];
-      const left = CONFIG.REALS - realsLost(s, p); // 처형된 본체 수는 공개 정보
+      const left = CONFIG.REALS - realsLost(s, p); // 잃은 본체 수는 공개 정보 (처형당했거나 함정에 걸렸거나)
       const active = ['order', 'placement', 'play'].includes(s.phase) && s.current === p;
       const self = mine === null ? false : p === mine;
       const name = esc(self ? profile().name : s.mode === 'ai' ? '컴퓨터' : s.mode === 'online' ? pair?.foe?.name || '상대' : `플레이어 ${p + 1}`);
@@ -1029,7 +1055,7 @@ export function createUI(root, ctl) {
         <div class="pf-face"><small>${playerName(p)}</small></div>
         <div class="pf-body">
           <div class="pf-name">${badge}<b title="${name}">${name}</b>${self ? '<small class="pf-me">나</small>' : ''}${s.phase === 'setup' ? '' : `<em>${colorName(s, p)}</em>`}</div>
-          <div class="pf-row" title="처형당하지 않은 본체 ${left}/${CONFIG.REALS}"><span>본체</span><span class="pf-pips">${pips('soul', left, CONFIG.REALS)}</span></div>
+          <div class="pf-row" title="남은 본체 ${left}/${CONFIG.REALS}"><span>본체</span><span class="pf-pips">${pips('soul', left, CONFIG.REALS)}</span></div>
           <div class="pf-row" title="남은 처형 기회 ${s.execLeft[p]}/${CONFIG.EXECUTE_CHANCES}"><span>처형 기회</span><span class="pf-pips">${pips('blade', s.execLeft[p], CONFIG.EXECUTE_CHANCES)}</span></div>
           <div class="pf-stats"><span>말 <b>${aliveUnits(s, p).length}</b></span>${s.phase === 'setup' ? '' : `<span>보유 구슬 <b>${pc.hand.length}</b></span><span>주머니 <b>${pc.deck.length}</b></span>`}</div>
         </div>`;
@@ -1040,7 +1066,7 @@ export function createUI(root, ctl) {
     for (let r = 0; r < N; r++)
       for (let c = 0; c < N; c++) cellEl(r, c).classList.toggle('target', h.cells.has(key(r, c)));
     const aiming =
-      canInteract() && !ui.memoMode && ui.tool === 'card' && ['lineScan', 'zoneScan'].includes(ui.card.type);
+      canInteract() && !ui.memoMode && ui.tool === 'card' && isArea(ui.card.type);
     el.board.classList.toggle('aiming', aiming);
   }
 
@@ -1098,6 +1124,11 @@ export function createUI(root, ctl) {
       else if (vw === 'all') isMyReal = isReal(s, u.owner, u.id);
       else if (isPlayer(vw)) isMyReal = u.owner === vw && isReal(s, vw, u.id);
       d.classList.toggle('real', isMyReal);
+      // 함정은 주인에게만 보인다. 충격파로 드러났으면(caught) 모두에게 보인다
+      d.classList.toggle('trap', s.phase === 'setup' ? vw === s.setupPlayer && ui.setupTraps.includes(u.id) : (vw === 'all' || u.owner === vw) && isTrap(s, u.owner, u.id));
+      d.classList.toggle('caught', !!u.caught);
+      d.classList.toggle('shielded', s.phase === 'play' && isShielded(s, u));
+      d.classList.toggle('disguised', isDisguised(s, u) && (vw === 'all' || vw === u.owner));
       d.classList.toggle('exposed', u.exposed);
       d.classList.toggle('smoked', isSmoked(s, u) && (vw === 'all' || vw === u.owner));
       d.classList.toggle('tracked', s.phase === 'play' && trackedBy(s, u) !== null && (vw === 'all' || vw === trackedBy(s, u))); // 붙인 사람에게만 보인다
@@ -1136,6 +1167,8 @@ export function createUI(root, ctl) {
       html += box('barrier-ghost', br, bc, '<span>1</span>');
       for (const [r2, c2] of barrierSeconds(s, br, bc)) html += box('barrier-ghost next', r2, c2, '<span>2</span>');
     }
+    // 행군: 정해 둔 자리에 옮길 말의 이름을 띄운다
+    if (ui.tool === 'card' && ui.card?.type === 'march') for (const m of ui.card.data.moves || []) html += box(`scan-preview march-to p${s.current}`, m.r, m.c, `<span>${m.id}</span>`);
     // 게임이 끝나면 아직 살아 있는(찾지 못한) 본체 자리를 크게 드러낸다
     if (s.phase === 'over')
       for (const u of s.units)
@@ -1145,8 +1178,8 @@ export function createUI(root, ctl) {
       const t = ui.card.type;
       if (t === 'lineScan') {
         html += lineBox(`scan-preview p${s.current}`, ui.lineAxis, lineIndex(ui.lineAxis, hr, hc));
-      } else if (t === 'zoneScan') {
-        html += zoneCells(hr, hc).map(([r, c]) => box(`scan-preview p${s.current}`, r, c)).join('');
+      } else if (t === 'zoneScan' || t === 'trapScan') {
+        html += (t === 'zoneScan' ? zoneCells : trapCells)(hr, hc).map(([r, c]) => box(`scan-preview p${s.current}`, r, c)).join('');
       }
     }
     el.scanLayer.innerHTML = html;
@@ -1157,14 +1190,12 @@ export function createUI(root, ctl) {
     if (s.phase === 'setup' && s.mode === 'online' && s.real[s.setupPlayer].length) {
       el.turnWho.innerHTML = `<span class="who p${s.setupPlayer}">${playerName(s.setupPlayer)}</span>준비 완료`;
       el.ap.innerHTML = '';
-      el.actions.innerHTML = `<p class="panel-note"><span class="thinking"><i></i><i></i><i></i></span>상대가 말 배치와 본체 지정을 마치기를 기다리는 중입니다.</p>`;
+      el.actions.innerHTML = `<p class="panel-note"><span class="thinking"><i></i><i></i><i></i></span>상대가 말 배치와 본체, 함정 지정을 마치기를 기다리는 중입니다.</p>`;
       return;
     }
     if (s.phase === 'setup') {
-      el.turnWho.innerHTML = `<span class="who p${s.setupPlayer}">${playerName(s.setupPlayer)}</span>본체 지정`;
+      el.turnWho.innerHTML = `<span class="who p${s.setupPlayer}">${playerName(s.setupPlayer)}</span>${ui.setupStep === 'trap' ? '함정 지정' : '본체 지정'}`;
       el.ap.innerHTML = '';
-      const n = ui.setupPicks.length;
-      const can = !V_().locked && n === CONFIG.REALS;
       if (ui.setupStep === 'place') {
         el.turnWho.innerHTML = `<span class="who p${s.setupPlayer}">${playerName(s.setupPlayer)}</span>말 배치`;
         const off = V_().locked ? 'disabled' : '';
@@ -1175,15 +1206,22 @@ export function createUI(root, ctl) {
           </div>`;
         return;
       }
-      // 본체 자리 2칸(왕관) + 작은 금 확정 버튼
-      const slots = Array.from({ length: CONFIG.REALS }, (_, i) => {
-        const id = ui.setupPicks[i];
-        return `<span class="real-slot ${id ? 'on' : ''}"><b>${id || '?'}</b></span>`;
-      }).join('');
+      // 본체 자리 2칸(왕관) 또는 함정 자리 2칸(쇠이빨) + 작은 금 확정 버튼
+      const trap = ui.setupStep === 'trap';
+      const [picks, need] = trap ? [ui.setupTraps, CONFIG.TRAPS] : [ui.setupPicks, CONFIG.REALS];
+      const can = !V_().locked && picks.length === need;
+      const slots = Array.from({ length: need }, (_, i) => `<span class="real-slot ${trap ? 'trap' : ''} ${picks[i] ? 'on' : ''}"><b>${picks[i] || '?'}</b></span>`).join('');
+      const msg = trap
+        ? can
+          ? '함정은 움직일 수 없습니다. 상대가 처형하면 상대의 본체 하나가 함께 사라집니다.'
+          : `함정으로 쓸 내 말 ${need}개를 판에서 누르세요. 한 번 정하면 그 자리에서 움직이지 못합니다.`
+        : can
+          ? '준비 완료! 상대에게는 보이지 않습니다.'
+          : `본체로 쓸 내 말 ${need}개를 판에서 누르세요`;
       el.actions.innerHTML = `<div class="real-pick">
           <div class="real-slots">${slots}</div>
-          <p class="real-msg">${can ? '준비 완료! 상대에게는 보이지 않습니다.' : `본체로 쓸 내 말 ${CONFIG.REALS}개를 판에서 누르세요`}</p>
-          <button class="real-ok" id="confirmSetup" ${can ? '' : 'disabled'}>${ICONS.crown()}<span>본체 확정</span></button>
+          <p class="real-msg">${msg}</p>
+          <button class="real-ok" id="confirmSetup" ${can ? '' : 'disabled'}>${trap ? ICONS.trap() : ICONS.crown()}<span>${trap ? '함정 확정' : '본체 확정'}</span></button>
         </div>`;
       return;
     }
@@ -1229,7 +1267,14 @@ export function createUI(root, ctl) {
         ${n === null ? '' : cost(n)}<span class="gb-ic">${icon}</span><b>${label}</b><small>${sub}</small>
       </button>`;
     const playable = armed && cardPlayable(s, me, armed.type);
-    const hero = armed && ui.tool === 'card'
+    const marching = armed && ui.tool === 'card' && ui.card?.type === 'march' ? (ui.card.data.moves || []).length : 0;
+    const hero = marching
+      ? `<button class="gbtn hero live" data-act="march-go" style="${orbStyle('march')}">
+          <span class="gb-orb">${CARD_ICON.march}</span>
+          <span class="gb-hero-text"><small>${CARD_DEFS.march.name} ${marching}/${CONFIG.MARCH_UNITS}</small><b>출발</b><em>${ui.card.data.moves.map((m) => m.id).join(', ')}만 옮기고 끝내기</em></span>
+          ${cost(0)}
+        </button>`
+      : armed && ui.tool === 'card'
       ? `<button class="gbtn hero cancel" data-act="cancel" style="${orbStyle(armed.type)}">
           <span class="gb-orb">${CARD_ICON[armed.type]}<i>${ICONS.close()}</i></span>
           <span class="gb-hero-text"><small>${CARD_DEFS[armed.type].name}</small><b>사용 취소</b><em>구슬은 남습니다</em></span>
@@ -1349,7 +1394,7 @@ export function createUI(root, ctl) {
     updateWheel(s, picking, swapping);
 
     el.dock.querySelector('.dock-head small').textContent =
-      s.phase === 'setup' ? '본체 지정 후 구슬을 장착합니다' : s.phase === 'play' ? '구슬은 원판에 남습니다 - 보유 구슬을 놓으면 교체' : '번갈아 1개씩 장착';
+      s.phase === 'setup' ? '본체와 함정을 정한 뒤 구슬을 장착합니다' : s.phase === 'play' ? '구슬은 원판에 남습니다 - 보유 구슬을 놓으면 교체' : '번갈아 1개씩 장착';
   }
 
   function buildDock() {
@@ -1482,6 +1527,8 @@ export function createUI(root, ctl) {
         ? ''
         : ui.setupStep === 'place'
           ? `<b>말 배치</b>${playerName(s.setupPlayer)}, 내 말 ${s.units.length / 2}개를 끌어서 진영(내 쪽 4줄) 안에 원하는 대로 놓으세요.`
+          : ui.setupStep === 'trap'
+            ? `<b>함정 지정</b>함정으로 쓸 말 ${CONFIG.TRAPS}개를 고르세요. 상대가 함정을 처형하면 상대의 본체 하나가 사라집니다.`
           : `<b>본체 지정</b>${playerName(s.setupPlayer)}, 본체로 쓸 말 ${CONFIG.REALS}개를 고르세요. 상대에게는 보이지 않습니다.`;
     } else if (s.phase === 'over') {
       h = ''; // 판 위의 왕관 명패가 말해 준다 (맨 윗줄 명패를 가리지 않게 띠도 감춘다)
@@ -1506,7 +1553,8 @@ export function createUI(root, ctl) {
       const def = CARD_DEFS[ui.card.type];
       const d = ui.card.data;
       const step = d.unit || d.a || d.cell ? 1 : 0;
-      h = `<b>${def.name}</b>${def.steps[Math.min(step, def.steps.length - 1)]}`;
+      const left = ui.card.type === 'march' && d.moves?.length && CONFIG.MARCH_UNITS - d.moves.length;
+      h = `<b>${def.name}</b>${left && !d.unit ? `${left}개까지 더 옮길 수 있습니다. 그만 옮기려면 아래 출발을 누르세요` : def.steps[Math.min(step, def.steps.length - 1)]}`;
       if (ui.card.type === 'scan') h += ` (${(d.ids || []).length}/${scanCount(s, s.current)})`;
       if (ui.card.type === 'lineScan')
         h += `<span class="seg">${AXES.map(([a, label]) => `<button class="${ui.lineAxis === a ? 'on' : ''}" data-axis="${a}">${label}</button>`).join('')}</span>`;
@@ -1523,7 +1571,9 @@ export function createUI(root, ctl) {
     } else if (canExecuteNow(s) && executeOptions(s).length && !ui.selected) {
       h = `<b>처형 가능</b>내 말과 맞닿은 상대 말이 있습니다. 빨간 처형 버튼 또는 내 말 -> 상대 말 (AP 없음, 기회 ${s.execLeft[s.current]}번 남음).`;
     } else {
-      h = ui.selected
+      h = ui.selected && isTrap(s, s.current, ui.selected)
+        ? `<b>함정</b>${ui.selected}${josa(ui.selected, '은/는')} 움직일 수 없습니다. 대신 상대가 처형하면 상대의 본체 하나가 사라집니다.`
+        : ui.selected
         ? `${ui.selected} 선택됨 - 빛나는 칸을 눌러 1칸 이동 (1 AP).`
         : `AP ${s.ap}: 말 1칸 이동 1 / 구슬 뽑기 ${CONFIG.DRAW_AP} / 원판에 구슬 놓기 ${CONFIG.LOAD_AP}.`;
     }
@@ -1600,6 +1650,13 @@ export function createUI(root, ctl) {
         cutin(job);
         if (spec) continue; // 결과와 빛은 장면이 보여 준다
       }
+      // 함정을 처형했다: 이빨이 맞물리고, 처형한 사람의 본체가 함께 사라지는 장면
+      const sprung = isSprung(ev) && prefOn('cutin') && sceneReady() ? sprungSpec(s, ev, seat(ev.player)) : null;
+      if (sprung) {
+        cutin({ ev, spec: sprung, sprung: true, text: sprungText(ev, vw, s.mode === 'ai' ? '컴퓨터' : '상대', josa) });
+        pulse(el.plates[ev.player], 'gain', 900);
+        continue;
+      }
       if (ev.type === 'execute') sfx(ev.hit ? 'hit' : 'miss');
       else if (EVENT_SFX[ev.type] && !big) {
         // 구슬을 끼우고 바로 도는 원판의 소리는 자물쇠가 잠긴 뒤에 낸다
@@ -1638,10 +1695,13 @@ export function createUI(root, ctl) {
           linkFx(ev.attacker, ev.target, 'link strike');
           burst3D(ev.target, 0, ev.player);
           if (ev.hit) {
-            toast(`${josa(ev.target, '은/는')} 본체였습니다 - 남은 본체 ${ev.left}기`, 'warn');
+            toast(`${ev.target}${josa(ev.target, '은/는')} 본체였습니다 - 남은 본체 ${ev.left}기`, 'warn');
             pulse(el.plates[1 - ev.player], 'gain', 900);
           }
-          else toast(`${ev.target}는 분신 - 처형 기회 ${ev.chances}번 남음`, ev.chances <= 2 ? 'warn' : '');
+          else if (isSprung(ev)) {
+            toast(`${ev.target}${josa(ev.target, '은/는')} 함정이었습니다 - ${vw === ev.player ? '내' : playerName(ev.player)} 본체 ${ev.lost}도 사라짐`, 'warn');
+            pulse(el.plates[ev.player], 'gain', 900);
+          } else toast(`${ev.target}는 분신 - 처형 기회 ${ev.chances}번 남음`, ev.chances <= 2 ? 'warn' : '');
           break;
         case 'arm':
           toast(
@@ -1877,7 +1937,8 @@ export function createUI(root, ctl) {
     const won = me === null || s.winner === me;
     if (s.winReason === 'surrender') return won ? `${foe}가 항복했습니다.` : '항복했습니다.';
     if (s.winReason === 'chances') return won ? `${foe}의 남은 처형 기회로는 내 본체를 모두 쓰러뜨릴 수 없습니다.` : `남은 처형 기회로는 ${foe}의 본체를 모두 쓰러뜨릴 수 없습니다.`;
-    return won ? `${foe}의 본체 ${CONFIG.REALS}기를 모두 처형했습니다.` : `내 본체 ${CONFIG.REALS}기가 모두 처형되었습니다.`;
+    if (s.winReason === 'trap') return won ? `${foe}가 내 함정에 걸려 본체를 모두 잃었습니다.` : '함정에 걸려 내 본체를 모두 잃었습니다.';
+    return won ? `${foe}의 본체 ${CONFIG.REALS}기를 모두 쓰러뜨렸습니다.` : `내 본체 ${CONFIG.REALS}기를 모두 잃었습니다.`;
   }
   let titled = false; // 이번 판의 승패를 큰 글씨로 이미 알렸는지
   function gameOver(change = null) {
@@ -1892,10 +1953,11 @@ export function createUI(root, ctl) {
     const camp = (p) => {
       const chips = s.real[p].map((id) => {
         const u = getUnit(s, id);
-        return `<i class="${u.alive ? 'hid' : 'dead'}"><b>${id}</b><small>${u.alive ? `${coordLabel(u.r, u.c)}에 생존` : '처형됨'}</small></i>`;
+        return `<i class="${u.alive ? 'hid' : 'dead'}"><b>${id}</b><small>${u.alive ? `${coordLabel(u.r, u.c)}에 생존` : u.sprung ? '함정에 잃음' : '처형됨'}</small></i>`;
       });
+      const traps = !s.trap[p].length ? '' : `<small class="re-traps">${ICONS.trap()}함정 ${s.trap[p].map((id) => `<b class="${getUnit(s, id).alive ? '' : 'dead'}">${id}</b>`).join(' ')}</small>`;
       const mine = p === seenBy;
-      return `<span class="re-camp ${mine ? 'me' : 'foe'}"><em>${mine ? '내' : s.mode === 'ai' ? '컴퓨터의' : '상대의'} 본체</em>${chips.join('')}</span>`;
+      return `<span class="re-camp ${mine ? 'me' : 'foe'}"><em>${mine ? '내' : s.mode === 'ai' ? '컴퓨터의' : '상대의'} 본체</em>${chips.join('')}${traps}</span>`;
     };
     modal(lost ? '패배' : '승리', `<span class="re-why">${endReason(s, seenBy)}</span><span class="re-camps">${camp(seenBy)}${camp(1 - seenBy)}</span>`, [
       { label: change ? '새 상대 찾기' : '다시 하기', cls: 'primary', onClick: () => ctl.restart() },
@@ -1925,10 +1987,20 @@ export function createUI(root, ctl) {
     const left = s.execLeft[s.current];
     const realsLeft = CONFIG.REALS - realsLost(s, 1 - s.current);
     const spare = left - realsLeft; // 빗나가도 되는 횟수
+    // 함정인지에 대해 모두가 아는 것: 충격파에 드러났거나, 움직인 적이 있거나
+    const t = getUnit(s, target);
+    const last = realsLost(s, s.current) === CONFIG.REALS - 1;
+    const risk = !s.trap[s.current].length
+      ? '' // 단계 모드의 앞쪽 판에는 함정이 없다
+      : t.caught
+      ? `<b class="ex-trap">${ICONS.trap()}${target}${josa(target, '은/는')} 함정입니다! 처형하면 ${last ? '마지막 본체를 잃고 패배합니다' : '내 본체 하나가 사라집니다'}</b>`
+      : t.free
+        ? '<span class="ex-safe">움직인 적이 있는 말입니다. 함정은 아닙니다.</span>'
+        : `<span class="ex-risk">${ICONS.trap()}한 번도 움직이지 않은 말입니다. 함정이라면 ${last ? '마지막 본체를 잃고 패배합니다' : '내 본체 하나가 사라집니다'}.</span>`;
     plainAlert();
     modal(
       `${attacker}로 ${target} 처형`,
-      `처형 기회 ${left}번 중 1번을 씁니다(AP 없음). 대상이 본체라면 쓰러지고, 분신이라면 대상만 사라지고 턴이 끝납니다.<br><b>${
+      `처형 기회 ${left}번 중 1번을 씁니다(AP 없음). 본체라면 쓰러지고, 본체가 아니라면 턴이 끝납니다.<br>${risk}<br><b>${
         spare <= 0 ? '이번에 빗나가면 패배합니다!' : `앞으로 ${spare}번까지 빗나가도 됩니다`
       }</b>`,
       [
@@ -1962,6 +2034,15 @@ export function createUI(root, ctl) {
     ui.tool = 'move';
     ui.selected = null;
     ctl.act({ type: 'activate', params });
+  }
+
+  /** 정해 둔 말들을 행군시킨다. 받아 주지 않으면 처음부터 다시 고른다 */
+  function goMarch() {
+    const { data } = ui.card;
+    playSelected({ moves: [...data.moves] });
+    if (!ui.card) return;
+    data.moves = [];
+    render();
   }
 
   /** 12시에 온 구슬 사용 시작 (대상 선택 모드) */
@@ -2036,7 +2117,7 @@ export function createUI(root, ctl) {
     if (!s || !ui.card || !ui.hover || !canInteract()) return;
     const [r, c] = ui.hover;
     if (ui.card.type === 'lineScan') return playSelected({ axis: ui.lineAxis, index: lineIndex(ui.lineAxis, r, c) });
-    if (ui.card.type === 'zoneScan') return playSelected({ r, c });
+    if (['zoneScan', 'trapScan'].includes(ui.card.type)) return playSelected({ r, c });
   }
 
   // -- 손가락 화면: 스캔 방향과 확인 단추 --
@@ -2044,7 +2125,7 @@ export function createUI(root, ctl) {
   function renderBoardTools(s) {
     const box = el.scanTools;
     if (!box) return;
-    const line = s && ui.tool === 'card' && ui.card && canInteract() && ['lineScan', 'zoneScan'].includes(ui.card.type);
+    const line = s && ui.tool === 'card' && ui.card && canInteract() && isArea(ui.card.type);
     const axis = line && ui.card.type === 'lineScan' ? AXES.find(([a]) => a === ui.lineAxis) : null;
     const sig = `${line}|${axis ? axis[0] : ''}|${!!ui.hover}`;
     if (box.dataset.sig === sig) return;
@@ -2082,6 +2163,7 @@ export function createUI(root, ctl) {
         return playSelected({ axis: ui.lineAxis, index: idx });
       }
       case 'zoneScan':
+      case 'trapScan':
         if (TOUCH() && !(ui.hover && ui.hover[0] === r && ui.hover[1] === c)) return previewAt(s, r, c);
         return playSelected({ r, c });
       case 'barrier':
@@ -2109,6 +2191,7 @@ export function createUI(root, ctl) {
         return render();
       case 'remoteSwap':
         if (!own) return;
+        if (isTrap(s, me, u.id)) return toast('함정은 치환할 수 없습니다', 'warn');
         if (!data.a || data.a === u.id) {
           data.a = data.a === u.id ? null : u.id;
           return render();
@@ -2127,8 +2210,32 @@ export function createUI(root, ctl) {
         if (data.unit && isFree(s, r, c)) playSelected({ unit: data.unit, r, c });
         return;
       case 'smoke':
+        if (own && isTrap(s, me, u.id)) return toast('함정에는 연막을 쓸 수 없습니다', 'warn');
         if (own) playSelected({ unit: u.id });
         return;
+      case 'disguise':
+        if (!own) return;
+        if (!disguiseTargets(s, me).includes(u)) return toast('위장은 분신에만 쓸 수 있습니다. 본체와 함정은 꾸밀 수 없습니다', 'warn');
+        return playSelected({ unit: u.id });
+      case 'shield':
+        if (own) playSelected({ unit: u.id });
+        return;
+      case 'march': {
+        // 1) 내 말 2) 맞닿은 빈칸. 최대 3기까지 되풀이하고, 정해 둔 말을 다시 누르면 그 말부터 무른다
+        const moves = (data.moves = data.moves || []);
+        if (data.unit && marchCells(s, me, data.unit, moves).some(([a, b]) => a === r && b === c)) {
+          moves.push({ id: data.unit, r, c });
+          data.unit = null;
+          sfx('move');
+          return moves.length >= CONFIG.MARCH_UNITS || !marchUnits(s, me, moves).length ? goMarch() : render();
+        }
+        if (!own) return;
+        const i = moves.findIndex((m) => m.id === u.id);
+        if (i >= 0) moves.length = i;
+        else if (isTrap(s, me, u.id)) return toast('함정은 움직일 수 없습니다', 'warn');
+        data.unit = data.unit === u.id || i >= 0 || !marchCells(s, me, u.id, moves).length ? null : u.id;
+        return render();
+      }
       case 'tracker':
         if (u && !own) playSelected({ target: u.id });
         return;
@@ -2254,13 +2361,16 @@ export function createUI(root, ctl) {
     }
     if (s.phase === 'setup') {
       if (!V_().locked && u && u.owner === s.setupPlayer) {
-        const picks = ui.setupPicks;
+        const trap = ui.setupStep === 'trap';
+        if (trap && ui.setupPicks.includes(u.id)) return toast('본체는 함정으로 쓸 수 없습니다', 'warn');
+        const picks = trap ? ui.setupTraps : ui.setupPicks;
         const i = picks.indexOf(u.id);
         if (i >= 0) picks.splice(i, 1);
         else {
           picks.push(u.id);
-          if (picks.length > CONFIG.REALS) picks.shift(); // 가장 먼저 고른 말을 해제
+          if (picks.length > (trap ? CONFIG.TRAPS : CONFIG.REALS)) picks.shift(); // 가장 먼저 고른 말을 해제
         }
+        sfx('select');
         render();
       }
       return;
@@ -2275,7 +2385,7 @@ export function createUI(root, ctl) {
     if (ui.tool === 'slot') return; // 원판 칸 선택 대기 중
     if (ui.tool === 'card') {
       // 터치 화면: 범위 구슬(라인/구역)은 첫 탭 = 범위 미리보기, 같은 칸 두 번째 탭 = 사용
-      if (TOUCH() && ['lineScan', 'zoneScan'].includes(ui.card.type) && (!ui.hover || ui.hover[0] !== r || ui.hover[1] !== c)) {
+      if (TOUCH() && isArea(ui.card.type) && (!ui.hover || ui.hover[0] !== r || ui.hover[1] !== c)) {
         ui.hover = [r, c];
         renderScans(s);
         el.hint.querySelector('.tap2')?.remove();
@@ -2290,6 +2400,7 @@ export function createUI(root, ctl) {
         return render();
       }
       if (u && ui.selected && executeTargets(s, ui.selected).includes(u.id)) openExecute(ui.selected, u.id);
+      else if (u && u.owner !== me && isShielded(s, u)) toast('보호막이 있는 말은 처형할 수 없습니다', 'warn');
       else if (u && u.owner !== me && executeAttackers(s, u.id).length === 1) openExecute(executeAttackers(s, u.id)[0], u.id);
       return;
     }
@@ -2299,8 +2410,10 @@ export function createUI(root, ctl) {
       return render();
     }
     if (u && ui.selected && executeTargets(s, ui.selected).includes(u.id)) return openExecute(ui.selected, u.id);
+    if (u && ui.selected && isShielded(s, u) && hexDist(u, getUnit(s, ui.selected)) === 1) return toast('보호막이 있는 말은 처형할 수 없습니다', 'warn');
     if (!u && ui.selected) {
       if (legalMoves(s, ui.selected).some((m) => m.r === r && m.c === c)) ctl.act({ type: 'move', unitId: ui.selected, r, c });
+      else if (isTrap(s, me, ui.selected)) toast('함정은 움직일 수 없습니다', 'warn');
       else toast(s.ap > 0 ? '맞닿은 빈칸으로 1칸만 움직일 수 있습니다' : '행동력(AP)이 없습니다', 'warn');
       return;
     }
@@ -2556,7 +2669,11 @@ export function createUI(root, ctl) {
         { label: '계속 싸우기', cls: 'ghost' },
       ], true);
     }
-    if (t.id === 'confirmSetup' && ui.setupPicks.length === CONFIG.REALS) return finishSetup();
+    if (t.id === 'confirmSetup') {
+      if (ui.setupStep === 'real' && ui.setupPicks.length === CONFIG.REALS) return void ((ui.setupStep = 'trap'), render());
+      if (ui.setupStep === 'trap' && ui.setupTraps.length === CONFIG.TRAPS) return finishSetup();
+      return;
+    }
     if (t.dataset.tool === 'move') return cancelSelection();
     switch (t.dataset.act) {
       case 'setup-shuffle':
@@ -2574,6 +2691,8 @@ export function createUI(root, ctl) {
         return ctl.act({ type: 'end' });
       case 'use':
         return startUse();
+      case 'march-go':
+        return ui.card?.data.moves?.length ? goMarch() : undefined;
       case 'cancel':
         return cancelSelection();
       case 'skip':
@@ -3131,17 +3250,18 @@ export function createUI(root, ctl) {
     lastTick = -1;
     updateClock();
   }
-  /** 본체 확정 (버튼 / 시간 초과 공통) */
+  /** 본체와 함정 확정 (버튼 / 시간 초과 공통) */
   function finishSetup() {
-    const picks = [...ui.setupPicks];
+    const picks = { reals: [...ui.setupPicks], traps: [...ui.setupTraps] };
     ui.setupPicks = [];
+    ui.setupTraps = [];
     ui.setupStep = 'place';
     ui.selected = null;
     return ctl.confirmSetup(picks);
   }
-  /** 단계별 제한 시간(초): 말 배치 / 본 게임 30초, 본체 고르기 / 구슬 배치 10초 */
-  const stepSeconds = (s) => ((s.phase === 'setup' && ui.setupStep === 'real') || s.phase === 'order' || s.phase === 'placement' ? CONFIG.QUICK_SECONDS : CONFIG.TURN_SECONDS);
-  /** 세팅 단계(말 배치 / 본체 지정)의 마감 시각. 내가 조작할 수 있을 때만 잰다 */
+  /** 단계별 제한 시간(초): 말 배치 / 본 게임 30초, 본체 고르기 / 함정 고르기 / 구슬 배치 10초 */
+  const stepSeconds = (s) => ((s.phase === 'setup' && ui.setupStep !== 'place') || s.phase === 'order' || s.phase === 'placement' ? CONFIG.QUICK_SECONDS : CONFIG.TURN_SECONDS);
+  /** 세팅 단계(말 배치 / 본체 / 함정 지정)의 마감 시각. 내가 조작할 수 있을 때만 잰다 */
   function setupDeadline(s) {
     if (s.trial || s.phase !== 'setup' || V_().locked || s.real[s.setupPlayer].length) return 0; // 단계 모드는 시간을 재지 않는다
     const key = `${s.setupPlayer}|${ui.setupStep}`;
@@ -3158,11 +3278,15 @@ export function createUI(root, ctl) {
       toast('시간 초과 - 지금 배치로 확정하고 본체 고르기로 넘어갑니다', 'warn');
       return render();
     }
-    // 본체 지정 시간 초과: 고른 말은 그대로, 모자란 만큼 무작위로 채워 확정
-    const pool = s.units.filter((u) => u.owner === s.setupPlayer && !ui.setupPicks.includes(u.id)).map((u) => u.id);
-    while (ui.setupPicks.length < CONFIG.REALS && pool.length) ui.setupPicks.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
-    toast('시간 초과 - 남은 본체를 무작위로 골라 확정합니다', 'warn');
-    finishSetup();
+    // 본체 / 함정 지정 시간 초과: 고른 말은 그대로, 모자란 만큼 무작위로 채운다
+    const trap = ui.setupStep === 'trap';
+    const [picks, need] = trap ? [ui.setupTraps, CONFIG.TRAPS] : [ui.setupPicks, CONFIG.REALS];
+    const pool = s.units.filter((u) => u.owner === s.setupPlayer && !ui.setupPicks.includes(u.id) && !picks.includes(u.id)).map((u) => u.id);
+    while (picks.length < need && pool.length) picks.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+    toast(trap ? '시간 초과 - 남은 함정을 무작위로 골라 확정합니다' : '시간 초과 - 남은 본체를 무작위로 고르고 함정 고르기로 넘어갑니다', 'warn');
+    if (trap) return finishSetup();
+    ui.setupStep = 'trap';
+    render();
   }
   function updateClock() {
     const s = S_();
@@ -3224,7 +3348,7 @@ export function createUI(root, ctl) {
     if (!cutinRunning) cutinRunning = runCutins();
   }
   /** 3D 스킬 장면: 캔버스가 화면을 덮고, 카메라가 판 위로 날아갔다가 돌아온다 */
-  async function playScene({ ev, spec, text, armed }) {
+  async function playScene({ ev, spec, text, armed, sprung }) {
     if (!sceneReady()) {
       b3?.dropScene();
       sceneHeld = false;
@@ -3232,17 +3356,18 @@ export function createUI(root, ctl) {
     }
     if (!armed) b3.armScene(spec);
     sceneHeld = true;
-    const def = CARD_DEFS[ev.card];
+    const who = nameOf(S_(), ev.player);
+    const [orb, top, name] = sprung ? ['<span class="cn-orb trap"></span>', `${who}의 처형`, '함정 발동'] : [`<span class="cn-orb">${CARD_ICON[ev.card]}</span>`, `${who}의 구슬`, CARD_DEFS[ev.card].name];
     el.cine.className = `cine t${teamSide(ev.player)}`;
     el.cine.innerHTML = `
       <i class="cn-bar top"></i><i class="cn-bar bottom"></i>
-      <div class="cn-cap" style="${orbStyle(ev.card)}">
-        <span class="cn-orb">${CARD_ICON[ev.card]}</span>
-        <span class="cn-name"><small>${nameOf(S_(), ev.player)}의 구슬</small><b>${def.name}</b></span>
+      <div class="cn-cap" style="${sprung ? '' : orbStyle(ev.card)}">
+        ${orb}
+        <span class="cn-name"><small>${top}</small><b>${name}</b></span>
       </div>
       ${text ? `<p class="cn-result ${text.tone}"><b>${text.main}</b><span>${text.sub}</span></p>` : ''}
       <span class="cn-skip">누르면 넘어갑니다</span>`;
-    const hush = skillSound(ev.card, spec.res);
+    const hush = sprung ? sprungSound(teamSide(ev.player) === 0) : skillSound(ev.card, spec.res, ev.moves?.length);
     const done = b3.playScene(el.cine, { onBeat: () => el.cine.classList.add('beat'), onLeave: () => el.cine.classList.add('leave') });
     cutinSkip = () => {
       cutinSkip = null;
@@ -3352,6 +3477,10 @@ export function createUI(root, ctl) {
       const job = cutinQueue.shift();
       if (job.fin) {
         await playFinale(job);
+        continue;
+      }
+      if (job.sprung) {
+        await playScene(job);
         continue;
       }
       const { ev, spec, view } = job;

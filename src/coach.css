@@ -76,7 +76,7 @@
 .lb-trial.hidden { display: none; }
 .tr-top { display: flex; align-items: center; justify-content: center; gap: 18px; flex-wrap: wrap; }
 .tr-top p { margin: 0; font-weight: 700; font-size: clamp(13px, 1vw, 16px); color: #e4d9f2; text-shadow: 0 1px 2px #000, 0 0 8px #000; }
-.lb-stages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: clamp(10px, 1.1vw, 20px); width: min(1360px, 100%); flex: 0 1 620px; min-height: 0; }
+.lb-stages { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: clamp(10px, 1.1vw, 20px); width: min(1360px, 100%); flex: 0 1 620px; min-height: 0; }
 .v-home .mode-card.st-card b { font-size: clamp(17px, 1.35vw, 23px); padding: clamp(8px, 1.3vh, 13px) 0 clamp(4px, 0.7vh, 7px); }
 .v-home .mode-card.st-card small { flex: none; height: auto; min-height: 1.45em; margin: 0 10px clamp(14px, 2vh, 20px); font-family: var(--serif); font-weight: 700; font-size: clamp(12px, 0.86vw, 14.5px); line-height: 1.45; color: #ddd3ea; white-space: nowrap; }
 .mode-card.st-card .mc-art > i { background-position: center 40%; }

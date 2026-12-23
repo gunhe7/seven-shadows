@@ -5,7 +5,7 @@
 /** 말 / 장식 재질 번호 (셰이더의 MAT_* 와 같은 값) */
 enum Mat {
   M_CLOTH = 0, M_ROBE = 1, M_GOLD = 2, M_GEM = 3, M_VOID = 4, M_EYE = 5, M_RIBBON = 6, M_BASE = 7, M_CROWN = 8,
-  M_CRYSTAL = 9, M_ROCK = 10, M_FLOAT = 11, M_STOLE = 12, M_IRON = 13, M_SEAL = 14, M_SEALRIM = 15, M_TAG = 16, M_TAGRIM = 17
+  M_CRYSTAL = 9, M_ROCK = 10, M_FLOAT = 11, M_STOLE = 12, M_IRON = 13, M_SEAL = 14, M_SEALRIM = 15, M_TAG = 16, M_TAGRIM = 17, M_FANG = 18
 };
 
 struct Vtx {
@@ -402,6 +402,24 @@ inline void buildBarrier(Builder& b) {
 }
 
 // ---------------------------------------------------------------- 네 모서리 장식: 금 받침 위에 떠 있는 수정
+/** 함정의 쇠이빨 하나 (높이 1): 뿌리는 원점, 끝은 안쪽(-z)으로 휜다. 네 모서리가 선 각진 칼날이고, 어깨에 미늘이 하나 있다. u = 모서리(0 등, .25 옆, .5 배), v = 높이 */
+inline void buildFang(Builder& b) {
+  constexpr int K = 8;
+  V3 q[K][4];
+  for (int j = 0; j < K; j++) {
+    float t = (float)j / (K - 1), r = (j == 1 ? 1.28f : 1) * powf(1 - t, .92f), y = t - .06f, z = .05f * sinf(PI * t) - .30f * t * t;
+    q[j][0] = {0, y, z + .155f * r}, q[j][1] = {.115f * r, y, z}, q[j][2] = {0, y, z - .085f * r}, q[j][3] = {-.115f * r, y, z};
+  }
+  const float U[5] = {0, .25f, .5f, .75f, 1};
+  for (int j = 0; j < K - 1; j++)
+    for (int i = 0; i < 4; i++) {
+      V3 a = q[j][i], c = q[j][(i + 1) % 4], d = q[j + 1][i], e = q[j + 1][(i + 1) % 4];
+      float ao = .5f + .5f * smooth(0, 2.f, (float)j);
+      b.facet(a, c, e, M_FANG, U[i], U[i + 1], U[i + 1], ao);
+      if (j < K - 2) b.facet(a, e, d, M_FANG, U[i], U[i + 1], U[i], ao);
+    }
+}
+
 inline void buildOrnament(Builder& b) {
   V2 p[] = {{.30f, -.05f}, {.33f, -.03f}, {.33f, .0f}, {.30f, .02f}, {.24f, .035f}, {.22f, .06f}, {.15f, .1f}, {.11f, .17f}, {.15f, .22f}, {.21f, .26f}, {.21f, .285f}, {.17f, .285f}, {.11f, .22f}, {.0f, .2f}};
   float m[] = {M_GOLD, M_GOLD, M_GOLD, M_IRON, M_GOLD, M_IRON, M_IRON, M_IRON, M_GOLD, M_GOLD, M_GOLD, M_BASE, M_BASE};

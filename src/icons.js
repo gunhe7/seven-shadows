@@ -31,6 +31,8 @@ export const ICONS = {
   soundOn: () => icon(`<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" ${L}/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11" ${L}/>`),
   soundOff: () => icon(`<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" ${L}/><path d="M16 9.5l5 5M21 9.5l-5 5" ${L}/>`),
   flag: () => icon(`<path d="M6 21.5V3" ${L}/><path d="M6.6 4.2c3.2-1.9 5.6 1.5 8.6.6 1.4-.4 2.4-.8 3.6-1.4l-1.9 4.9 1.9 5c-3.7 2-6.3.3-8.7-.3-1.5-.4-2.5 0-3.5.5z" fill="currentColor" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>`),
+  trap: () => icon(`<path d="M3.4 10.9A8.8 8.8 0 0 1 20.6 10.9L18.9 8.6L16.6 13.4L14.3 8.6L12 13.4L9.7 8.6L7.4 13.4L5.1 8.6ZM3.4 14.1A8.8 8.8 0 0 0 20.6 14.1L18.9 14.6L16.9 18.2L14.3 13.2L12 18L9.7 13.2L7.1 18.2L5.1 14.6Z" fill="currentColor"/>`),
+  mask: () => icon(`<path d="M4.2 6.2C9 3.9 15 3.9 19.8 6.2V12C19.8 16.8 16.6 20.2 12 21C7.4 20.2 4.2 16.8 4.2 12ZM8.8 15.6C10.7 17.3 13.3 17.3 15.2 15.6" ${L}/><path d="M6.4 10.1C7.9 8.7 10 8.9 11 11.1C9.2 12.3 7.4 12 6.4 10.1ZM17.6 10.1C16.1 8.7 14 8.9 13 11.1C14.8 12.3 16.6 12 17.6 10.1Z" fill="currentColor"/>`),
   more: () => icon(`<circle cx="6" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18" cy="12" r="1.3" fill="currentColor"/>`),
   hand: () => icon(`<rect x="7" y="4" width="10" height="14" rx="2" ${L}/><path d="M4.5 7.5v10a2.5 2.5 0 0 0 2.5 2.5h8" ${L}/>`),
   deck: () => icon(`<rect x="5" y="7" width="14" height="13" rx="2" ${L}/><path d="M7 4h10" ${L}/>`),
@@ -71,6 +73,10 @@ export const CARD_ICON = {
   smoke: ICONS.smoke(),
   tracker: ICONS.tracker(),
   barrier: icon(`<rect x="5" y="5" width="14" height="14" rx="2.5" ${L}/><path d="M5 10h14M5 15h14M10 5v5M14 10v5M10 15v4" ${L} opacity=".6"/>`),
+  trapScan: ICONS.trap(),
+  disguise: ICONS.mask(),
+  shield: icon(`<path d="M12 2.8L19.8 5.6V11.4C19.8 16.2 16.8 19.6 12 21.4C7.2 19.6 4.2 16.2 4.2 11.4V5.6Z" ${L}/><path d="M12 6.8L13.6 10.4L17.2 12L13.6 13.6L12 17.2L10.4 13.6L6.8 12L10.4 10.4Z" fill="currentColor"/>`),
+  march: icon(`<path d="M4.4 19.6L12 13.2L19.6 19.6M4.4 14L12 7.6L19.6 14M7.4 8L12 4L16.6 8" ${L}/>`),
 };
 
 export const CARD_TINT = {
@@ -87,14 +93,18 @@ export const CARD_TINT = {
   smoke: '#8e8e93',
   tracker: '#d63b6e',
   barrier: '#48484a',
+  trapScan: '#8aa31a',
+  disguise: '#d0539b',
+  shield: '#3a9db8',
+  march: '#a8683a',
 };
 
-// 구슬 그림: public/assets/orbs-glass.webp (5 x 3칸, C++ 유리구 렌더러로 구움 - tools/bake-orbs.html). 순서는 orbart.js 의 ORB_ORDER.
+// 구슬 그림: public/assets/orbs-17.webp (6 x 3칸, C++ 유리구 렌더러로 구움 - tools/bake-orbs.html). 순서는 orbart.js 의 ORB_ORDER.
 // 절대 주소로 만든다: CSS 변수 안의 상대 주소는 그 변수를 쓰는 스타일시트(assets/) 기준으로 풀려 경로가 틀어진다.
 export const asset = (name) => new URL(`${import.meta.env.BASE_URL}assets/${name}`, document.baseURI).href;
-export const ORB_URL = asset('orbs-glass.webp');
+export const ORB_URL = asset('orbs-17.webp');
 /** 화면의 작은 구슬용 (한 칸 128px). 큰 그림을 바로 줄이면 무늬 가장자리가 자글거린다 */
-const ORB_SMALL = asset('orbs-glass-s.webp');
+const ORB_SMALL = asset('orbs-17-s.webp');
 /** 홈 / 게임 배경 그림 (사용자 제공 그림에서 잘라 낸 달, 성, 두건 인물) */
 export const ART_URL = asset('home-art.webp');
 export const SHADOW_URLS = { blue: asset('shadow-blue.webp'), red: asset('shadow-red.webp') };

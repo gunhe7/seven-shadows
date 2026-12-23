@@ -1,5 +1,6 @@
-// 단계 모드: 처음 하는 사람이 규칙을 하나씩 직접 해 보며 익히는 여덟 단계 (DOM 의존성 없음, tools/test-trial.mjs 로 시험).
-// 1~7단계는 정해 둔 판에서 안내대로 둔다. 상대도 대본대로 움직인다. 3~7단계를 거치며 구슬 13가지를 모두 한 번씩 써 본다.
+// 단계 모드: 처음 하는 사람이 규칙을 하나씩 직접 해 보며 익히는 열 단계 (DOM 의존성 없음, tools/test-trial.mjs 로 시험).
+// 1~9단계는 정해 둔 판에서 안내대로 둔다. 상대도 대본대로 움직인다. 3~9단계를 거치며 구슬 17가지를 모두 한 번씩 써 본다.
+// 함정은 8단계에서 처음 나온다. 그 앞의 판에는 함정이 없다.
 // 마지막 단계는 작은 판에서 쉬운 컴퓨터와 끝까지 겨룬다.
 // 모두 깨면 경쟁전과 빠른 대전이 열린다. 어디까지 깼는지는 rank.js 의 trial 칸에 적는다.
 import { CONFIG } from './config.js';
@@ -13,13 +14,14 @@ const FOE = 1;
 
 /**
  * 정해 둔 판. mine / foe = { A1: [r, c] }, real = 내 본체, target = 상대 본체 (판에 없는 이름 = 이미 쓰러진 본체)
- * shown = 정체가 드러난 말, wheel = 첫 턴이 시작된 뒤의 원판 (0번이 12시), hand / deck = 내 구슬 (deck 의 마지막이 먼저 나온다)
+ * trap = 내 함정, bait = 상대 함정, shown = 정체가 드러난 말, wheel = 첫 턴이 시작된 뒤의 원판 (0번이 12시), hand / deck = 내 구슬 (deck 의 마지막이 먼저 나온다)
  */
-function scene({ mine, foe, real, target, shown = [], wheel = [], hand = [], deck = [] }) {
+function scene({ mine, foe, real, target, trap = [], bait = [], shown = [], wheel = [], hand = [], deck = [] }) {
   const s = createGame('ai');
-  const unit = (owner) => ([id, [r, c]]) => ({ id, owner, r, c, alive: true, exposed: shown.includes(id), smokeUntil: -1, tracked: null });
+  const unit = (owner) => ([id, [r, c]]) => ({ id, owner, r, c, alive: true, exposed: shown.includes(id), smokeUntil: -1, disguiseUntil: -1, shieldUntil: -1, tracked: null, free: false, caught: false });
   s.units = [...Object.entries(mine).map(unit(ME)), ...Object.entries(foe).map(unit(FOE))];
   s.real = [real, target];
+  s.trap = [trap, bait];
   let n = 0;
   const card = (type, p = ME) => ({ uid: `${p}-t${n++}`, type });
   s.cards[ME] = { deck: deck.map((t) => card(t)), hand: hand.map((t) => card(t)), discard: [] };
@@ -50,12 +52,20 @@ const realOnly = (a) => (a.type === 'activate' && a.params?.real === false ? '�
 /** 6단계: 왼쪽에 모인 말 / 끝까지 남는 두 후보 */
 const FLOCK = ['B1', 'B2', 'B3', 'B4', 'B5'];
 const LAST_TWO = ['B2', 'B3'];
+/** 9단계의 행군: 본체 A2는 B1에게서 떨어지고, A4와 A5는 B1 옆에 선다 */
+const encircle = (p, s) => {
+  const gap = (id) => {
+    const m = (p.moves || []).find((x) => x.id === id);
+    return m ? hexDist(m, getUnit(s, 'B1')) : 0;
+  };
+  return gap('A2') > 1 && gap('A4') === 1 && gap('A5') === 1;
+};
 const far = (s, p) => hexDist(p, getUnit(s, 'A2')) >= 4;
 
 /**
  * 단계 하나: name 이름, brief 목록에 적을 한마디, art 그림, goal 목표, learned 끝나고 보여 줄 배운 것, dim 아직 배우지 않아 흐리게 둘 곳, orbs 써 보는 구슬,
  * steps: { label 할 일 목록의 글, todo 지금 할 일(안내 띠), why 설명, want 받아 주는 행동들, after 행동 뒤에 할 일, foe 이어지는 상대 차례의 대본,
- *          pass 행동 뒤에 차례를 저절로 넘김, memo 이 안내가 뜰 때 적어 둘 메모 { B1: 1 } (1 = X, 2 = ?, 3 = !), only 이 말(이름)이나 칸('행,열')만 고를 수 있음, no 막을 때의 말 }
+ *          pass 행동 뒤에 차례를 저절로 넘김, wait 마지막 할 일일 때 이어지는 상대 차례에 판이 끝나야 단계가 끝남, memo 이 안내가 뜰 때 적어 둘 메모 { B1: 1 } (1 = X, 2 = ?, 3 = !), only 이 말(이름)이나 칸('행,열')만 고를 수 있음, no 막을 때의 말 }
  * want: { type, unit, to, attacker, target, card, slot, params, test } 적은 것만 맞춰 본다. hint = 화살표가 가리킬 곳을 따로 정할 때 (구슬을 쓸 때는 params 의 본보기)
  */
 export const STAGES = [
@@ -115,7 +125,7 @@ export const STAGES = [
   },
   {
     name: '구슬 다루기',
-    art: 'trial-wheel.webp',
+    art: 'trial-socket.webp',
     brief: '뽑고, 버리고, 원판에 끼우기',
     goal: '새 구슬을 뽑아 원판에 끼우고, 내 차례에 써 보세요.',
     learned: ['주머니를 누르면 구슬을 뽑습니다 (AP 2)', '원판에 끼운 구슬은 턴마다 한 칸씩 12시로 다가옵니다', '보유 구슬이 6개로 차면 주머니에 끌어다 버립니다 (AP 없음)'],
@@ -217,6 +227,56 @@ export const STAGES = [
     ],
   },
   {
+    name: '함정 가려내기',
+    art: 'trial-trap.webp',
+    brief: '함정을 피하고 이용하기',
+    goal: 'B2와 B3 가운데 하나는 본체, 하나는 함정입니다. 본체만 골라 처형하세요.',
+    learned: ['함정을 처형한 사람은 자기 본체 하나를 함께 잃습니다', '함정은 움직이지 못하고, 충격파에도 밀리지 않습니다', '한 번이라도 움직인 말은 함정이 아닙니다', '함정 탐지, 정밀 판별, 대조는 함정을 알아봅니다'],
+    dim: ['draw', 'tray', 'pouch'],
+    orbs: ['trapScan'],
+    make: () =>
+      scene({
+        mine: { A1: [4, 5], A2: [8, 1], A3: [8, 7], A4: [5, 2] }, real: ['A2', 'A3'], trap: ['A4'],
+        foe: { B1: [3, 2], B2: [2, 5], B3: [1, 3], B4: [1, 7], B5: [0, 6] }, target: ['B2', 'B5'], bait: ['B3'],
+        wheel: ['trapScan', 'sonar', 'swap', 'lineScan', 'smoke', 'barrier', 'zoneScan'],
+      }),
+    steps: [
+      {
+        label: '함정 탐지로 살피기', todo: '<b>함정 탐지</b>를 누르고 <b>B3</b>을 누르세요.', why: '함정은 본체가 아닌데, 처형하면 처형한 사람의 본체가 하나 사라집니다. 함정 탐지는 고른 칸과 맞닿은 칸에 함정이 있는지 알려 줍니다. 쓰고 나면 차례가 저절로 넘어갑니다.',
+        memo: { B2: 2, B3: 2 }, want: [{ type: 'activate', test: (p, s) => s.units.filter((u) => u.owner === FOE && hexDist(p, u) <= CONFIG.TRAP_RADIUS).map((u) => u.id).join() === 'B3' }], hint: { r: 1, c: 3 },
+        no: (a) => (a.type === 'activate' ? 'B3 하나만 들어오게 B3을 눌러 보세요' : ''), pass: true, foe: [move('B2', 2, 6)],
+      },
+      { label: 'B2 옆으로 가기', todo: 'B3이 함정입니다! 그렇다면 본체는 <b>B2</b>입니다. <b>A1</b>을 B2의 바로 옆 칸으로 옮기세요.', why: '방금 B2가 한 칸 달아났습니다. 함정은 움직이지 못하니, 움직인 말은 함정이 아니라는 것도 알 수 있습니다.', memo: { B3: 1, B2: 3 }, want: [{ type: 'move', unit: 'A1', to: [[3, 5]] }] },
+      { label: 'B2 처형하기', todo: '<b>처형</b> 버튼을 누르세요.', why: '처형하기 전에 뜨는 창에서도 그 말이 움직인 적이 있는지 알려 줍니다.', want: [{ type: 'execute', attacker: 'A1', target: 'B2' }] },
+      { label: '내 함정 지켜보기', todo: '상대 본체는 이제 하나입니다. <b>턴 종료</b>를 누르고 내 함정 <b>A4</b>를 지켜보세요.', why: 'A4는 움직이지 못하지만, 상대가 처형하면 상대의 본체가 사라집니다.', want: [{ type: 'end' }], wait: true, foe: [move('B1', 4, 2), { type: 'execute', attacker: 'B1', target: 'A4' }] },
+    ],
+  },
+  {
+    name: '꾸미고 지키기',
+    art: 'trial-mask.webp',
+    brief: '위장, 보호막, 행군 써 보기',
+    goal: '직접 쳐들어온 상대 본체 B1을 속이고, 막고, 에워싸 처형하세요. 여기서도 위장과 보호막을 쓰면 차례가 저절로 넘어갑니다.',
+    learned: ['위장한 분신은 상대가 스캔하면 본체로 보입니다', '보호막을 씌운 말은 상대의 다음 차례가 끝날 때까지 처형당하지 않습니다', '행군은 AP 없이 말을 세 개까지 한 칸씩 옮깁니다'],
+    dim: ['draw', 'tray', 'pouch', 'memo'],
+    orbs: ['disguise', 'shield', 'march'],
+    make: () =>
+      scene({
+        mine: { A1: [6, 4], A2: [7, 4], A3: [8, 8], A4: [7, 2], A5: [6, 6] }, real: ['A2', 'A3'], shown: ['B1'],
+        foe: { B1: [3, 4], B2: [1, 2], B3: [1, 6], B4: [0, 4] }, target: ['B1', 'B5'],
+        wheel: ['disguise', 'smoke', 'swap', 'march', 'sonar', 'shield', 'pinpoint'],
+      }),
+    steps: [
+      { label: 'A1을 본체처럼 꾸미기', todo: '<b>위장</b>을 누르고 분신 <b>A1</b>을 누르세요.', why: '위장한 분신은 3턴 동안 상대가 스캔하면 본체로 보입니다. 상대가 처형 기회를 헛되이 쓰게 만들 수 있습니다.', want: [{ type: 'activate', params: { unit: 'A1' } }], no: (a) => (a.type === 'activate' ? '앞에 나가 있는 A1을 꾸며 보세요' : ''), pass: true, foe: [use({ target: 'A1' }), move('B1', 4, 4), move('B1', 5, 4), { type: 'execute', attacker: 'B1', target: 'A1' }] },
+      { label: 'A2에 보호막 씌우기', todo: '상대가 속았습니다! 이번에는 <b>보호막</b>을 누르고 본체 <b>A2</b>를 누르세요.', why: '상대는 A1을 본체로 알고 처형 기회 하나를 버렸습니다. 이제 B1이 A2로 다가옵니다. 보호막을 씌운 말은 상대의 다음 차례가 끝날 때까지 처형할 수 없습니다.', want: [{ type: 'activate', params: { unit: 'A2' } }], no: (a) => (a.type === 'activate' ? 'B1이 노리는 본체 A2에 씌워 보세요' : ''), pass: true, foe: [move('B1', 6, 4)] },
+      {
+        label: '행군으로 에워싸기', todo: 'B1이 보호막에 막혔습니다! <b>행군</b>을 누르고 <b>A2</b>는 뒤로, <b>A4</b>와 <b>A5</b>는 B1 옆으로 한 칸씩 옮기세요.', why: '행군은 AP 없이 말을 세 개까지 한 칸씩 옮깁니다. 옮길 말과 갈 칸을 차례로 누르면 됩니다. 보호막은 상대에게도 보이니, 분신에 씌워 속일 수도 있습니다.',
+        want: [{ type: 'activate', test: encircle }], hint: { moves: [{ id: 'A2', r: 8, c: 4 }, { id: 'A4', r: 6, c: 3 }, { id: 'A5', r: 6, c: 5 }] }, only: ['A2', 'A4', 'A5', '8,4', '8,5', '7,5', '6,3', '7,3', '6,5'],
+        no: (a) => (a.type === 'activate' ? 'A2는 B1에게서 떨어지고, A4와 A5는 B1 옆에 서야 합니다' : ''),
+      },
+      { label: 'B1 처형하기', todo: '<b>처형</b> 버튼을 눌러 마지막 본체 <b>B1</b>을 쓰러뜨리세요.', why: '세 말을 움직이고도 AP는 그대로 남아 있습니다.', want: ['A4', 'A5'].map((attacker) => ({ type: 'execute', attacker, target: 'B1' })) },
+    ],
+  },
+  {
     name: '실전',
     art: 'guide-camp.webp',
     brief: '쉬운 컴퓨터와 끝까지 겨루기',
@@ -273,7 +333,7 @@ export function openStage(n) {
       if (st.pass && s.phase === 'play' && s.current === ME) endTurn(s);
       script = [...(st.foe || [])];
       run.step++;
-      run.done = run.step >= stage.steps.length;
+      run.done = run.step >= stage.steps.length && !st.wait; // wait: 판이 끝나며 단계도 끝난다 (main.js 의 finishGame)
     },
     /** 상대의 다음 수. 대본이 끝났으면 턴을 넘긴다. 대본이 없는 단계는 ai 가 정한다 */
     foe(ai, s) {
@@ -329,10 +389,14 @@ const ORB_TIPS = {
   smoke: '내 본체에 씌우세요. 상대가 스캔해도 본체인지 알아차리지 못합니다.',
   tracker: '곧 치환할 것 같은 상대 말에 붙이세요. 진짜로 바꿨는지 알 수 있습니다.',
   barrier: '내 본체로 오는 길목 두 칸을 막으세요.',
+  trapScan: '처형하고 싶은 말을 가운데로 고르세요. 그 둘레에 함정이 없으면 마음 놓고 다가갈 수 있습니다.',
+  disguise: '상대와 가까운 분신에 쓰세요. 상대가 본체로 알고 처형 기회를 버릴 수 있습니다.',
+  shield: '위험한 본체에 씌우거나, 분신에 씌워 본체인 척하세요.',
+  march: '본체를 빼내면서 다른 말을 앞으로 보내세요. AP는 그대로 남습니다.',
 };
 /** 마지막 단계에서 지금 도움이 될 한마디 (판의 상황으로 고른다). u = 화면이 아는 것 { step: 세팅 단계 } */
 export function freeTip(s, u = {}) {
-  if (s.phase === 'setup') return u.step === 'real' ? ['본체 고르기', '본체 둘을 고르세요. 서로 떨어져 있고 상대에게서 먼 말이 안전합니다.'] : ['말 배치', '말을 끌어서 놓으세요. 몇 개는 앞으로 보내 공격하고, 뒤에는 숨을 말을 남겨 두세요.'];
+  if (s.phase === 'setup') return u.step === 'trap' ? ['함정 고르기', '함정 둘은 이 자리에서 움직이지 못합니다. 상대가 처형하고 싶어 할 만한 앞쪽의 말을 골라 보세요.'] : u.step === 'real' ? ['본체 고르기', '본체 둘을 고르세요. 서로 떨어져 있고 상대에게서 먼 말이 안전합니다.'] : ['말 배치', '말을 끌어서 놓으세요. 몇 개는 앞으로 보내 공격하고, 뒤에는 숨을 말을 남겨 두세요.'];
   if (s.phase === 'placement') return ['구슬 놓기', '칸의 숫자는 몇 턴 뒤에 12시로 오는지입니다. 숫자 색이 파란 칸은 내가, 빨간 칸은 상대가 쓰게 됩니다.'];
   if (s.phase !== 'play') return ['끝', ''];
   if (s.current !== ME) return ['상대 차례', '상대가 어떤 구슬을 쓰는지, 어느 말이 달아나는지 눈여겨보세요.'];
@@ -342,5 +406,5 @@ export function freeTip(s, u = {}) {
   if (s.log.some((e) => e.type === 'scan' && e.player === ME && e.turn === s.turn)) return ['단서 정리', '메모 버튼을 누르고 상대 말을 누르면 표시를 남길 수 있습니다. 의심 가는 말에 적어 두세요.'];
   if (s.turn <= 4 && near) return ['앞으로', '말 두세 개를 상대 쪽으로 보내 두세요. 맞닿아야 처형할 수 있습니다.'];
   if (!s.cards[ME].hand.length) return ['구슬 뽑기', '주머니를 눌러 구슬을 뽑아 두면 원판을 내게 유리하게 바꿀 수 있습니다.'];
-  return ['판단', '처형은 네 번뿐입니다. 본체가 둘이니 두 번까지는 빗나가도 됩니다.'];
+  return ['판단', '처형은 네 번뿐입니다. 한 번도 움직이지 않은 말은 함정일 수 있으니, 움직인 말부터 의심해 보세요.'];
 }

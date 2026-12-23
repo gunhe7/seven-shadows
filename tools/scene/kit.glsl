@@ -45,6 +45,17 @@ void sword(inout float d, vec3 p, float L, float w, float steel, float gold) {
   U(d, length(p - vec3(0., -L * .40, 0.)) - w * .62, int(gold));
 }
 
+/** 덫의 한쪽 턱 (이빨이 아래를 향한다): 반지름 r 의 반원 고리와 거기서 돋은 쇠이빨. odd = 이빨이 반 칸 어긋난 쪽 */
+void jaw(inout float d, vec3 p, float r, bool odd, int rim) {
+  float l = length(p.xy), k = r * .46;
+  U(d, max(length(vec2(l - r, p.z * .8)) - r * .135, .10 * r - p.y), rim);
+  U(d, max(length(vec2(l - r * 1.02, p.z - r * .10)) - r * .045, .10 * r - p.y), 3);
+  float c = odd ? clamp(round(p.x / k), -1., 1.) * k : clamp(round(p.x / k - .5) + .5, -1.5, 1.5) * k;
+  float top = sqrt(max(r * r - c * c, .01 * r * r)), tip = -.16 * r, t = clamp((p.y - tip) / (top - tip), 0., 1.), w = r * .215;
+  float e = (abs(p.x - c) / w + abs(p.z - .02 * r) / (r * .20) - t) * w * .60;
+  U(d, max(e, max(p.y - top, tip - p.y)), 7);
+}
+
 #if PART == 0
 // uP: 0,1 반폭과 반높이, 2,3 귀, 4 두께, 5 테 굵기, 6 바탕(0 대리석 1 칠보 2 금 3 호박), 7 귀 장식, 8 볼록함, 9 달아오름
 float gemAt(vec3 p, float i) { float o = uP[7]; vec2 q = abs(p.xy) - vec2(uP[0], uP[1]) + vec2(.245 * o); return cutGem(vec3(q, p.z - .035 * o), false, .105 * o, .105 * o, .055 * o); }
@@ -69,10 +80,10 @@ float map(vec3 p) {
   return d;
 }
 #elif PART == 1
-// uP: 0 종류(0 빈 홈 1 홈에 박힌 보석 2 행동력 3 쓴 행동력 4 빈 증표 5 고른 증표), 1 안쪽 반지름
+// uP: 0 종류(0 빈 홈 1 홈에 박힌 보석 2 행동력 3 쓴 행동력 4 빈 증표 5 고른 증표 6 빈 함정 증표 7 고른 함정 증표), 1 안쪽 반지름
 float gemAt(vec3 p, float i) { return i > .5 ? cutGem(p - vec3(0., -.20, .10) * uP[1], false, .13 * uP[1], .13 * uP[1], .06 * uP[1]) : cutGem((p - vec3(0., 0., uP[0] > 1.5 ? .03 : -.05)), true, uP[1] * (uP[0] > 1.5 ? .76 : .66), 0., uP[1] * .24); }
 float map(vec3 p) {
-  float R = uP[1], h = hexd(p.xy, R), d = 1e3; gM = 3; gI = 0.; gC = h; bool tok = uP[0] > 3.5, off = uP[0] == 3. || uP[0] == 4.;
+  float R = uP[1], h = hexd(p.xy, R), d = 1e3; gM = 3; gI = 0.; gC = h; bool tok = uP[0] > 3.5, off = uP[0] == 3. || uP[0] == 4. || uP[0] == 6.;
   float w = tok ? .20 : .24, D = tok ? .20 : .24; int fr = off ? (tok ? 23 : 26) : 3;
   // 두꺼운 테: 바깥 받침, 몰딩, 안으로 기우는 벽
   float hole = max(hexd(p.xy, R * (1. - w) - .22 * max(-p.z, 0.)), -p.z - (tok ? .11 : .30));
@@ -80,6 +91,13 @@ float map(vec3 p) {
   U(d, length(vec2(h + .045 * R, p.z + D)) - .055 * R, fr);
   U(d, length(vec2((h + .115 * R) * .84, p.z)) - .105 * R, fr);
   U(d, length(vec2(h + .245 * R, p.z + .012)) - .036 * R, fr);
+  if (uP[0] > 5.5) {
+    U(d, max(hexd(p.xy, R * .84), abs(p.z + .13) - .03), off ? 20 : 21);
+    vec3 q = p - vec3(0., .13 * R, .03); q.yz = rot(.24) * q.yz; gQ = q; float r = .43 * R;
+    jaw(d, q, r, false, off ? 26 : 23); jaw(d, q * vec3(1., -1., 1.), r, true, off ? 26 : 23);
+    U(d, length(vec3(abs(q.x) - r * 1.03, q.y, q.z)) - r * .19, 3);
+    return d;
+  }
   if (tok) {
     U(d, max(hexd(p.xy, R * .84), abs(p.z + .13) - .03), 20);
     vec3 q = p - vec3(0., .06 * R, .05); q.yz = rot(.80) * q.yz; q.xz = rot(.0) * q.xz; gQ = q;

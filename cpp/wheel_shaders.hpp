@@ -89,13 +89,14 @@ void main(){
 )";
 
 /** 보는 사람을 향한 원: uType 0 = 유리 구슬(깊이는 진짜 공), 1 = 더하는 빛, 2 = 바닥 그림자와 후광 (바닥에 눕는다)
- *  uPos = 가운데와 반지름, uA = 그림 칸 xy, 칸 수 xy, uB = 발동 빛 rgb, 세기 */
+ *  uPos = 가운데와 반지름, uA = 그림 칸 xy, 칸 수 xy, uB = 발동 빛 rgb, 세기
+ *  uHeap = 주머니에 쌓인 구슬일 때: 더미를 감싸는 큰 공의 높이와 반지름 (이 겉면에서 깊이 들어간 틈은 어둡다), 그림을 돌린 각, 켬 */
 static const char WH_ORB_VS[] = R"(
 uniform mat4 uVP,uView; uniform vec4 uPos; uniform int uType; out vec2 vUv,vP; out vec3 vW;
 void main(){ vec2 c=(vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.)*(uType==0?1.06:1.); vP=c; bool fl=uType>=2; vUv=c*.5+.5; mat3 R=transpose(mat3(uView)); vec3 w=fl?uPos.xyz+vec3(c.x,0.,-c.y)*uPos.w:uPos.xyz+(R[0]*c.x+R[1]*c.y)*uPos.w; vW=w; gl_Position=uVP*vec4(w,1.); }
 )";
 static const char WH_ORB_FS[] = NOISE_FN FG_COMMON R"(
-uniform mat4 uVP,uView; uniform vec4 uPos; uniform int uType; uniform float uLin,uDim,uGray;
+uniform mat4 uVP,uView; uniform vec4 uPos; uniform int uType; uniform float uLin,uDim,uGray; uniform vec4 uHeap;
 /** 화면에 보일 색 -> 나중에 색을 맞추면 그 색이 되는 빛의 세기 */
 vec3 inv(vec3 d){ vec3 y=min(pow(d,vec3(2.2)),vec3(.95)), a=2.51-2.43*y, b=.03-.59*y; return (-b+sqrt(b*b+.56*a*y))/(2.*a); }
 void main(){ float d=length(vP);
@@ -103,9 +104,10 @@ void main(){ float d=length(vP);
   if(uType==3){ o=vec4(0.,0.,0.,pow(max(1.-d,0.),1.3))*uAlpha; gl_FragDepth=gl_FragCoord.z; return; }
   if(uType==2){ float r=d*uPos.w; float s=smoothstep(1.26,1.05,r)*.72, g=exp(-max(r-1.16,0.)*7.)*(.7+.3*sin(uTime*.9)); vec3 v=vec3(.12,.055,.32)*g*smoothstep(1.21,1.12,r); o=vec4(uLin>.5?v*v*1.4+v*.12:v,s)*uAlpha; gl_FragDepth=gl_FragCoord.z; return; }
   float w=fwidth(d); if(d>1.) discard; vec3 n=vec3(vP,sqrt(max(1.-d*d,0.))); mat3 R=transpose(mat3(uView)); vec3 nw=R*n, p=uPos.xyz+nw*uPos.w; vec4 q=uVP*vec4(p,1.); gl_FragDepth=clamp(q.z/q.w*.5+.5,0.,1.);
-  vec2 uv=(uA.xy+.5+vP*vec2(.5,-.5)*.968)/uA.zw; vec3 c=texture(uTex,uv).rgb; c*=c; // 구슬 그림 = 정면에서 본 유리 공
+  float hc=cos(uHeap.z), hs=sin(uHeap.z); vec2 uv=(uA.xy+.5+mat2(hc,hs,-hs,hc)*vP*vec2(.5,-.5)*.968)/uA.zw; vec3 c=texture(uTex,uv).rgb; c*=c; // 구슬 그림 = 정면에서 본 유리 공
   float low=smoothstep(-.050,.085,p.y); c*=mix(.20,1.,low); // 그릇에 잠긴 아랫부분
   float bd=exp(-pow((p.y-.058)/.026,2.))*step(p.y,.12); c+=vec3(1.,.66,.28)*bd*(.10+.34*smoothstep(-.2,.9,-nw.x)+.20*smoothstep(.3,1.,nw.x))*smoothstep(-.1,.5,nw.z+.3); // 둘러싼 금테가 유리에 비친다
+  if(uHeap.w>.5){ float k=(uHeap.y-length(p-vec3(0.,uHeap.x,0.)))/uPos.w; low=mix(1.,.10,smoothstep(.12,1.35,k)); c*=low; }
   float f=pow(1.-n.z,3.); c+=vec3(.20,.13,.48)*f*.55*low; c+=uB.rgb*uB.a*(.16+1.3*f);
   c+=vec3(1.,.97,.9)*pow(max(dot(n,normalize(vec3(-.42,.66,.62))),0.),240.)*.8;
   c=mix(c,vec3(dot(c,vec3(.3,.55,.15))),.38*uGray)*(1.-.36*uGray); c=pow(clamp(c,0.,1.),vec3(.5))*sqrt(uDim); o=vec4(uLin>.5?inv(c):c,1.)*(1.-smoothstep(1.-w*1.5,1.,d))*uAlpha; }

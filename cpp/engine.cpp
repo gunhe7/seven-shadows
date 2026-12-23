@@ -50,7 +50,7 @@ static int shadowFbo = 0, envTex = 0, tagTex = 0, rimTex = 0, orbTex = 0, emptyV
 static bool envReady = false;
 
 // ---------------------------------------------------------------- 도형
-static Model mBoard, mPiece, mBarrier, mOrn, mSeal, mTag, mCrown, mHall, mColumn, mLantern, mFloorLamp, mStatue, mTable;
+static Model mFang, mBoard, mPiece, mBarrier, mOrn, mSeal, mTag, mCrown, mHall, mColumn, mLantern, mFloorLamp, mStatue, mTable;
 struct Quads { // 점 4개 + 인스턴스 자료
   int vao = 0, buf = 0;
   void make(int maxInst) {
@@ -73,8 +73,9 @@ static Quads qDecal, qPart, qBeam;
 struct Quad { float pos[4], col[4], s[4]; };
 
 // ---------------------------------------------------------------- 장면 상태
-constexpr int MAXU = 32, MAXB = 24, MAXMARK = 200, MAXP = 700, MAXQ = 1400, MAXD = 420, MAXA = 64, MAXL = 24;
-enum { F_ALIVE = 1, F_REAL = 2, F_EXPOSED = 4, F_SMOKED = 8, F_TRACKED = 16, F_SELECTED = 32, F_PICK = 64, F_TARGET = 128, F_MEMO = 256 /* 비트 8, 9 = 메모 0..3 */ };
+constexpr int MAXU = 32, MAXB = 24, MAXMARK = 200, MAXP = 700, MAXQ = 1400, MAXD = 420, MAXA = 96, MAXL = 24, MAXF = 128;
+enum { F_ALIVE = 1, F_REAL = 2, F_EXPOSED = 4, F_SMOKED = 8, F_TRACKED = 16, F_SELECTED = 32, F_PICK = 64, F_TARGET = 128, F_MEMO = 256 /* 비트 8, 9 = 메모 0..3 */,
+       F_TRAP = 1024 /* 내 함정 */, F_CAUGHT = 2048 /* 모두에게 드러난 함정 */, F_SHIELD = 4096, F_GUISE = 8192 };
 struct Unit {
   bool used = false, gone = false;
   int r = 0, c = 0, team = 0, flags = 0;
@@ -83,6 +84,7 @@ struct Unit {
   float sel = 0, pick = 0, targ = 0, ghost = 0, real = 0, dis = 1, leanX = 0, leanZ = 0, phase = 0, smokeT = 0, fog = 0; // fog = 연막 표시가 드러난 정도
   float face = 0; // 바라보는 쪽 (0 = 보는 사람 쪽, PI = 판 건너편)
   float lift = 0, drop = 0;                   // 손에 들린 높이, 놓은 순간의 높이
+  float snare = 0, bite = 0, guard = 0, mask = 0; // 함정의 이빨이 솟은 정도, 이빨이 오므라든 정도, 보호막, 위장 표시
   int memo = 0;                               // 지금 보이는 메모 글자
   float memoK = 0, memoTurn = 1, memoLit = 0; // 크기, 뒤집힌 정도, 번쩍임
 };
@@ -115,6 +117,7 @@ static V3 cellPos(int r, int c) { return {cellX(r, (float)c) * flip, 0, cellZ((f
 static const V3 TEAM[2] = {{.16f, .36f, 1.f}, {1.f, .12f, .10f}};
 static const V3 GOLDC = {1.f, .72f, .28f};
 static const V3 MEMOC[4] = {{0, 0, 0}, {.50f, .66f, 1.f}, {.66f, .26f, 1.f}, {1.f, .50f, .10f}};
+static const V3 TRAPC = {1.f, .075f, .14f}; // 함정의 색
 static const V3 SEAL_AT = {0, .675f, .44f}; // 말 발밑에서 가슴 앞 인장까지
 
 static Part* spawn() {
@@ -144,6 +147,16 @@ static void sparks(V3 p, V3 col, int n, float sp, float up, float size) {
   }
 }
 
+static Inst instF[MAXF];
+static int nF = 0;
+/** 둥글게 둘러선 쇠이빨. rise = 땅에서 솟은 정도, tilt = 벌어진 각도(+ = 바깥), gap = 앞쪽(z+)에 비워 둘 각도 */
+static void fangs(V3 at, float R, int n, float size, float rise, float tilt, float glow, float dis = 0, float seed = 0, float gap = 0) {
+  if (rise <= .01f || dis >= 1.15f) return;
+  for (int k = 0; k < n && nF < MAXF; k++) {
+    float a = gap > 0 ? gap + k * (2 * PI - 2 * gap) / (n - 1) : seed + 2 * PI * k / n, s = size * (.88f + .24f * fmodf(k * .618f + seed, 1.f));
+    instF[nF++] = {{at.x + sinf(a) * R, at.y + (rise - 1) * s * 1.05f, at.z + cosf(a) * R, s}, {0, glow, dis, fmodf(k * .37f + seed, 1.f)}, {0, 0, 0, 0}, {a, 1, tilt, 0}};
+  }
+}
 static Inst instP[MAXU], instB[MAXB], instO[4], instS[MAXU], instT[MAXU], instC[2];
 static Quad decals[MAXD], quads[MAXQ], airs[MAXA]; // 바닥 문양, 떠 있는 빛과 연기, 말을 감싸는 고리
 static int nP = 0, nB = 0, nD = 0, nQ = 0, nS = 0, nA = 0, nC = 0;
@@ -340,6 +353,7 @@ EXPORT(init) void init(int q, int hasFloat) {
   buildBoard(b), mBoard.upload(b, 0);
   b = Builder(), buildPiece(b), mPiece.upload(b, MAXU);
   b = Builder(), buildBarrier(b), mBarrier.upload(b, MAXB);
+  b = Builder(), buildFang(b), mFang.upload(b, MAXF);
   b = Builder(), buildOrnament(b), mOrn.upload(b, 4);
   b = Builder(), buildSeal(b), mSeal.upload(b, MAXU);
   b = Builder(), buildTag(b), mTag.upload(b, MAXU);
@@ -409,8 +423,8 @@ EXPORT(set_env) void set_env(int tex) { envTex = tex, envReady = true; }
 EXPORT(set_tags) void set_tags(int tex) { tagTex = tex; }
 /** 석판 테두리에 새길 좌표 글자 (9 x 2 칸: A-I, 1-9. R = 글자, G = 번진 높이) */
 EXPORT(set_rim) void set_rim(int tex) { rimTex = tex; }
-/** 구슬 13종 그림 (5 x 3 칸, 순서는 orbart.js 의 ORB_ORDER) */
-EXPORT(set_orbs) void set_orbs(int tex) { orbTex = wh::orbTex = tex, wh::orbCols = 5, wh::orbRows = 3; }
+/** 구슬 17종 그림 (6 x 3 칸, 순서는 orbart.js 의 ORB_ORDER) */
+EXPORT(set_orbs) void set_orbs(int tex) { orbTex = wh::orbTex = tex, wh::orbCols = 6, wh::orbRows = 3; }
 /** 테이블 왼쪽에 원판, 보유 구슬 받침, 주머니를 놓는다 (hall_on 다음에) */
 EXPORT(desk_on) void desk_on() { if (hallOn) desk::init(tileTex.id); }
 /** 낮출 때만 부른다: 그림자 표본 수와 반사를 줄인다 */
@@ -465,7 +479,7 @@ EXPORT(set_unit) void set_unit(int i, int r, int c, int team, int flags) {
     u.t = 0, u.dur = clampf(.34f + d * .085f, .4f, .85f), u.hop = clampf(.20f + d * .13f, .3f, 1.15f);
     if (u.lift > .05f) u.drop = u.lift, u.hop = 0, u.dur = clampf(.17f + d * .16f, .19f, .55f); // 손에서 내려놓은 말은 그 높이에서 떨어진다
   }
-  if ((u.flags & F_ALIVE) && !(flags & F_ALIVE)) { // 처단: 타오르며 흩어진다
+  if ((u.flags & F_ALIVE) && !(flags & F_ALIVE) && !fallen(i)) { // 처단: 타오르며 흩어진다
     wave(u.pos, {1.f, .3f, .12f}, .8f, 1.7f);
     sparks(u.pos + V3{0, .5f, 0}, {1.f, .45f, .15f}, 46, 2.3f, 3.2f, .05f);
     for (int k = 0; k < 8; k++) smoke(u.pos + V3{rnd(-.2f, .2f), rnd(.1f, .8f), rnd(-.2f, .2f)}, {rnd(-.3f, .3f), rnd(.3f, .8f), rnd(-.3f, .3f)}, {.05f, .035f, .09f}, .22f, .5f, rnd(.8f, 1.5f), .55f);
@@ -581,9 +595,9 @@ static void stepUnits(float dt) {
     V3 prev = u.pos;
     float air = 0;
     const Act& play = act[i];
-    bool mine = held() && starring(i) && cine.kind != C_LINE && cine.kind != C_ZONE; // 이 말의 변화는 장면이 보여 줄 때까지 붙잡아 둔다
+    bool mine = held() && starring(i) && cine.kind != C_LINE && cine.kind != C_ZONE && cine.kind != C_TRAPS; // 이 말의 변화는 장면이 보여 줄 때까지 붙잡아 둔다
     bool gripped = grab.i == i && alive;
-    if (mine && cine.kind == C_SHOCK && i == cine.id[0]) u.pos = u.from;
+    if (mine && carried(i)) u.pos = u.from;
     else if (gripped) {
       u.t = 1, u.land = 9;
       u.pos = mix3(u.pos, grab.at, 1 - expf(-dt * 24.f));
@@ -611,6 +625,9 @@ static void stepUnits(float dt) {
     u.sel = toward(u.sel, u.flags & F_SELECTED ? 1.f : 0.f, dt, 10), u.pick = toward(u.pick, u.flags & F_PICK ? 1.f : 0.f, dt, 8);
     u.targ = toward(u.targ, u.flags & F_TARGET ? 1.f : 0.f, dt, 10), u.real = (mine && (cine.kind == C_SWAP || cine.kind == C_REMOTE)) || (held() && cine.kind == C_FINALE) ? u.real : toward(u.real, u.flags & F_REAL ? 1.f : 0.f, dt, 7);
     bool smoked = u.flags & F_SMOKED && !(mine && cine.kind == C_SMOKE), tracked = u.flags & F_TRACKED && !(mine && cine.kind == C_TRACK);
+    bool snared = alive && (u.flags & F_TRAP || (u.flags & F_CAUGHT && !(mine && cine.kind == C_SHOCK))), caught = snared && u.flags & F_CAUGHT && !(mine && cine.kind == C_SHOCK);
+    bool shielded = alive && u.flags & F_SHIELD && !(mine && cine.kind == C_SHIELD), guised = alive && u.flags & F_GUISE && !(mine && cine.kind == C_GUISE);
+    u.snare = toward(u.snare, snared ? 1.f : 0.f, dt, 6), u.bite = toward(u.bite, caught ? 1.f : 0.f, dt, 9), u.guard = toward(u.guard, shielded ? 1.f : 0.f, dt, 6), u.mask = toward(u.mask, guised ? 1.f : 0.f, dt, 6);
     u.fog = toward(u.fog, smoked && alive ? 1.f : 0.f, dt, 6);
     u.ghost = toward(u.ghost, smoked ? .5f : u.flags & F_EXPOSED ? .55f : 0.f, dt, 6);
     u.hide = toward(u.hide, blocking(i) ? 1.12f : 0.f, dt, 9);
@@ -645,6 +662,19 @@ static void stepUnits(float dt) {
       ::air(at + V3{0, .50f, 0}, .60f, c, .85f * show, 13, 1, now * .4f);
       decal({foot.x, .010f, foot.z}, .86f, c, 1.15f * show, 10, 1, u.phase * 9);
     }
+    float own = at.y - air - u.lift; // 이빨은 땅에 박혀 있다: 말을 들어 올릴 때만 함께 들린다
+    if (u.snare > .02f && !play.dis) { // 함정: 받침을 둘러싼 쇠이빨 + 머리 위의 이빨 문양 + 바닥의 핏빛 고리
+      float beat = .5f + .5f * sinf(now * 2.1f + u.phase * 6), show = vis * u.snare;
+      fangs({at.x, fmaxf(0, at.y - fmaxf(0, own)) * .9f, at.z}, .475f + .02f * u.bite, 8, .27f + .10f * u.bite, show, .62f - .62f * u.bite, .22f + .10f * beat + .55f * u.bite, dis, u.phase, .86f);
+      quad(at + V3{0, 1.56f + .03f * sinf(now * 1.9f + u.phase * 6), 0}, (.205f + .055f * u.bite) * (.7f + .3f * u.snare), TRAPC, show, 9, 0, now * (.03f + .05f * u.bite)); // 이빨은 똑바로, 고리만 돈다
+      decal({foot.x, .010f, foot.z}, .84f + .08f * u.bite, TRAPC, (.55f + .55f * u.bite + .15f * beat) * show, 10, 1, u.phase * 9);
+    }
+    if (u.mask > .02f && !play.dis) { // 위장: 머리 위의 가면 + 몸을 도는 금빛 고리
+      float bob = sinf(now * 1.8f + u.phase * 6), show = vis * u.mask;
+      quad(at + V3{0, 1.60f + (tracked ? .52f : 0) + .03f * bob, 0}, .275f * (.7f + .3f * u.mask), {1.f, .50f, .78f}, show, 8, 0, now * .05f);
+      ::air(at + V3{0, .30f + .28f * bob * bob, 0}, .64f, {1.f, .62f, .30f}, .70f * show, 13, 1, now * .5f), ::air(at + V3{0, .80f - .22f * bob, 0}, .50f, {1.f, .50f, .78f}, .45f * show, 13, 1, -now * .4f);
+    }
+    if (u.guard > .02f && !play.dis) bubble(at, u.guard * vis, 0, u.phase);
     if (u.fog > .02f && !play.dis) { // 연막: 머리 위의 구름 문양 + 몸을 감싸고 도는 안개 고리 + 발밑의 안개
       V3 c = {.40f, .30f, 1.f}, mist = {.20f, .16f, .42f};
       float show = vis * u.fog, bob = sinf(now * 1.7f + u.phase * 6);
@@ -685,7 +715,7 @@ static void drawGrab(float dt) {
   }
 }
 static void stepScene(float dt) {
-  nD = nQ = nB = nA = nC = nL = 0;
+  nD = nQ = nB = nA = nC = nL = nF = 0;
   scan = Scan();
   busy = false;
   stepCine(dt);
@@ -759,7 +789,7 @@ static void scanUniforms(const Prog& p) {
 }
 static void drawPieces(const Prog& p, const M4& vp, float mirror) {
   glUniformMatrix(p.u[U_VP], vp.m), glUniform1f(p.u[U_Mirror], mirror), glUniform1f(p.u[U_Time], now);
-  mPiece.draw(nP), mBarrier.draw(nB), mOrn.draw(4), mSeal.draw(nS), mTag.draw(tagTex ? nP : 0), mCrown.draw(nC);
+  mPiece.draw(nP), mBarrier.draw(nB), mOrn.draw(4), mSeal.draw(nS), mTag.draw(tagTex ? nP : 0), mCrown.draw(nC), mFang.draw(nF);
 }
 static void fullscreen(int fbo, int w, int h) {
   glBindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -836,7 +866,7 @@ EXPORT(frame) int frame(float t, float dt) {
   if (hallOn) flames(), stepHall();
   if (desk::on && desk::step(dt)) busy = true;
   if (moved || was || cine.k > 0) updateCamera();
-  mPiece.fill(instP, nP), mBarrier.fill(instB, nB), mOrn.fill(instO, 4), mSeal.fill(instS, nS), mTag.fill(instT, nP), mCrown.fill(instC, nC);
+  mPiece.fill(instP, nP), mBarrier.fill(instB, nB), mOrn.fill(instO, 4), mSeal.fill(instS, nS), mTag.fill(instT, nP), mCrown.fill(instC, nC), mFang.fill(instF, nF);
   // 1) 그림자 지도
   glEnable(GL_DEPTH_TEST), glDisable(GL_BLEND), glDepthMask(1), glDisable(GL_CULL_FACE);
   glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo), glViewport(shadowTex.w, shadowTex.h);

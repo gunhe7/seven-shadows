@@ -37,13 +37,14 @@ export function rankOf(points) {
 
 /** 서버가 검사하는 점수 칸 */
 export const RATING = ['points', 'hidden', 'placed', 'wins', 'losses', 'streak', 'guard', 'peak'];
-export const fresh = () => ({ v: 2, name: '', points: null, hidden: START, placed: 0, wins: 0, losses: 0, streak: 0, guard: false, peak: null, trial: 0, history: [] });
+export const fresh = () => ({ v: 3, name: '', points: null, hidden: START, placed: 0, wins: 0, losses: 0, streak: 0, guard: false, peak: null, trial: 0, history: [] });
 
 // -- 단계 모드 (trial.js): trial = 어디까지 깼는지. 모두 깨야 빠른 대전과 경쟁전을 할 수 있다 --
-export const TRIALS = 8;
-const TRIALS_V1 = 6; // 처음 나왔을 때의 단계 수. 그때 모두 깬 사람은 계속 열려 있다
-/** 예전 여섯 단계로 적힌 기록을 지금 단계로 옮긴다 */
-export const trialFrom = (n, old) => (old && n >= TRIALS_V1 ? TRIALS : n);
+export const TRIALS = 10;
+export const TRIALS_V1 = 6; // 처음 나왔을 때의 단계 수
+const TRIALS_V2 = 8; // 함정이 들어오기 전의 단계 수
+/** 단계가 of 개이던 때의 기록을 지금 단계로 옮긴다. 그때 모두 깬 사람은 계속 열려 있다 */
+export const trialFrom = (n, of = TRIALS) => (n >= of ? TRIALS : n);
 export const unlocked = (p = profile()) => p.trial >= TRIALS;
 /** n번째 단계를 깼다. first = 처음 깬 단계인지, opened = 이번에 모두 깨서 새로 열렸는지 */
 export function clearTrial(n) {
@@ -172,7 +173,7 @@ export function sanitize(x) {
     .map((h) => ({ mode: h.mode, win: !!h.win, foe: cleanName(h.foe), at: int(h.at, 0, 9e15, 0), delta: h.delta === null || h.delta === undefined ? null : int(h.delta, -500, 500, null), points: h.points === null || h.points === undefined ? null : int(h.points, 0, MAX_POINTS, null), turns: int(h.turns, 0, 999, 0), left: !!h.left }));
   const placed = int(x.placed, 0, PLACEMENTS, 0);
   return {
-    v: 2,
+    v: 3,
     name: cleanName(x.name),
     points: placed >= PLACEMENTS ? int(x.points, 0, MAX_POINTS, f.hidden) : null,
     hidden: int(x.hidden, 0, MAX_POINTS, f.hidden),
@@ -182,7 +183,7 @@ export function sanitize(x) {
     streak: int(x.streak, -1e6, 1e6, 0),
     guard: !!x.guard,
     peak: x.peak === null || x.peak === undefined ? null : int(x.peak, 0, MAX_POINTS, null),
-    trial: trialFrom(int(x.trial, 0, TRIALS, 0), !(x.v >= 2)),
+    trial: trialFrom(int(x.trial, 0, TRIALS, 0), x.v >= 3 ? TRIALS : x.v >= 2 ? TRIALS_V2 : TRIALS_V1),
     history,
   };
 }

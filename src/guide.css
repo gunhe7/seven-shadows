@@ -23,9 +23,9 @@
 .gd-page.on { display: grid; }
 .gd-art { aspect-ratio: 1.6; max-height: var(--ah); width: 100%; display: grid; gap: 10px; container-type: size; }
 .gd-art.a-turn { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.gd-art.a-trick { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.gd-art.a-execute { grid-template: repeat(2, minmax(0, 1fr)) / 1.42fr 1fr; }
-.gd-art.a-execute .gd-shot:first-child { grid-row: span 2; }
+.gd-art.a-trick { grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); }
+.gd-art:is(.a-execute, .a-trap) { grid-template: repeat(2, minmax(0, 1fr)) / 1.42fr 1fr; }
+.gd-art:is(.a-execute, .a-trap) .gd-shot:first-child { grid-row: span 2; }
 
 /* 액자: 구슬 장식 금테 (가운데가 빈 9조각 그림) */
 .gd-shot { position: relative; margin: 0; min-width: 0; min-height: 0; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.6)); animation: gdIn 0.45s ease backwards; }
@@ -44,7 +44,7 @@
 .gd-note small { display: block; margin-top: 3px; font-size: clamp(12px, 2.9cqh, 14px); line-height: 1.4; color: #d5c9ea; text-shadow: 0 1px 2px #000; word-break: keep-all; }
 .gd-art.a-turn .gd-note { flex-direction: column; gap: 7px; }
 .gd-art.a-trick .gd-note { text-align: left; }
-.gd-art.a-execute .gd-shot:not(:first-child) .gd-note { padding-top: 26px; }
+.gd-art:is(.a-execute, .a-trap) .gd-shot:not(:first-child) .gd-note, .gd-art.a-trick .gd-note { padding-top: 26px; }
 .gd-orb { display: block; flex: none; width: 42px; height: 42px; border-radius: 50%; background: var(--orb-bg); filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.7)); }
 /* 행동력: 금 보석 */
 .gd-ap { display: flex; gap: 6px; }

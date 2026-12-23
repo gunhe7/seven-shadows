@@ -49,7 +49,7 @@ const ART = {
   turn: () =>
     [
       shot('guide-step.webp', arrows(480, 920, [186, 352, 262, 262, 324, 392]) + note('말 1칸 이동', '맞닿은 빈칸으로', gems(1))),
-      shot('guide-pouch.webp', note('구슬 뽑기', '내 주머니에서 하나', gems(CONFIG.DRAW_AP))),
+      shot('guide-draw.webp', note('구슬 뽑기', '내 주머니에서 하나', gems(CONFIG.DRAW_AP))),
       shot('guide-wheel.webp', arrows(480, 920, [356, 232, 414, 330, 350, 448]) + note('원판에 놓기', '원하는 칸에', gems(CONFIG.LOAD_AP))),
     ].join(''),
   scan: () =>
@@ -58,9 +58,15 @@ const ART = {
     shot('guide-duel.webp', tag(30.4, 17.5, '내 말', 'blue') + tag(69.8, 17.5, '상대 말', 'red') + note('맞닿은 상대 말을 처형', `기회는 게임 전체 ${CONFIG.EXECUTE_CHANCES}번`)) +
     shot('guide-hit.webp', note('본체였다', '상대 본체 1기 처형'), 'good') +
     shot('guide-miss.webp', note('분신이었다', '말만 사라지고 턴 끝'), 'bad'),
+  trap: () =>
+    shot('guide-snare.webp', tag(33.1, 11.5, '내 함정', 'blue') + tag(66.5, 29.5, '상대 말', 'red') + note('상대가 내 함정을 처형하면', '함정도 분신과 똑같아 보입니다.')) +
+    shot('guide-snap.webp', note('상대 본체 하나가 사라진다', '차례도 바로 끝남'), 'good') +
+    shot('guide-stuck.webp', note('충격파에도 밀리지 않는다', '그 대신 모두에게 드러남')),
   trick: () =>
-    shot('guide-swap.webp', arrows(640, 800, [430, 205, 320, 110, 216, 192], [214, 592, 320, 684, 420, 604]) + note('치환', '본체를 옆 말과 바꾸거나, 바꾸는 척만', orb('swap'))) +
-    shot('guide-veil.webp', note('연막', '스캔해도 본체인지 모른다', orb('smoke'))),
+    shot('guide-trade.webp', note('치환', '본체를 옆 말과 바꾸거나, 바꾸는 척만', orb('swap'))) +
+    shot('guide-fog.webp', note('연막', '스캔해도 본체인지 모른다', orb('smoke'))) +
+    shot('guide-mask.webp', note('위장', '분신이 본체처럼 보인다', orb('disguise'))) +
+    shot('guide-ward.webp', note('보호막', '다음 턴까지 처형할 수 없다', orb('shield'))),
 };
 
 const PAGES = [
@@ -80,7 +86,7 @@ const PAGES = [
     lead: '어디에 세우고, 누구를 숨길까',
     lines: [
       ['move', '내 쪽 <b>4줄</b> 안에 말을 <b>끌어서</b> 원하는 대로 놓습니다. 무작위 배치도 됩니다.'],
-      ['crown', `그중 <b>${CONFIG.REALS}개</b>를 몰래 <b>본체</b>로 고릅니다.`],
+      ['crown', `그중 <b>${CONFIG.REALS}개</b>를 몰래 <b>본체</b>로, <b>${CONFIG.TRAPS}개</b>를 <b>함정</b>으로 고릅니다.`],
       ['wheel', '동전으로 선공과 후공을 정하고, 번갈아 구슬을 원판에 놓습니다.'],
     ],
   },
@@ -121,8 +127,19 @@ const PAGES = [
     lead: '확신이 들면 다가가 벤다',
     lines: [
       ['execute', '내 턴에 <b>한 번</b>, 행동력 없이, <b>내 말과 맞닿은</b> 상대 말을 처형합니다.'],
-      ['crown', '본체면 쓰러집니다. 분신이면 그 말만 사라지고 턴이 끝납니다.'],
+      ['crown', '본체면 쓰러집니다. 분신이면 그 말만 사라지고 턴이 끝납니다. <b>함정</b>이면 내 본체도 하나 사라집니다.'],
       ['ring', `기회는 게임 전체 <b>${CONFIG.EXECUTE_CHANCES}번</b>. 남은 기회가 상대의 남은 본체보다 적어지면 패배합니다.`],
+    ],
+  },
+  {
+    key: 'trap',
+    title: '함정',
+    lead: '잘못 건드리면 내가 잃는다',
+    lines: [
+      ['trap', `함정을 처형한 사람은 <b>자기 본체 하나</b>를 함께 잃습니다. 함정은 양쪽에 <b>${CONFIG.TRAPS}개</b>씩 있습니다.`],
+      ['move', '함정은 <b>움직일 수 없습니다</b>. 한 번이라도 움직인 말은 함정이 아닙니다. 내 분신도 가끔 세워 두어야 함정이 들키지 않습니다.'],
+      ['target', '<b>함정 탐지</b>, <b>정밀 판별</b>, <b>대조</b>는 함정을 알아봅니다. 다른 정보 구슬은 본체만 찾습니다.'],
+      ['ring', '함정은 치환할 수 없고 연막도 쓸 수 없습니다.'],
     ],
   },
   {
@@ -131,8 +148,9 @@ const PAGES = [
     lead: '상대의 추리를 무너뜨려라',
     lines: [
       ['swapArrows', '<b>치환</b>은 진짜로 바꾸든 바꾸는 척만 하든 상대에게 똑같이 보입니다.'],
-      ['smoke', `<b>연막</b>은 ${CONFIG.SMOKE_TURNS}턴 동안 내 말 하나를 숨깁니다. 상대가 스캔해도 <b>분신으로</b> 보여 본체인지 알아차리지 못합니다.`],
-      ['openBook', '구슬은 모두 13가지입니다. <button class="link-btn" data-guide-codex>구슬 도감 보기</button>'],
+      ['smoke', `<b>연막</b>은 ${CONFIG.SMOKE_TURNS}턴 동안 내 말 하나를 숨깁니다. 상대가 스캔해도 <b>분신으로</b> 보입니다.`],
+      ['mask', `<b>위장</b>은 ${CONFIG.DISGUISE_TURNS}턴 동안 내 분신을 <b>본체처럼</b> 보이게 합니다. <b>보호막</b>은 상대에게도 보이니, 분신에 씌워 속일 수도 있습니다.`],
+      ['openBook', `구슬은 모두 ${Object.keys(CARD_DEFS).length}가지입니다. <button class="link-btn" data-guide-codex>구슬 도감 보기</button>`],
     ],
   },
 ];

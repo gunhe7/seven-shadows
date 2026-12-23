@@ -5,12 +5,13 @@
 // 비밀 정보는 게임 쪽(ui.js)이 걸러서 넘긴다. res / real 이 -1 이면 '모른다'이고, 그때의 장면은 어느 경우든 똑같다.
 #pragma once
 
-enum { C_SCAN, C_LINE, C_ZONE, C_SONAR, C_COMPARE, C_CHAIN, C_PIN, C_SWAP, C_REMOTE, C_SHOCK, C_SMOKE, C_TRACK, C_BARRIER, C_FINALE, C_KINDS };
+enum { C_SCAN, C_LINE, C_ZONE, C_SONAR, C_COMPARE, C_CHAIN, C_PIN, C_SWAP, C_REMOTE, C_SHOCK, C_SMOKE, C_TRACK, C_BARRIER, C_TRAPS, C_GUISE, C_SHIELD, C_MARCH, C_FINALE, C_SPRUNG, C_KINDS };
 static const V3 CCOL[C_KINDS] = {{.22f, .62f, 1.f}, {.20f, .95f, .92f}, {.32f, 1.f, .36f}, {1.f, .62f, .14f}, {.42f, .52f, 1.f}, {.20f, 1.f, .72f}, {1.f, .24f, .14f},
-                                 {.52f, .36f, 1.f}, {.86f, .36f, 1.f}, {1.f, .50f, .12f}, {.62f, .66f, .92f}, {.35f, 1.f, .62f}, {.50f, .26f, 1.f}, {1.f, .74f, .28f}};
+                                 {.52f, .36f, 1.f}, {.86f, .36f, 1.f}, {1.f, .50f, .12f}, {.62f, .66f, .92f}, {.35f, 1.f, .62f}, {.50f, .26f, 1.f},
+                                 {.80f, 1.f, .16f}, {1.f, .46f, .76f}, {.46f, .86f, 1.f}, {1.f, .56f, .26f}, {1.f, .74f, .28f}, {1.f, .075f, .14f}};
 constexpr float C_IN = .85f, C_ORB = .95f, C_OUT = .75f;
-static const float CBEAT[C_KINDS] = {2.25f, 2.45f, 2.20f, 2.50f, 2.15f, 2.15f, 2.35f, 2.45f, 2.80f, 2.15f, 1.95f, 1.45f, 1.60f, 2.2f};
-static const float CHOLD[C_KINDS] = {.85f, 1.05f, .85f, .85f, .90f, .85f, 1.05f, .65f, .60f, .70f, .90f, .90f, .75f, 3.8f}; // 결과를 보여 주는 시간
+static const float CBEAT[C_KINDS] = {2.25f, 2.45f, 2.20f, 2.50f, 2.15f, 2.15f, 2.35f, 2.45f, 2.80f, 2.15f, 1.95f, 1.45f, 1.60f, 2.15f, 2.15f, 1.85f, 2.20f, 2.2f, 2.45f};
+static const float CHOLD[C_KINDS] = {.85f, 1.05f, .85f, .85f, .90f, .85f, 1.05f, .65f, .60f, .70f, .90f, .90f, .75f, .95f, .95f, .85f, .60f, 3.8f, 1.05f}; // 결과를 보여 주는 시간
 
 struct Shot { V3 at; float dist, az, el; };
 /** 말 하나에 얹는 연기. gold / ghost 는 -1 이면 원래 값 그대로 */
@@ -35,8 +36,16 @@ static bool once(int i, float at) { return cine.t >= at && !cine.fired[i] ? cine
 static bool held() { return cine.on && !cine.freed; }
 static V3 up(float y) { return {0, y, 0}; }
 static V3 flat(V3 p) { return {p.x, 0, p.z}; }
-/** 이 말이 장면에서 서 있는 자리. 충격파로 옮겨질 말은 아직 떠나지 않은 자리 */
-static V3 home(int i) { return flat(cine.kind == C_SHOCK && i == cine.id[0] && held() ? units[i].from : units[i].to); }
+/** 장면이 옮겨 줄 말인가: 충격파에 날아갈 말(함정이면 res = 1 이고 꿈쩍하지 않는다), 행군하는 말 */
+static bool carried(int i) {
+  if (cine.kind == C_SHOCK) return cine.res <= 0 && i == cine.id[0];
+  if (cine.kind == C_MARCH)
+    for (int j = 0; j < cine.n; j++)
+      if (cine.id[j] == i) return true;
+  return false;
+}
+/** 이 말이 장면에서 서 있는 자리. 장면이 옮겨 줄 말은 아직 떠나지 않은 자리 */
+static V3 home(int i) { return flat(held() && carried(i) ? units[i].from : units[i].to); }
 static V3 who(int j) { return home(cine.id[j]); }
 
 // ---------------------------------------------------------------- 그리는 도구
@@ -72,6 +81,7 @@ static void bolt(V3 a, V3 b, V3 c, float w, float alpha, int seed) {
 static void air(V3 p, float size, V3 c, float a, int kind, float born = 1, float seed = 0) {
   if (nA < MAXA && a > .003f) airs[nA++] = {{p.x, p.y, p.z, size}, {c.x, c.y, c.z, a}, {(float)kind, born, seed, 0}};
 }
+static void crownAt(V3 p, float size, float yaw, float tx = 0, float tz = 0);
 static void dust(V3 p, int n, float r, float alpha) {
   for (int k = 0; k < n; k++) {
     float a = rnd(0, 2 * PI);
@@ -79,7 +89,7 @@ static void dust(V3 p, int n, float r, float alpha) {
   }
 }
 /** 결과가 드러나는 순간의 색: 있음 = 금색, 없음 = 식은 회청색, 모름 = 구슬 색 */
-static V3 verdict() { return cine.res > 0 ? V3{1.f, .74f, .26f} : cine.res == 0 ? V3{.34f, .40f, .58f} : CCOL[cine.kind]; }
+static V3 verdict() { return cine.res == 2 || (cine.res > 0 && cine.kind == C_TRAPS) ? TRAPC : cine.res > 0 ? V3{1.f, .74f, .26f} : cine.res == 0 ? V3{.34f, .40f, .58f} : CCOL[cine.kind]; }
 
 /** 장면의 주인공인가 (가리는 말을 숨길 때와 빛낼 때 쓴다) */
 static float lineOff(V3 p) {
@@ -91,21 +101,31 @@ static bool starring(int i) {
     if (cine.id[j] == i) return true;
   V3 p = flat(units[i].to);
   if (cine.kind == C_LINE) return cine.nc > 1 && lineOff(p) < .55f;
-  if (cine.kind == C_ZONE) return cine.nc && len(p - cine.cell[0]) < 2.3f;
+  if (cine.kind == C_ZONE || cine.kind == C_TRAPS) return cine.nc && len(p - cine.cell[0]) < (cine.kind == C_ZONE ? 2.3f : 1.3f);
   return false;
 }
-/** 마지막 장면이 끝날 때까지 서 있어야 하는, 방금 처형된 말인가 */
-static bool fallen(int i) { return cine.play && cine.kind == C_FINALE && cine.real == 1 && i == cine.id[0]; }
+/** 장면이 보여 줄 때까지 서 있어야 하는, 방금 사라진 말인가 (함정 장면은 함정과 함께 사라질 본체, 마지막 장면은 처형된 본체) */
+static bool fallen(int i) {
+  if (cine.on && cine.kind == C_SPRUNG) return i == cine.id[0] || (cine.n > 2 && i == cine.id[2]);
+  return cine.play && cine.kind == C_FINALE && cine.real == 1 && i == cine.id[0];
+}
+constexpr float S_HIT = .95f; // 함정 장면: 처형하는 칼이 닿는 순간
+/** 상대가 숨긴 대상(연막 / 추적 표식 / 위장): 누구인지 모르므로 진영 전체가 주인공이다 */
+static bool hidden() { return (cine.kind == C_SMOKE || cine.kind == C_TRACK || cine.kind == C_GUISE) && cine.n > 1; }
 /** 이 말이 바라볼 쪽 (y축 각도). 때리는 말은 맞는 말을, 주인공은 카메라를 본다. 누구인지 모르는 장면에서는 아무도 움직이지 않는다 */
 static float facing(int i) {
   float rest = ahead(units[i].team);
-  bool crowd = (cine.kind == C_SMOKE || cine.kind == C_TRACK) && cine.n > 1, hit = cine.kind == C_SHOCK || (cine.kind == C_FINALE && cine.real == 1);
+  bool crowd = hidden(), hit = cine.kind == C_SHOCK || cine.kind == C_SPRUNG || (cine.kind == C_FINALE && cine.real == 1);
   if (!cine.play || cine.t >= cine.end || crowd) return rest;
   for (int j = 0; j < cine.n; j++) {
     if (cine.id[j] != i) continue;
+    if (cine.kind == C_MARCH) { // 걷는 말은 가는 쪽을 본다
+      V3 d = flat(units[i].to) - flat(units[i].from);
+      return cine.t < C_ORB - .3f || cine.t > cine.beat ? rest : atan2f(d.x, d.z);
+    }
     if (j != 1 || !hit) return 0;
-    V3 d = (cine.kind == C_SHOCK ? flat(units[cine.id[0]].from) : who(0)) - who(1);
-    return cine.t > (cine.kind == C_SHOCK ? cine.beat : cine.hit + .45f) ? rest : atan2f(d.x, d.z);
+    V3 d = (cine.kind == C_SHOCK && cine.res <= 0 ? flat(units[cine.id[0]].from) : who(0)) - who(1);
+    return cine.t > (cine.kind == C_SHOCK ? cine.beat : cine.kind == C_SPRUNG ? S_HIT + .45f : cine.hit + .45f) ? rest : atan2f(d.x, d.z);
   }
   return rest;
 }
@@ -134,7 +154,7 @@ static bool blocking(int i) {
   if (cine.n > 6) return false;
   for (int j = 0; j < cine.n; j++)
     if (between(who(j) + up(.6f)) || between(who(j) + act[cine.id[j]].off + up(.6f))) return true;
-  if (cine.kind != C_ZONE)
+  if (cine.kind != C_ZONE && cine.kind != C_TRAPS)
     for (int j = 0; j < cine.nc; j++)
       if (between(cine.cell[j] + up(.5f))) return true;
   return false;
@@ -148,7 +168,7 @@ static bool markReady(V3 p) {
     V3 a = cine.cell[0], b = cine.cell[cine.nc - 1];
     return dot(p - a, norm(b - a)) < sweep() * (len(b - a) + 1.2f) - .95f;
   }
-  if (cine.kind == C_ZONE) return cine.t > C_ORB + .1f + len(p - cine.cell[0]) * .28f;
+  if (cine.kind == C_ZONE || cine.kind == C_TRAPS) return cine.t > C_ORB + .1f + len(p - cine.cell[0]) * .28f;
   return false;
 }
 static bool barReady(V3 p) {
@@ -325,6 +345,43 @@ static void sceneZone(V3 col) {
     }
   if (once(31, cine.beat)) wave(c, verdict(), 1.f, 3.2f), sparks(c + up(.2f), verdict(), cine.res == 0 ? 10 : 46, 2.6f, 2.6f, .05f);
 }
+/** 함정 탐지: 일곱 칸을 둘러싼 거대한 쇠이빨이 땅에서 솟는다. 함정이 있으면 덥석 물고, 없으면 녹슬어 부서진다 */
+static void sceneTraps(V3 col) {
+  V3 c = cine.cell[0], v = verdict();
+  float p = cine.t / cine.end, a = cine.t - C_ORB, t = cine.t - cine.beat, rise = ease(seg(C_ORB - .05f, C_ORB + .55f)), quit = ease(seg(cine.end - .25f, cine.end + .3f));
+  cine.shot = {c + up(.40f), 7.0f - 1.1f * p, cine.side * (.85f - 1.15f * p), .66f - .20f * p};
+  float shut = t < 0 ? 0 : cine.res > 0 ? 1 - powf(1 - clampf(t / .13f, 0, 1), 3) : cine.res == 0 ? 0 : .45f * ease(clampf(t / .5f, 0, 1)), shiver = seg(cine.beat - .5f, cine.beat) * (t < 0) * .05f * sinf(now * 63);
+  float gone = cine.res == 0 && t > 0 ? 1.2f * clampf(t / .75f, 0, 1) : 0;
+  fangs(c, 1.60f - .12f * shut, 14, .92f, rise * (1 - quit), .80f + shiver - (cine.res > 0 ? 1.32f : 1.f) * shut, .30f + .5f * hump(seg(C_ORB, cine.beat)) + (cine.res > 0 ? 1.1f * expf(-fmaxf(0, t) * 1.2f) * (t > 0) : 0), gone, .1f);
+  decal(c + up(.013f), 2.0f, t > 0 ? v : col, 1.0f * seg(C_ORB - .4f, C_ORB + .1f) * (1 - quit), 14, ease(seg(C_ORB - .4f, C_ORB + .3f)), now * .5f);
+  if (once(30, C_ORB)) wave(c, col, .9f, 2.6f), sparks(c + up(.3f), col, 30, 2.2f, 2.2f, .045f), cine.shake = .06f;
+  for (int k = 0; k < 14; k++) // 솟는 이빨마다 흙먼지
+    if (once(50 + k, C_ORB + .02f + (k % 5) * .06f)) dust(c + rotY({0, 0, 1.6f}, 2 * PI * k / 14), 3, .14f, .5f);
+  for (int j = 0; j < cine.nc; j++) {
+    V3 q = cine.cell[j];
+    float s = (a - .15f - len(q - c) * .22f) / .7f;
+    if (s > 0 && s < 1) streak(q, q + up(.4f + .8f * hump(s)), col, .13f, .8f * (1 - s)), decal(q + up(.015f), .72f, col, 1.f * (1 - s), 8);
+    if (t > 0 && cine.res > 0) streak(q, q + up(1.2f), v, .12f, .7f * expf(-t * 2.4f));
+  }
+  for (int k = 0; k < 2; k++) { // 땅속을 더듬는 물결
+    float r = fmodf(fmaxf(0, a) * 1.1f + k * .5f, 1.f);
+    if (a > .1f && t < 0) decal(c + up(.017f), 1.7f * r / .93f, col, .9f * (1 - r), 15);
+  }
+  for (int i = 0; i < MAXU; i++)
+    if (units[i].used && !units[i].gone && starring(i)) act[i].glow = .7f * hump(clampf((a - len(flat(units[i].to) - c) * .22f) / .7f, 0, 1)) + (t > 0 && cine.res != 0 ? 1.3f * expf(-t * 2.f) : 0);
+  if (once(31, cine.beat)) {
+    wave(c, v, .9f, 2.8f), sparks(c + up(.6f), v, cine.res == 0 ? 10 : 60, 2.6f, 2.6f, .05f);
+    if (cine.res > 0) cine.shake = .17f, wave(c, {1, .8f, .7f}, .5f, 1.8f), dust(c, 16, 1.3f, .6f);
+    if (cine.res == 0) dust(c, 14, 1.5f, .5f);
+  }
+}
+/** 말을 감싼 둥근 보호막. k = 펼쳐진 정도, lit = 번쩍임 */
+static void bubble(V3 at, float k, float lit, float seed) {
+  V3 c = at + up(.56f), d = norm(eye - c);
+  float grow = k * (1 + .18f * sinf(PI * clampf(k, 0, 1)));
+  quad(c + d * .50f, .74f * grow, {.36f, .78f, 1.f}, (.95f + 1.6f * lit) * k, 7, 0, seed);
+  decal(flat(at) + up(.0125f), .80f * grow, {.36f, .78f, 1.f}, (.75f + lit) * k, 15), decal(flat(at) + up(.012f), .86f * grow, {.20f, .50f, 1.f}, .40f * k, 8);
+}
 static void sceneSonar(V3 col) {
   V3 u = who(0);
   bool known = cine.res > 0;
@@ -419,7 +476,13 @@ static void scenePin(V3 col) {
     wave(u, verdict(), .9f, 1.9f), sparks(u + up(.7f), verdict(), cine.res == 0 ? 12 : 52, 2.2f, 3.f, .05f);
     if (cine.res == 0) dust(u + up(.3f), 12, .3f, .6f);
   }
-  if (cine.res > 0) q.gold = show, q.glow += 1.2f * show, streak(u, u + up(3.4f), verdict(), .40f, .50f * show), decal(u + up(.015f), 1.0f, verdict(), show, 5);
+  if (cine.res == 2) { // 함정: 쇠이빨이 말을 에워싸며 드러난다
+    float snap = 1 - powf(1 - clampf((cine.t - cine.beat) / .14f, 0, 1), 3), hold = 1 - ease(seg(cine.end, cine.end + .45f));
+    fangs(u, .62f, 10, .62f, seg(cine.beat - .12f, cine.beat + .02f) * hold, .85f - 1.15f * snap, 1.0f, 0, .2f);
+    q.glow += .7f * show, streak(u, u + up(3.4f), TRAPC, .36f, .42f * show), decal(u + up(.015f), 1.05f, TRAPC, 1.2f * show, 14, 1, now * .5f);
+    if (once(21, cine.beat + .1f)) cine.shake = .12f, dust(u, 12, .5f, .6f);
+  }
+  if (cine.res == 1) q.gold = show, q.glow += 1.2f * show, streak(u, u + up(3.4f), verdict(), .40f, .50f * show), decal(u + up(.015f), 1.0f, verdict(), show, 5);
   if (cine.res == 0) q.ghost = .95f * show;
 }
 /** 진짜로 바꾼 말의 금빛은 두 말이 겹쳐 안 보이는 순간에 옮긴다 */
@@ -484,7 +547,34 @@ static void sceneRemote(V3 col) {
     for (V3 q : (const V3[]){a, b}) wave(q, col, .8f, 1.6f), sparks(q + up(.3f), col, 26, 1.5f, 2.8f, .045f), dust(q, 6, .3f, .45f);
   }
 }
+/** 충격파를 맞은 말이 함정이었다: 꿈쩍도 하지 않고, 숨어 있던 쇠이빨이 솟아 정체를 드러낸다 */
+static void sceneStuck(V3 col) {
+  V3 u = who(0), K = cine.n > 1 ? who(1) : u + V3{0, 0, .9f}, d = norm(u - K);
+  float launch = C_ORB + .28f, p = cine.t / cine.end, t = cine.t - launch, B = cine.beat, snap = seg(B - .10f, B + .04f), quit = ease(seg(cine.end, cine.end + .4f));
+  cine.shot = {mix3((u + K) * .5f, u, ease(seg(launch, B))) + up(.60f), 5.0f - 1.2f * ease(seg(launch, B)), cine.side * (.62f - .75f * p), .30f - .06f * p};
+  if (cine.n > 1) {
+    float back = ease(seg(C_IN - .2f, launch - .05f)), hit = seg(launch - .05f, launch + .06f), rest = ease(seg(launch + .12f, launch + .55f)), rec = hump(seg(launch + .06f, launch + .55f));
+    Act& c = act[cine.id[1]];
+    c.off = d * ((-.20f * back + .50f * hit) * (1 - rest) - .16f * rec), c.glow = 1.8f * back * (1 - rest), c.leanX = d.z * (.35f * hit * (1 - rest) - .3f * rec), c.leanZ = -d.x * (.35f * hit * (1 - rest) - .3f * rec); // 되튕겨 비틀거린다
+    if (back > .2f && hit <= 0) glow(K + up(.7f) + d * .3f, .30f + .35f * back, col, .9f * back);
+  }
+  Act& w = act[cine.id[0]];
+  float jolt = t > 0 ? expf(-t * 5.f) : 0;
+  w.leanX = d.z * .26f * jolt * cosf(t * 26), w.leanZ = -d.x * .26f * jolt * cosf(t * 26), w.glow = 1.4f * jolt + 1.0f * snap * (1 - quit);
+  if (once(0, launch)) cine.shake = .15f, wave((u + K) * .5f, col, .8f, 2.6f), wave(u, {1, .8f, .5f}, .5f, 1.5f), sparks(u + up(.5f) - d * .3f, {1.f, .66f, .26f}, 64, 3.f, 2.6f, .05f), dust(u, 14, .3f, .6f);
+  // 밀리는 대신 땅이 갈라지고 이빨이 솟는다
+  float rise = ease(seg(launch + .18f, B - .12f));
+  fangs(u, .66f, 11, .66f, rise * (1 - quit), .95f - 1.25f * snap + .04f * (1 - snap) * sinf(now * 57), .35f + .9f * snap, 0, .15f);
+  decal(u + up(.014f), 1.25f, TRAPC, 1.2f * rise * (1 - quit), 14, rise, now * .45f);
+  for (int k = 0; k < 5; k++) { // 말을 땅에 묶은 사슬빛
+    V3 g = u + rotY({.95f, .02f, 0}, k * 2 * PI / 5 + .3f);
+    if (rise > .1f) bolt(g, u + up(.55f), TRAPC, .020f, .75f * rise * (1 - snap), k);
+  }
+  if (once(20, B)) cine.shake = .16f, wave(u, TRAPC, .9f, 2.6f), wave(u, {1, .75f, .7f}, .45f, 1.5f), sparks(u + up(.5f), TRAPC, 58, 2.6f, 2.8f, .05f), dust(u, 14, .5f, .65f);
+  if (cine.t > B) streak(u, u + up(3.0f), TRAPC, .34f, .55f * expf(-(cine.t - B) * 1.8f));
+}
 static void sceneShock(V3 col) {
+  if (cine.res > 0) return sceneStuck(col);
   Unit& u = units[cine.id[0]];
   V3 from = flat(u.from), to = flat(u.to), K = cine.n > 1 ? who(1) : from + V3{0, 0, .9f}, d = norm(from - K);
   float launch = C_ORB + .28f, q = seg(launch, cine.beat), L = len(to - from), high = clampf(1.1f + .32f * L, 1.4f, 3.f), p = cine.t / cine.end;
@@ -541,6 +631,93 @@ static void sceneSmoke() {
   for (int k = 0; k < 2; k++) air(u + up(.3f + .55f * k), .82f, CCOL[C_SMOKE], .5f * hump(seg(C_ORB + k * .15f, cine.beat + .2f)), 13, 1, k * 3.f);
   if (once(20, cine.beat)) wave(u, CCOL[C_SMOKE], .9f, 1.8f), dust(u, 14, .35f, .6f);
 }
+/** 위장: 금빛 비단이 발끝부터 감아올라 분신을 본체처럼 물들이고, 가짜 금관이 내려앉는다 */
+static void sceneGuise(V3 col) {
+  float p = cine.t / cine.end;
+  V3 gold = {1.f, .72f, .26f};
+  auto drape = [&](int i, V3 u, float s, float k) { // s = 감아올린 정도
+    if (s <= 0 || s >= 1) return;
+    float y = 1.30f * s;
+    air(u + up(y), .62f - .14f * s, gold, 1.3f * hump(s) * k, 13, 1, now * 3), air(u + up(fmaxf(0, y - .13f)), .64f - .14f * s, col, .9f * hump(s) * k, 13, 1, -now * 3);
+    for (int m = 0; m < 5; m++) { // 비단 자락
+      V3 e = u + rotY({.52f - .10f * s, 0, 0}, now * 2.6f + m * 2 * PI / 5);
+      streak(e + up(fmaxf(0, y - .55f)), e + up(y), mix3(gold, col, m * .22f), .05f, .75f * hump(s) * k);
+    }
+    if (rnd() < .6f * k) spark(u + rotY({.5f, y, 0}, rnd(0, 2 * PI)), {rnd(-.1f, .1f), rnd(.1f, .6f), rnd(-.1f, .1f)}, rnd() < .5f ? gold : col, rnd(.015f, .035f), rnd(.3f, .8f), 0);
+  };
+  if (cine.n > 1) { // 어느 말인지 모르는 쪽: 모든 말이 차례로 똑같이 금빛으로 물들었다가 돌아온다
+    float x0 = 9, x1 = -9, z = 0, k = ease(p);
+    for (int j = 0; j < cine.n; j++) x0 = fminf(x0, who(j).x), x1 = fmaxf(x1, who(j).x), z += who(j).z / cine.n;
+    cine.shot = {{mixf(x0 * .55f, x1 * .55f, k) * cine.side, .45f, z}, 6.9f - .5f * p, cine.side * (.32f - .46f * p), .40f};
+    for (int j = 0; j < cine.n; j++) {
+      float far = (who(j).x * cine.side - x0) / fmaxf(1, x1 - x0), s = seg(C_ORB + .55f * fabsf(far), C_ORB + .55f * fabsf(far) + .75f), lit = hump(seg(C_ORB + .55f * fabsf(far) + .3f, C_ORB + .55f * fabsf(far) + 1.5f));
+      drape(cine.id[j], who(j), s, .55f), act[cine.id[j]].gold = .85f * lit, act[cine.id[j]].glow = .5f * lit;
+    }
+    return;
+  }
+  V3 u = who(0);
+  float s = seg(C_ORB, cine.beat - .1f), lit = ease(seg(C_ORB + .3f, cine.beat)), t = cine.t - cine.beat, out = ease(seg(cine.end - .30f, cine.end + .15f));
+  cine.shot = {u + up(.74f), 4.4f - .6f * p, cine.side * (.75f - 1.30f * p), .22f};
+  Act& q = act[cine.id[0]];
+  drape(cine.id[0], u, s, 1), drape(cine.id[0], u, seg(C_ORB + .35f, cine.beat + .2f), .7f);
+  q.gold = lit * (1 - out), q.glow = .9f * hump(s) + 1.6f * (t > 0 ? expf(-t * 2.5f) : 0), q.yaw = 2 * PI * ease(s);
+  float down = seg(cine.beat - .55f, cine.beat + .05f);
+  if (down > 0 && nC < 2) { // 가짜 금관: 내려앉는 순간 번쩍이고, 자세히 보면 일렁인다
+    float y = mixf(2.7f, 1.33f, 1 - powf(1 - down, 3)), dis = t > .25f ? .22f + .16f * sinf(now * 9) * sinf(now * 23) + 1.1f * out : 0;
+    crownAt(u + up(y), 1.05f, now * .8f), instC[nC - 1].a[2] = fmaxf(0, dis);
+  }
+  if (once(20, cine.beat)) cine.shake = .05f, wave(u, gold, .8f, 1.8f), wave(u, col, .6f, 1.2f), sparks(u + up(1.3f), gold, 34, 1.3f, 1.6f, .04f), sparks(u + up(.5f), col, 18, 1.4f, 2.4f, .04f);
+  if (t > 0) streak(u, u + up(2.9f), gold, .30f, .45f * expf(-t * 1.8f));
+}
+/** 보호막: 사방에서 날아든 빛 조각이 말을 둘러 육각 막을 짜 올린다 */
+static void sceneShield(V3 col) {
+  V3 u = who(0), c = u + up(.56f);
+  float p = cine.t / cine.end, B = cine.beat, t = cine.t - B, knit = ease(seg(C_ORB + .15f, B));
+  cine.shot = {u + up(.60f), 4.7f - .6f * p, cine.side * (.70f - 1.10f * p), .26f};
+  Act& q = act[cine.id[0]];
+  q.off.y = .05f * hump(seg(C_ORB, B)), q.glow = .9f * hump(seg(C_ORB, B)) + 1.3f * (t > 0 ? expf(-t * 3.f) : 0);
+  for (int k = 0; k < 22; k++) { // 날아드는 조각
+    float a0 = C_ORB - .25f + k * .035f, s = seg(a0, a0 + .48f);
+    if (s <= 0 || s >= 1) continue;
+    V3 d = norm(V3{hashf(k * 5 + 1), .15f + .85f * fabsf(hashf(k * 5 + 2)), hashf(k * 5 + 3)}), e = c + rotY(d, (1 - s) * 2.2f) * mixf(2.6f, .74f, ease(s));
+    streak(e, e + rotY(d, (1 - s) * 2.2f + .35f) * .34f, col, .035f, 1.1f * hump(s)), glow(e, .13f, {1, 1, 1}, .9f * s);
+    if (once(40 + k, a0 + .46f)) sparks(e, col, 3, .7f, .8f, .022f);
+  }
+  for (int k = 0; k < 4; k++) { // 위로 짜 올라가는 고리
+    float h = fmodf(knit * 1.6f + k * .25f, 1.f), r = .74f * sqrtf(fmaxf(.02f, 1 - (h * 1.5f - .75f) * (h * 1.5f - .75f)));
+    if (cine.t > C_ORB && t < 0) air(u + up(.05f + 1.15f * h), r / .86f, col, .8f * hump(h) * knit, 13, 1, now * 2 + k);
+  }
+  if (t < 0) { if (knit > .02f) bubble(u, knit, .15f, units[cine.id[0]].phase); }
+  if (once(20, B)) {
+    units[cine.id[0]].guard = 1, cine.shake = .08f;
+    wave(u, col, .8f, 2.3f), wave(u, {1, 1, 1}, .4f, 1.3f), sparks(c, col, 44, 2.2f, 2.f, .04f);
+  }
+  if (t > 0) glow(c, 1.3f, col, .9f * expf(-t * 5.f)), streak(u, u + up(2.8f), col, .32f, .5f * expf(-t * 2.2f)), air(u + up(.56f), .9f + 1.1f * clampf(t / .5f, 0, 1), col, 1.2f * (1 - clampf(t / .5f, 0, 1)), 15);
+}
+/** 행군: 고른 말들이 차례로 두 걸음에 한 칸씩 나아간다 */
+static void sceneMarch(V3 col) {
+  float p = cine.t / cine.end;
+  V3 m{};
+  for (int j = 0; j < cine.n; j++) m = m + (flat(units[cine.id[j]].from) + flat(units[cine.id[j]].to)) * (.5f / cine.n);
+  if (cine.t < cine.beat) cine.cell[0] = m; // 자리를 옮긴 뒤에도 같은 곳을 본다
+  cine.shot = {cine.cell[0] + up(.45f), clampf(4.7f + 1.75f * cine.spread, 4.9f, 12.f) * (1 - .08f * p), cine.side * (.60f - .70f * p), .42f};
+  for (int j = 0; j < cine.n && cine.t < cine.beat; j++) {
+    Unit& w = units[cine.id[j]];
+    V3 a = flat(w.from), b = flat(w.to), d = norm(b - a);
+    float a0 = C_ORB + .02f + j * .24f, s = seg(a0, a0 + .56f), e = s * s * (3 - 2 * s), step = fabsf(sinf(2 * PI * s)), way = seg(C_ORB - .35f + j * .12f, C_ORB + j * .12f), done = seg(a0 + .5f, a0 + .8f);
+    Act& q = act[cine.id[j]];
+    q.off = (b - a) * e + up(.17f * step), q.leanX = d.z * .34f * hump(s), q.leanZ = -d.x * .34f * hump(s), q.glow = .5f * way * (1 - done) + .8f * hump(s);
+    beam(a + up(.03f), a + (b - a) * way + up(.03f), col, .060f, .95f * way * (1 - done), 1); // 나아갈 길
+    decal(b + up(.014f), .66f, col, 1.f * way * (1 - done), 13, 1, now), streak(b, b + up(1.5f), col, .16f, .32f * way * (1 - done));
+    for (int k = 0; k < 2; k++)
+      if (once(j * 2 + k, a0 + .28f * (k + 1))) dust(mix3(a, b, .5f * (k + 1)), 6, .22f, .55f), wave(mix3(a, b, .5f * (k + 1)), col, .45f, k ? 1.3f : .8f), cine.shake = fmaxf(cine.shake, k ? .055f : .03f), sparks(mix3(a, b, .5f * (k + 1)) + up(.05f), {1.f, .70f, .34f}, k ? 14 : 5, 1.3f, 1.4f, .03f);
+  }
+  if (once(20, cine.beat))
+    for (int j = 0; j < cine.n; j++) {
+      Unit& w = units[cine.id[j]];
+      w.t = 1, w.pos = w.from = w.to, w.land = 9, wave(w.to, TEAM[cine.team], .7f, 1.4f);
+    }
+}
 static void sceneTrack(V3 col) {
   float p = cine.t / cine.end, q = seg(C_ORB - .30f, cine.beat);
   if (cine.n > 1) { // 누구에게 붙었는지 모르는 쪽: 모든 말 위로 똑같은 조준 고리가 내려왔다가 함께 사라진다
@@ -590,7 +767,7 @@ static void sceneBarrier(V3 col) {
 // ---------------------------------------------------------------- 마지막 장면: 본체가 드러나고 승패가 갈린다
 /** 승자가 보면 금빛, 패자가 보면 핏빛 */
 static V3 fate() { return cine.res ? V3{1.f, .74f, .28f} : V3{1.f, .13f, .09f}; }
-static void crownAt(V3 p, float size, float yaw, float tx = 0, float tz = 0) {
+static void crownAt(V3 p, float size, float yaw, float tx, float tz) {
   if (nC < 2 && size > .01f) instC[nC++] = {{p.x, p.y - .11f * size, p.z, size}, {cine.res ? 0.f : 1.f, cine.res ? 1.f : 0.f, 0, .3f}, {0, 0, 0, 0}, {yaw, 1, .13f + tx, tz}};
 }
 /** 본체 하나가 드러나는 순간과 그 뒤. b = 드러나는 시각 */
@@ -677,7 +854,11 @@ static void sceneFinale() {
       w.off = d * (.46f * s) + up(.16f * hump(strike)), w.leanX = .38f * d.z * s, w.leanZ = -.38f * d.x * s, w.glow = 1.2f * strike * (1 - back);
     }
     float cutA = t - H, fade = cutA > 0 ? expf(-cutA * 5.5f) : 0;
-    if (cutA > 0) for (int k = 0; k < 2; k++) { // 엇갈린 칼자국
+    if (cine.n < 2) { // 함정에 걸려 사라지는 마지막 본체: 칼 대신 쇠이빨이 문다
+      float snap = 1 - powf(1 - clampf(cutA / .14f, 0, 1), 3), sink = ease(seg(B + .1f, B + .7f));
+      fangs(u, .68f, 11, .74f, ease(seg(H - .55f, H - .1f)) * (1 - sink), .95f - 1.28f * (cutA > 0 ? snap : 0), .5f + .9f * fade, 0, .15f);
+      decal(u + up(.013f), 1.35f, TRAPC, 1.2f * seg(H - .6f, H - .2f) * (1 - sink), 14, 1, now * .5f);
+    } else if (cutA > 0) for (int k = 0; k < 2; k++) { // 엇갈린 칼자국
       float s = seg(H + k * .07f, H + k * .07f + .12f), g = k ? -1.f : 1.f;
       V3 p0 = u + n * (.72f * g) + up(1.25f) + d * -.1f, p1 = u - n * (.72f * g) + up(.12f) + d * -.1f;
       streak(p0, mix3(p0, p1, s), {1.f, .55f, .25f}, .085f, 1.5f * fade), streak(p0, mix3(p0, p1, s), {1, 1, 1}, .030f, 1.8f * fade);
@@ -722,6 +903,63 @@ static void sceneFinale() {
     smoke(cine.shot.at + V3{rnd(-2.2f, 2.2f), rnd(1.0f, 2.2f), rnd(-1.2f, 1.f)}, {rnd(-.12f, .12f), rnd(-.45f, -.2f), 0}, {.20f, .17f, .19f}, rnd(.012f, .030f), 0, rnd(1.6f, 2.6f), .9f);
 }
 
+// ---------------------------------------------------------------- 함정이 터지는 장면: 처형한 사람의 본체 하나가 함께 사라진다
+/** id = 처형된 함정, 처형한 말, 함께 사라질 본체 */
+static void sceneSprung() {
+  float t = cine.t, H = S_HIT, B = cine.beat, after = fmaxf(0, t - B);
+  V3 u = who(0), a = cine.n > 1 ? who(1) : u + V3{0, 0, 1}, v = cine.n > 2 ? who(2) : u, d = norm(u - a), n = {d.z, 0, -d.x}, gold = {1.f, .74f, .28f};
+  if (n.z < 0) n = n * -1;
+  auto log = [](float x, float y, float k) { return expf(mixf(logf(x), logf(y), k)); };
+  float in = ease(seg(H + .42f, B - .22f)), strike = seg(H - .30f, H), back = ease(seg(H + .05f, H + .6f)), hop = hump(in);
+  cine.shot = {mix3((a + u) * .5f + up(.55f), v + up(.66f), in), log(4.6f - .5f * seg(0, H), 4.3f - .5f * seg(B, cine.end), in) * (1 + .55f * hop), mixf(atan2f(n.x, n.z) * .8f, cine.side * (.40f - .25f * seg(B, cine.end)), in), mixf(.20f, .20f, in) + .30f * hop};
+  if (cine.n > 1) {
+    Act& w = act[cine.id[1]];
+    float s = strike * strike * strike * (1 - back), rec = hump(seg(H + .1f, H + .7f));
+    w.off = d * (.46f * s - .14f * rec) + up(.14f * hump(strike)), w.leanX = d.z * (.38f * s - .25f * rec), w.leanZ = -d.x * (.38f * s - .25f * rec), w.glow = 1.1f * strike * (1 - back);
+  }
+  // 1) 칼이 닿자 함정이 이빨을 드러낸다
+  float cutA = t - H, fade = cutA > 0 ? expf(-cutA * 5.f) : 0, snap = 1 - powf(1 - clampf((cutA - .06f) / .14f, 0, 1), 3);
+  if (cutA > 0) {
+    V3 p0 = u + n * .72f + up(1.25f) - d * .1f, p1 = u - n * .72f + up(.12f) - d * .1f;
+    streak(p0, mix3(p0, p1, seg(H, H + .12f)), {1.f, .55f, .25f}, .085f, 1.5f * fade), streak(p0, mix3(p0, p1, seg(H, H + .12f)), {1, 1, 1}, .030f, 1.7f * fade);
+  }
+  if (once(10, H)) cine.shake = .15f, wave(u, {1.f, .42f, .14f}, .7f, 2.2f), sparks(u + up(.65f), {1.f, .60f, .24f}, 44, 2.7f, 2.4f, .05f);
+  if (once(11, H + .16f)) cine.shake = .15f, wave(u, TRAPC, .8f, 2.6f), sparks(u + up(.5f), TRAPC, 54, 2.6f, 2.8f, .05f), dust(u, 14, .5f, .6f);
+  float die = seg(H + .35f, H + 1.15f);
+  act[cine.id[0]].dis = 1.2f * die, act[cine.id[0]].glow = 1.4f * fade, act[cine.id[0]].tag = 1 - die;
+  fangs(u, .66f, 11, .70f, seg(H - .02f, H + .08f) * (1 - ease(seg(H + .7f, H + 1.2f))), .95f - 1.28f * snap, 1.1f, 0, .15f);
+  decal(u + up(.013f), 1.35f, TRAPC, 1.2f * seg(H, H + .2f) * (1 - seg(H + .8f, H + 1.3f)), 14, 1, now * .6f);
+  // 2) 핏빛 줄기가 처형한 사람의 본체까지 땅을 가르며 달려간다
+  float run = ease(seg(H + .30f, B - .20f)), trail = 1 - seg(B, B + .5f);
+  if (run > 0 && trail > 0) {
+    V3 q = mix3(u, v, run), L = v - u;
+    int k = (int)(len(L) * 1.4f) + 2;
+    for (int i = 0; i < k; i++) {
+      float s0 = (float)i / k, s1 = (float)(i + 1) / k;
+      if (s0 < run) bolt(mix3(u, v, s0) + up(.07f), mix3(u, v, fminf(s1, run)) + up(.07f), TRAPC, .030f, (.45f + .55f * expf(-(run - s0) * 5)) * trail, i + 20);
+    }
+    beam(u + up(.03f), q + up(.03f), TRAPC, .16f, .45f * trail, 0);
+    if (run < 1) glow(q + up(.12f), .55f, TRAPC, 1.2f), glow(q + up(.12f), .2f, {1, .8f, .8f}, 1.4f), dust(q, 1, .2f, .5f), sparks(q + up(.05f), TRAPC, 2, 1.4f, 1.8f, .035f);
+  }
+  // 3) 본체의 발밑에서 이빨이 솟아 덥석 문다
+  if (cine.n > 2) {
+    Act& w = act[cine.id[2]];
+    float open = ease(seg(B - .42f, B - .06f)), bite = 1 - powf(1 - clampf((t - B) / .13f, 0, 1), 3), gone = seg(B + .30f, cine.end + .1f);
+    fangs(v, .68f, 11, .80f, open * (1 - ease(seg(cine.end, cine.end + .4f))), .98f - 1.32f * bite, .5f + 1.0f * expf(-after * 2.f), 0, .35f);
+    decal(v + up(.013f), 1.45f, TRAPC, 1.3f * open * (1 - seg(cine.end, cine.end + .4f)), 14, open, now * -.6f);
+    w.gold = seg(B - .5f, B - .1f), w.dis = 1.2f * gone, w.tag = 1 - gone, w.leanZ = .10f * open * (1 - bite) * sinf(now * 51), w.off.y = -.12f * bite, w.glow = .8f * open + 1.2f * expf(-after * 4.f) * (t > B);
+    if (t < B + .3f) crownAt(v + up(1.33f), 1.05f * seg(B - .5f, B - .15f), now * .7f);
+    else { // 금관만 떨어져 구른다
+      float s = t - B - .3f, g = fmaxf(1.33f - 3.4f * s * s, .10f + .14f * fabsf(sinf((s - .6f) * 8)) * expf(-fmaxf(0, s - .6f) * 5));
+      crownAt(v + V3{cine.side * .30f * fminf(s, 1.f), g, .62f * fminf(s, 1.f)}, 1.05f * (1 - ease(seg(cine.end, cine.end + .35f))), now * .1f + s * 2, fminf(s * 1.9f, 1.2f), cine.side * -.4f * s);
+    }
+    if (once(20, B)) cine.shake = .20f, wave(v, TRAPC, .9f, 3.0f), wave(v, {1, .75f, .7f}, .5f, 1.7f), sparks(v + up(.6f), TRAPC, 70, 3.f, 3.f, .055f), sparks(v + up(.8f), gold, 26, 1.8f, 2.4f, .04f), dust(v, 18, .5f, .65f);
+    if (t > B) streak(v, v + up(4.f), TRAPC, .42f, .6f * expf(-after * 1.7f));
+    if (gone > 0 && gone < 1) spark(v + V3{rnd(-.25f, .25f), (1 - gone) * 1.1f, rnd(-.2f, .2f)}, {rnd(-.3f, .3f), rnd(.5f, 1.4f), rnd(-.3f, .3f)}, rnd() < .6f ? TRAPC : gold, rnd(.02f, .05f), rnd(.5f, 1.2f), .2f);
+  }
+  cine.lum = mixf(1, .58f, seg(H + .1f, H + .5f) * (1 - seg(cine.end - .1f, cine.end + .4f))) + .8f * fade + (t > B ? .9f * expf(-after * 6.f) : 0);
+}
+
 /** 장면 한 걸음. stepUnits 보다 먼저 부른다 */
 static void stepCine(float dt) {
   for (Act& q : act) q = Act();
@@ -742,10 +980,21 @@ static void stepCine(float dt) {
     }
     return;
   }
+  if (cine.kind == C_SPRUNG) {
+    sceneSprung();
+    if (cine.cut && cine.peak > 0) cine.shot = was;
+    if (cine.t >= cine.beat) cine.freed = true;
+    if (cine.t >= cine.end + back) {
+      units[cine.id[0]].gone = true;
+      if (cine.n > 2) units[cine.id[2]].gone = true;
+      cine = Cine();
+    }
+    return;
+  }
   V3 col = CCOL[cine.kind];
   // 구슬: 주인공 위에 떠올라 빛나다가 터지며 스킬이 시작된다
-  bool crowd = (cine.kind == C_SMOKE || cine.kind == C_TRACK) && cine.n > 1; // 상대가 숨긴 대상: 진영 전체가 주인공
-  V3 f = crowd ? cine.mid : cine.n ? cine.kind == C_SCAN || cine.kind == C_COMPARE || cine.kind == C_SWAP ? cine.mid : who(0) : cine.kind == C_LINE ? cine.cell[0] : cine.kind == C_ZONE ? cine.cell[0] : cine.mid;
+  bool crowd = hidden(), area = cine.kind == C_ZONE || cine.kind == C_TRAPS;
+  V3 f = crowd ? cine.mid : cine.n ? cine.kind == C_SCAN || cine.kind == C_COMPARE || cine.kind == C_SWAP || cine.kind == C_MARCH ? cine.mid : who(0) : cine.kind == C_LINE || area ? cine.cell[0] : cine.mid;
   if (cine.kind == C_SHOCK && cine.n > 1) f = who(1);
   float pop = seg(.18f, .55f), dive = seg(C_ORB - .22f, C_ORB), stay = cine.kind == C_PIN && cine.t < cine.beat ? 1.f : 0.f;
   bool ride = cine.kind == C_LINE && cine.nc > 1; // 라인 스캔은 구슬이 터지지 않고 줄 위를 난다
@@ -763,7 +1012,7 @@ static void stepCine(float dt) {
   if (!ride) glow(f + up(1.15f), 1.5f, mix3(col, {1, 1, 1}, .4f), 1.3f * flash);
   // 발밑의 마법진
   float circle = seg(.35f, .95f) * (1 - seg(cine.beat + .15f, cine.beat + .65f));
-  if (cine.kind != C_LINE && cine.kind != C_BARRIER && cine.kind != C_REMOTE && cine.kind != C_ZONE && !crowd)
+  if (cine.kind != C_LINE && cine.kind != C_BARRIER && cine.kind != C_REMOTE && !area && !crowd)
     decal(f + up(.010f), cine.kind == C_SWAP ? 1.75f : 1.45f, col, .85f * circle, 14, ease(seg(.35f, .95f)), now * .55f);
   switch (cine.kind) {
     case C_SCAN: sceneScan(col); break;
@@ -779,8 +1028,12 @@ static void stepCine(float dt) {
     case C_SMOKE: sceneSmoke(); break;
     case C_TRACK: sceneTrack(col); break;
     case C_BARRIER: sceneBarrier(col); break;
+    case C_TRAPS: sceneTraps(col); break;
+    case C_GUISE: sceneGuise(col); break;
+    case C_SHIELD: sceneShield(col); break;
+    case C_MARCH: sceneMarch(col); break;
   }
-  if (cine.kind != C_ZONE && !ride) cine.shot.at.y += .42f * (1 - ease(seg(C_ORB - .1f, C_ORB + .55f))); // 처음에는 떠오른 구슬이 보이게 조금 위를 본다
+  if (!area && !ride) cine.shot.at.y += .42f * (1 - ease(seg(C_ORB - .1f, C_ORB + .55f))); // 처음에는 떠오른 구슬이 보이게 조금 위를 본다
   if (cine.cut && cine.peak > 0) cine.shot = was;
   if (cine.t >= cine.beat) cine.freed = true;
   if (cine.t >= cine.end + back) cine = Cine();

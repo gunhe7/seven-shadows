@@ -147,7 +147,7 @@ async function readLog(uid) {
 }
 // 단계 모드를 어디까지 깼는지는 전적과 같은 글에 한 줄로 끼워 둔다 (이 줄을 모르는 예전 판은 읽을 때 버린다)
 const withTrial = (p) => (p.trial ? [...p.history, { mode: 'trial', at: 0, done: p.trial, of: Rank.TRIALS }] : p.history);
-const trialIn = (rows) => rows.reduce((n, h) => (h?.mode === 'trial' && Number.isFinite(h.done) ? Math.max(n, Rank.trialFrom(h.done, !h.of)) : n), 0);
+const trialIn = (rows) => rows.reduce((n, h) => (h?.mode === 'trial' && Number.isFinite(h.done) ? Math.max(n, Rank.trialFrom(h.done, h.of || Rank.TRIALS_V1)) : n), 0);
 /** 두 곳의 전적을 시각 순서로 합친다 */
 const merge = (a, b) => [...new Map([...b, ...a].map((h) => [`${h.at}|${h.mode}`, h])).values()].sort((x, y) => y.at - x.at);
 

@@ -20,12 +20,12 @@ import './record.css';
 import './pouch.css';
 import './desk.css';
 import './coach.css';
-import { isSkill, SCENE_MS, CARD_MS } from './cine.js';
+import { hasScene, SCENE_MS, CARD_MS } from './cine.js';
 import { mountRotateNotice } from './mobile.js';
 import { AI_TUNING, CONFIG } from './config.js';
 import { createGame, randomStartUnits } from './state.js';
 import * as R from './rules.js';
-import { createAI, observe, decide, pickRealBody } from './ai.js';
+import { createAI, observe, decide, pickRealBody, pickTraps } from './ai.js';
 import { createUI } from './ui.js';
 import * as Rank from './rank.js';
 import * as Cloud from './cloud.js';
@@ -217,14 +217,22 @@ function shuffleSetup() {
   if (net) push([]);
 }
 
-function confirmSetup(ids) {
+/** 본체와 함정을 한꺼번에 정한다. 하나라도 안 되면 둘 다 정하지 않은 것으로 둔다 */
+function assign(p, { reals, traps }) {
+  const a = R.assignReal(state, p, reals);
+  const b = a.ok ? R.assignTrap(state, p, traps) : a;
+  if (!b.ok) state.real[p] = [];
+  return b;
+}
+/** picks = { reals, traps } */
+function confirmSetup(picks) {
   if (net) {
     if (net.role === 'guest') {
-      net.link.send({ t: 'assign', ids });
+      net.link.send({ t: 'assign', ...picks });
       view.locked = true;
       return ui.render();
     }
-    const res = R.assignReal(state, 0, ids);
+    const res = assign(0, picks);
     if (!res.ok) return ui.toast(res.error);
     view.locked = true;
     ui.render();
@@ -232,10 +240,11 @@ function confirmSetup(ids) {
     return maybeLaunchOnline();
   }
   const p = state.setupPlayer;
-  const res = R.assignReal(state, p, ids);
+  const res = assign(p, picks);
   if (!res.ok) return ui.toast(res.error);
   if (state.mode === 'ai') {
     R.assignReal(state, AI_PLAYER, pickRealBody(state, AI_PLAYER));
+    R.assignTrap(state, AI_PLAYER, pickTraps(state, AI_PLAYER));
     return launch();
   }
   if (p === 0) return beginSetup(1);
@@ -278,7 +287,7 @@ function startClock(extra = 0) {
 }
 
 /** 구슬 스킬 장면이 나오는 동안은 턴 시간을 쓰지 않는다. 장면은 두 사람 모두 보므로 방장이 똑같이 늘려 준다 */
-const sceneTime = (evs) => evs.filter(isSkill).length * SCENE_MS;
+const sceneTime = (evs) => evs.filter(hasScene).length * SCENE_MS;
 function extendClock(evs) {
   const more = sceneTime(evs);
   if (!more || !clock.key || clock.key !== seatKey()) return;
@@ -714,7 +723,7 @@ function startOnlineGame() {
 }
 
 function maybeLaunchOnline() {
-  if (state.real.some((r) => r.length === 0)) return;
+  if ([...state.real, ...state.trap].some((r) => r.length === 0)) return;
   const my = session;
   R.startGame(state);
   const evs = flush();
@@ -739,7 +748,7 @@ async function afterOnlineChange(evs) {
   ui.render();
   ui.playFx(evs);
   push(evs);
-  if (ACTIVE.includes(state.phase) && seatKey() !== clock.key) startClock(evs.some(isSkill) ? SCENE_MS + CARD_MS : 0);
+  if (ACTIVE.includes(state.phase) && seatKey() !== clock.key) startClock(evs.some(hasScene) ? SCENE_MS + CARD_MS : 0);
   else extendClock(evs);
   if (state.phase === 'over') return finishGame();
   if (state.phase === 'play' && seatKey() !== prevKey) ui.turnBanner(state.current);
@@ -772,7 +781,7 @@ function onHostData(m) {
       break;
     case 'assign':
       if (state.phase === 'setup') {
-        const res = R.assignReal(state, 1, m.ids);
+        const res = assign(1, m);
         reply(res);
         push([]);
         if (res.ok) maybeLaunchOnline();
@@ -870,6 +879,6 @@ async function tellAbandoned(change) {
 }
 
 // 개발 모드 전용 디버그 핸들 (빌드 결과물에는 포함되지 않음)
-if (import.meta.env.DEV) window.__fs = { trial: () => trial, startTrial, rank: Rank, stages: STAGES, state: () => state, render: () => ui.render(), net: () => net, fx: (evs) => ui.playFx(evs), act: (a) => act(a) };
+if (import.meta.env.DEV) window.__fs = { trial: () => trial, startTrial, startMode, rank: Rank, stages: STAGES, state: () => state, render: () => ui.render(), net: () => net, fx: (evs) => ui.playFx(evs), act: (a) => act(a) };
 
 mountRotateNotice();

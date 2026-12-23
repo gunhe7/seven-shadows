@@ -35,8 +35,8 @@ const unit = (id, pair) => `<b class="rec-unit">${id}</b>${pair ? josa(id, pair)
 const cell = (t, pair) => `<b class="rec-cell">${String(t).replace(/[[\]]/g, '')}</b>${pair ? josa(t, pair) : ''}`;
 const list = (ids, pair) => ids.map((id, i) => unit(id, i === ids.length - 1 ? pair : '')).join(', ');
 const path = (from, to) => `<span class="rec-path">${cell(from)}${ICONS.arrow()}${cell(to)}</span>`;
-/** 결과 표. kind: yes = 찾았다 / no = 없다 / info = 알려 준 것 / hid = 나는 볼 수 없다 / veil = 내 연막에 상대가 속았다 */
-const RES_ICON = { yes: 'crown', no: 'close', info: 'eye', hid: 'lock', veil: 'smoke' };
+/** 결과 표. kind: yes = 찾았다 / no = 없다 / info = 알려 준 것 / hid = 나는 볼 수 없다 / veil / bait = 내 연막 / 위장에 상대가 속았다 / trap = 함정 */
+const RES_ICON = { yes: 'crown', no: 'close', info: 'eye', hid: 'lock', veil: 'smoke', bait: 'mask', trap: 'trap' };
 const result = (kind, text, note = '') => `<div class="rec-res ${kind}">${ICONS[RES_ICON[kind]]()}<b>${text}</b>${note ? `<small>${note}</small>` : ''}</div>`;
 
 /** 정보 구슬로 무엇을 했는지 한 문장 (foe = 살핌을 당한 쪽의 "내" / "컴퓨터의" / "상대의") */
@@ -56,7 +56,9 @@ function looked(t, d, foe) {
     case 'chain':
       return `${foe} 말 ${unit(ids[0], '과/와')} 맞닿은 말들 가운데 본체가 있는지 살폈습니다.`;
     case 'pinpoint':
-      return `${foe} 말 ${unit(ids[0], '이/가')} 본체인지 확인했습니다.`;
+      return `${foe} 말 ${unit(ids[0], '의')} 정체를 확인했습니다.`;
+    case 'trapScan':
+      return `${cell(String(d.label).split(' ')[0])} 주변에 ${foe} 함정이 있는지 살폈습니다.`;
   }
   return '상대 말을 살폈습니다.';
 }
@@ -65,14 +67,17 @@ function looked(t, d, foe) {
 function secret(e, p) {
   const t = p.text;
   if (p.kind === 'veil') return ['veil', '연막에 속았습니다', `${t}${josa(t, '이/가')} 분신으로 보임`];
+  if (p.kind === 'bait') return ['bait', '위장에 속았습니다', `${t}${josa(t, '이/가')} 본체로 보임`];
   if (e.type === 'swap') {
     const said = p.kind === 'real' ? '진짜로 바꿨습니다' : '바꾸는 척만 했습니다';
     return [p.kind === 'real' ? 'yes' : 'no', said, t.startsWith('표식') ? '추적 표식이 알려 줌' : ''];
   }
   if (e.card === 'smoke') return ['info', `숨긴 말 ${t.replace('대상 ', '')}`];
+  if (e.card === 'disguise') return ['info', `꾸민 분신 ${t.replace('대상 ', '')}`];
   if (e.card === 'tracker') return ['info', `표식을 붙인 말 ${t.replace('대상 ', '')}`];
-  if (e.card === 'pinpoint') return [p.kind === 'hit' ? 'yes' : 'no', p.kind === 'hit' ? '본체가 맞습니다' : '본체가 아닙니다'];
-  if (e.card === 'compare') return ['info', t.startsWith('같음') ? '정체가 같습니다' : '정체가 다릅니다', t.startsWith('같음') ? '둘 다 본체이거나 둘 다 분신' : '둘 중 하나만 본체'];
+  if (e.card === 'pinpoint') return p.kind === 'trap' ? ['trap', '함정입니다', '처형 금지'] : [p.kind === 'hit' ? 'yes' : 'no', p.kind === 'hit' ? '본체입니다' : '분신입니다'];
+  if (e.card === 'trapScan') return p.kind === 'trap' ? ['trap', '함정이 있습니다'] : ['no', '함정이 없습니다'];
+  if (e.card === 'compare') return ['info', t.startsWith('같음') ? '정체가 같습니다' : '정체가 다릅니다', t.startsWith('같음') ? '둘 다 본체, 둘 다 함정, 둘 다 분신 중 하나' : '본체, 함정, 분신 중 서로 다른 것'];
   return [p.kind === 'hit' ? 'yes' : p.kind === 'miss' ? 'no' : 'info', t];
 }
 
@@ -155,16 +160,27 @@ export function recordHTML(s, { me, vw, seen = Infinity, fmt = (t) => t }) {
         return void push(e, { pic: orb(e.card, 'big'), title: def.name, tag: '사용', text: `${W} 말 ${unit(d.a, '과/와')} ${unit(d.b, '을/를')} 골랐습니다. 두 말의 정체가 바뀌었을 수 있습니다.`, more: open || result('hid', '진짜로 바꿨는지는 비밀입니다') });
       case 'card': {
         const text = {
-          shockwave: () => `${W} ${F} 말 ${unit(d.unit, '을/를')} 날려 보냈습니다. ${d.from ? path(d.from, d.dest) : ''}`,
+          shockwave: () => d.caught ? `${W} ${F} 말 ${unit(d.unit, '을/를')} 밀었지만 꿈쩍도 하지 않았습니다.` : `${W} ${F} 말 ${unit(d.unit, '을/를')} 날려 보냈습니다. ${d.from ? path(d.from, d.dest) : ''}`,
           smoke: () => `${W} 자기 말 하나를 숨겼습니다. <b>${d.until}턴</b>이 끝날 때까지 스캔해도 분신으로 보여 본체인지 알 수 없습니다.`,
           tracker: () => `${W} ${F} 말 하나에 몰래 표식을 붙였습니다. <b>${d.until}턴</b>이 끝날 때까지 그 말이 치환되면 진짜로 바꿨는지 압니다.`,
+          disguise: () => `${W} 자기 분신 하나를 본체처럼 꾸몄습니다. <b>${d.until}턴</b>이 끝날 때까지 스캔하면 본체로 보입니다.`,
+          shield: () => `${W} ${unit(d.unit, '을/를')} 보호막으로 감쌌습니다. <b>${d.until}턴</b>이 끝날 때까지 처형할 수 없습니다.`,
+          march: () => `${W} 말 ${d.moves.length}개를 한 칸씩 옮겼습니다.<span class="rec-march">${d.moves.map((m) => `<span>${unit(m.unit)} ${path(coordLabel(...m.from), coordLabel(...m.to))}</span>`).join('')}</span>`,
           barrier: () => `${W} ${cell(coordLabel(d.r, d.c))}${d.r2 !== undefined ? `, ${cell(coordLabel(d.r2, d.c2))}` : ''} 칸을 막았습니다. <b>${d.until}턴</b>이 끝날 때까지 아무도 들어갈 수 없습니다.`,
         }[e.card];
         if (!def || !text) return void push(e, { pic: seal('scroll'), title: fmt(e.text), cls: 'slim' });
-        const hid = e.card === 'smoke' || e.card === 'tracker' ? result('hid', '어느 말인지는 비밀입니다') : '';
-        return void push(e, { pic: orb(e.card, 'big'), title: def.name, tag: '사용', text: text(), more: open || hid });
+        const hid = ['smoke', 'tracker', 'disguise'].includes(e.card) ? result('hid', '어느 말인지는 비밀입니다') : '';
+        const seen = d.caught ? result('trap', `${d.unit}${josa(d.unit, '은/는')} 함정입니다`, '모두에게 드러남') : '';
+        return void push(e, { pic: orb(e.card, 'big'), title: def.name, tag: '사용', text: text(), more: seen || open || hid });
       }
       case 'execute':
+        if (d.role === 'trap')
+          return void push(e, {
+            pic: seal('trap', 'blood'), title: '함정에 걸림',
+            text: `${W} 쓰러뜨린 ${unit(d.target, '은/는')} <b class="gold">함정</b>이었습니다! 차례가 바로 끝납니다.`,
+            more: `${result('trap', `본체 ${d.lost}${josa(d.lost, '이/가')} 함께 사라짐`)}<div class="rec-left"><span>${who(e.player, '의')} 남은 본체 <b>${d.mineLeft}</b></span><span>${who(e.player, '의')} 처형 기회 <b>${d.chances}</b></span></div>`,
+            cls: 'miss sprung',
+          });
         return void push(e, {
           pic: seal('execute', d.hit ? 'blood' : 'ash'), title: d.hit ? '처형 성공' : '처형 실패',
           text: d.hit ? `${W} ${unit(d.target, '을/를')} 쓰러뜨렸습니다. <b class="gold">본체</b>였습니다!` : `${W} 쓰러뜨린 ${unit(d.target, '은/는')} <b>분신</b>이었습니다. 차례가 바로 끝납니다.`,
@@ -174,7 +190,7 @@ export function recordHTML(s, { me, vw, seen = Infinity, fmt = (t) => t }) {
       case 'gameOver':
         return void push(e, {
           pic: seal('crown', 'gold'), title: `${nm(e.player) === '나' ? '나의' : nm(e.player)} 승리`,
-          text: d.reason === 'surrender' ? `${who(1 - e.player, '이/가')} 항복했습니다.` : d.reason === 'chances' ? `${who(1 - e.player, '이/가')} 남은 처형 기회로는 더 이길 수 없습니다.` : `${who(1 - e.player, '의')} 본체를 모두 쓰러뜨렸습니다.`,
+          text: d.reason === 'surrender' ? `${who(1 - e.player, '이/가')} 항복했습니다.` : d.reason === 'chances' ? `${who(1 - e.player, '이/가')} 남은 처형 기회로는 더 이길 수 없습니다.` : d.reason === 'trap' ? `${who(1 - e.player, '이/가')} 함정에 걸려 본체를 모두 잃었습니다.` : `${who(1 - e.player, '의')} 본체를 모두 쓰러뜨렸습니다.`,
           cls: 'win',
         });
     }
@@ -182,4 +198,4 @@ export function recordHTML(s, { me, vw, seen = Infinity, fmt = (t) => t }) {
   });
   return out.join('');
 }
-export const isInfo = (t) => INFO_TYPES.has(t);
+

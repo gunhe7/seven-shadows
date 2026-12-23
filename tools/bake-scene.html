@@ -74,7 +74,6 @@ const scenes = {
   wheel: () => program(HEAD({ STEPS: 130, BOUNCES: 5, CLEAR: 'true', CLAMP: '14.', INFO: 'false', WHEEL: 1 }) + core + hood + hall),
   rank: () => program(HEAD({ STEPS: 130, BOUNCES: 5, CLEAR: 'true', CLAMP: '12.', INFO: 'false' }) + core + hood + rank),
   pouch: () => program(HEAD({ STEPS: 230, BOUNCES: 5, CLEAR: 'true', CLAMP: '9.', INFO: 'false', MASK: 0 }) + core + pouch),
-  pouchMask: () => program(HEAD({ STEPS: 230, BOUNCES: 1, CLEAR: 'true', CLAMP: '9.', INFO: 'true', MASK: 1 }) + core + pouch),
 };
 for (let i = 0; i < 6; i++) scenes['kit' + i] = () => program(HEAD({ STEPS: i === 3 ? 170 : 130, BOUNCES: 6, CLEAR: 'true', CLAMP: '9.', INFO: 'false', PART: i, [i === 3 ? 'UPRIGHT' : 'ORTHO']: 1 }) + core + (i === 3 ? hood : '') + kit);
 const SHOTS = {
@@ -90,18 +89,8 @@ const SHOTS = {
 ['depth', 'normal', 'albedo'].forEach((n, part) => (SHOTS[n] = { ...SHOTS.bare, scene: 'info', w: 1280, h: 705, part, raw: true, denoise: 0 }));
 for (let i = 0; i < 9; i++) SHOTS['rank' + i] = { scene: 'rank', w: 640, h: 640, eye: [0, 0.05, 7.2], at: [0, 0, 0], fov: [0.2, 0.232, 0.255, 0.275, 0.28, 0.282, 0.3, 0.315, 0.2][i], shift: [0, 0], lens: [0, 7], bloom: 0.42, exp: 1.12, tier: i, clear: true };
 
-// 구슬 주머니: 벌어지는 동작을 한 장씩 (벌어짐, 키, 비틀림, 속빛). 게임 방법 그림(bake-guide.html)이 tools/scene/pouch.webp 의 마지막 열린 장을 쓴다
-const POUCH = [
-  [0.3, 1, 0, 0], [0.26, 0.975, -0.03, 0.02], [0.18, 0.935, -0.07, 0.08], [0.16, 0.92, -0.05, 0.2],
-  [0.3, 0.965, 0.01, 0.4], [0.52, 1.03, 0.06, 0.7], [0.76, 1.075, 0.08, 0.95], [0.95, 1.07, 0.06, 1.1],
-  [1.02, 1.03, 0.02, 1.15], [1, 1, -0.01, 1.1], [0.96, 0.99, -0.02, 1], [0.84, 0.985, -0.02, 0.8],
-  [0.68, 0.985, -0.01, 0.55], [0.52, 0.99, 0, 0.32], [0.4, 0.997, 0.01, 0.14], [0.33, 1.002, 0.005, 0.04],
-];
-POUCH.forEach((p, i) => {
-  const s = { w: 640, h: 440, eye: [0, 2.95, 7.6], at: [0, 0.69, 0], fov: 0.343, shift: [0, 0], lens: [0, 7], bloom: 0.34, exp: 1.12, clear: true, p, orbs: true };
-  SHOTS['pouch' + i] = { ...s, scene: 'pouch' };
-  SHOTS['mask' + i] = { ...s, scene: 'pouchMask', part: 2, raw: true, denoise: 0 };
-});
+// 활짝 열린 구슬 주머니 (p = 벌어짐, 키, 비틀림, 속빛). 게임 방법 그림(bake-guide.html)이 tools/scene/pouch.webp 로 쓴다
+SHOTS.pouch = { w: 640, h: 440, eye: [0, 2.95, 7.6], at: [0, 0.69, 0], fov: 0.343, shift: [0, 0], lens: [0, 7], bloom: 0.34, exp: 1.12, clear: true, p: [1, 1, -0.01, 1.1], orbs: true, scene: 'pouch' };
 // 화면 부품 (scene/kit.glsl). 크기는 화면 px 의 2 배로 굽는다. TILT = 내려다보는 기울기
 const TILT = 0.42;
 const ONE = 50; // 장면의 1.0 = 화면 50px
@@ -139,6 +128,8 @@ const hexShot = (kind, c = VIOL, w = 52, h = 58, R = 0.45, y = -0.1) => flat(w, 
 [[0], [1, SAPH], [1, RUBY], [1, [[0.8, 0.5, 0.1], [1, 0.85, 0.45]]], [2, [[0.95, 0.2, 0.012], [1, 0.42, 0.05]]], [3]].forEach((a, i) => (SHOTS['kit-hex' + i] = hexShot(...a)));
 SHOTS['kit-token0'] = hexShot(4, VIOL, 72, 82, 0.655, -0.06);
 SHOTS['kit-token1'] = hexShot(5, AMBER, 72, 82, 0.655, -0.06);
+SHOTS['kit-trap0'] = hexShot(6, RUBY, 72, 82, 0.655, -0.06);
+SHOTS['kit-trap1'] = hexShot(7, [[0.3, 0.01, 0.022], RUBY[1]], 72, 82, 0.655, -0.06);
 const small = (kind, off, c, w = 52, o = {}) => flat(w, w, { scene: 'kit2', eye: [0, view(9)[1] + (o.y || 0), view(9)[2]], at: [0, o.y || 0, 0], p: [kind, off, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], tint: c[0], hot: c[1], bloom: 0.12, ...o });
 [[0, 0, SAPH], [0, 0, RUBY], [0, 1, VIOL], [1, 0, SAPH], [1, 0, RUBY], [1, 1, VIOL]].forEach((a, i) => (SHOTS['kit-pip' + i] = small(...a, 52, a[0] ? { fov: 0.46, y: 0.03 } : { fov: 0.53, y: 0.045 })));
 SHOTS['kit-icon0'] = small(2, 0, RUBY, 56, { fov: 0.5 });
@@ -155,7 +146,7 @@ LOCK.forEach((p, i) => (SHOTS['kit-lock' + i] = flat(150, 150, { w: 480, h: 480,
 let orbsTex = null;
 async function orbs() {
   if (orbsTex) return orbsTex;
-  const i = Object.assign(new Image(), { src: '/assets/orbs-glass.webp' });
+  const i = Object.assign(new Image(), { src: '/assets/orbs-17.webp' });
   await i.decode();
   orbsTex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, orbsTex);
@@ -164,7 +155,7 @@ async function orbs() {
   return orbsTex;
 }
 
-const LIGHT = { hall: [0.52, 15, 78, 9, 5, 1.8, 0.0022, 0.95], rank: [1, 1, 1, 1, 1, 1, 0, 1], pouch: [1, 1, 1, 1, 1, 1, 0, 1], pouchMask: [1, 1, 1, 1, 1, 1, 0, 1] };
+const LIGHT = { hall: [0.52, 15, 78, 9, 5, 1.8, 0.0022, 0.95], rank: [1, 1, 1, 1, 1, 1, 0, 1], pouch: [1, 1, 1, 1, 1, 1, 0, 1] };
 for (let i = 0; i < 6; i++) LIGHT['kit' + i] = LIGHT.pouch;
 // 창이 가려져도 느려지지 않는 쉼표 (setTimeout 은 가려진 창에서 1초로 늦춰진다)
 const tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => (c.port1.close(), r()); c.port2.postMessage(0); });
@@ -264,33 +255,15 @@ window.bake = async (name, spp = 64, k = 1, over = {}) => {
   window.shot = out;
   return `${name} ${w}x${h} ${spp}spp compile ${(compiled / 1000).toFixed(1)}s total ${((performance.now() - t0) / 1000).toFixed(1)}s err ${gl.getError()}`;
 };
-/** 주머니 16장을 4 x 4 로 모은다: window.sheet = 그림, window.front = 솟는 구슬보다 앞에 있는 곳(알파) */
-window.bakePouch = async (spp = 96, k = 1, from = 0, to = POUCH.length) => {
-  const t0 = performance.now();
-  const [W, H] = [640 * k, 440 * k].map(Math.round);
-  const make = () => Object.assign(document.createElement('canvas'), { width: W * 4, height: H * 4 });
-  window.sheet ||= make();
-  window.front ||= make();
-  for (let i = from; i < to; i++) {
-    const at = [(i % 4) * W, Math.floor(i / 4) * H];
-    await window.bake('pouch' + i, spp, k);
-    window.sheet.getContext('2d').drawImage(window.shot, ...at);
-    await window.bake('mask' + i, 12, k);
-    const c = window.shot.getContext('2d');
-    const d = c.getImageData(0, 0, W, H);
-    for (let j = 0; j < d.data.length; j += 4) (d.data[j + 3] = d.data[j]), (d.data[j] = d.data[j + 1] = d.data[j + 2] = 0);
-    window.front.getContext('2d').putImageData(d, ...at);
-  }
-  for (const [id, c] of [['sheet', window.sheet], ['front', window.front]]) {
-    // 게임에 넣을 크기 (한 장 480 x 330)
-    const o = document.getElementById(id) || document.body.appendChild(Object.assign(document.createElement('canvas'), { id, width: 1920 * k, height: 1320 * k }));
-    const q = o.getContext('2d');
-    q.imageSmoothingQuality = 'high';
-    q.clearRect(0, 0, o.width, o.height);
-    q.drawImage(c, 0, 0, o.width, o.height);
-    o.style.display = 'none';
-  }
-  return `pouch ${from}-${to} ${spp}spp ${((performance.now() - t0) / 1000).toFixed(1)}s`;
+/** 주머니를 구워 게임 방법 그림에 넣을 크기(480 x 330)로 줄인다: #sheet */
+window.bakePouch = async (spp = 160) => {
+  const said = await window.bake('pouch', spp);
+  const o = Object.assign(canvas(480, 330), { id: 'sheet' });
+  const q = o.getContext('2d');
+  q.imageSmoothingQuality = 'high';
+  q.drawImage(window.shot, 0, 0, 480, 330);
+  document.body.append(o);
+  return said;
 };
 const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 /** 작게 쓰는 그림은 여러 번에 나눠 곱게 줄인다 */
@@ -310,7 +283,8 @@ const KIT = {
   plates: Object.fromEntries(['stone', 'stone-hot', 'amber', 'red', 'violet', 'gold', 'plate-blue', 'plate-red', 'tag-tier', 'tag-live', 'tag-red', 'tag-blue', 'tag-gold', 'tag-dark'].map((n) => ['kit-' + n, [['kit-' + n]]])),
   hex: { 'kit-hex': [[0, 1, 2, 3, 4, 5].map((i) => 'kit-hex' + i)], 'kit-hex-s': [[0, 1, 2, 3, 4, 5].map((i) => 'kit-hex' + i), [52, 58]], 'kit-token': [['kit-token0', 'kit-token1']] },
   small: { 'kit-pips': [[0, 1, 2, 3, 4, 5].map((i) => 'kit-pip' + i), [64, 64]], 'kit-icons': [[0, 1, 2].map((i) => 'kit-icon' + i), [88, 88]] },
-  lock: { 'kit-lock': [LOCK.map((_, i) => 'kit-lock' + i), [240, 240]] },
+  trap: { 'kit-trap': [['kit-trap0', 'kit-trap1']] },
+        lock: { 'kit-lock': [LOCK.map((_, i) => 'kit-lock' + i), [240, 240]] },
   seal: { 'kit-seal': [['kit-seal0', 'kit-seal1']], 'kit-chain': [['kit-chain0']], 'kit-arrow': [['kit-arrow0']] },
   hero: { 'kit-hero-blue': [['kit-hero0']], 'kit-hero-red': [['kit-hero1']] },
 };

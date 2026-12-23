@@ -13,9 +13,9 @@
 
 namespace wh {
 enum Uni {
-  U_VP, U_Turn, U_View, U_Eye, U_Key, U_D, U_Time, U_Sweep, U_Alpha, U_Run, U_Ring, U_Glow, U_Lit, U_Tag, U_Hub, U_Tex, U_Pos, U_A, U_B, U_Type, U_Tile, U_Lin, U_Sign, U_Dim, U_Gray, U_Bag, U_Hole, U_Hi = U_Hole + 7, U_Col = U_Hi + 7, U_COUNT = U_Col + 7
+  U_VP, U_Turn, U_View, U_Eye, U_Key, U_D, U_Time, U_Sweep, U_Alpha, U_Run, U_Ring, U_Glow, U_Lit, U_Tag, U_Hub, U_Tex, U_Pos, U_A, U_B, U_Type, U_Tile, U_Lin, U_Sign, U_Dim, U_Gray, U_Bag, U_Heap, U_Hole, U_Hi = U_Hole + 7, U_Col = U_Hi + 7, U_COUNT = U_Col + 7
 };
-static const char* const UNAME[] = {"uVP", "uTurn", "uView", "uEye", "uKey", "uD", "uTime", "uSweep", "uAlpha", "uRun", "uRing", "uGlow", "uLit", "uTag", "uHub", "uTex", "uPos", "uA", "uB", "uType", "uTile", "uLin", "uSign", "uDim", "uGray", "uBag"};
+static const char* const UNAME[] = {"uVP", "uTurn", "uView", "uEye", "uKey", "uD", "uTime", "uSweep", "uAlpha", "uRun", "uRing", "uGlow", "uLit", "uTag", "uHub", "uTex", "uPos", "uA", "uB", "uType", "uTile", "uLin", "uSign", "uDim", "uGray", "uBag", "uHeap"};
 struct Prog {
   int id = 0, u[U_COUNT];
   void make(const char* vs, const char* fs) {
@@ -183,7 +183,7 @@ static Gone gone[4];
 static int nGone = 0;
 struct Claw { float ext = .3f, open = .3f, twist = 0; };
 static Claw claws[HOLES];
-static float hi[HOLES][4], hiT[HOLES][4], tint[16][3];
+static float hi[HOLES][4], hiT[HOLES][4], tint[20][3];
 static float spin = 0, spinFrom = 0, spinTo = 0, spinT = 1, spinDur = .9f, spinWait = 0, flare = 0;
 static float lit = 0, litT = 0, live = 0, now = 0;
 static int liveHole = -1, seatHole = -1;

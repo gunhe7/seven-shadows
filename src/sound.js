@@ -447,7 +447,7 @@ const SFX = {
 // -- 구슬 스킬 장면 -------------------------------------
 // 시각은 모두 장면이 시작한 때부터의 초. 0.95 = 구슬이 터지는 순간, BEAT = 결과가 드러나는 순간 (cpp/cine.hpp 의 C_ORB, CBEAT 와 같은 값)
 const ORB_AT = 0.95;
-const BEAT = { scan: 2.25, lineScan: 2.45, zoneScan: 2.2, sonar: 2.5, compare: 2.15, chain: 2.15, pinpoint: 2.35, swap: 2.45, remoteSwap: 2.8, shockwave: 2.15, smoke: 1.95, tracker: 1.45, barrier: 1.6 };
+const BEAT = { scan: 2.25, lineScan: 2.45, zoneScan: 2.2, sonar: 2.5, compare: 2.15, chain: 2.15, pinpoint: 2.35, swap: 2.45, remoteSwap: 2.8, shockwave: 2.15, smoke: 1.95, tracker: 1.45, barrier: 1.6, trapScan: 2.15, disguise: 2.15, shield: 1.85, march: 2.2 };
 /** 결과: 찾음 = 금빛 화음, 없음 = 식은 두 음, 모름 = 구슬 하나의 맑은 울림 */
 function verdictSound(c, at, res) {
   if (res > 0) {
@@ -468,7 +468,61 @@ function zap(c, at, vol = 0.2, pan = 0) {
   noise(c, { dur: 0.09, vol, type: 'highpass', freq: 3200, to: 1500, at, attack: 0.001, pan, rev: 0.25 });
   tone(c, { freq: 1900 + Math.random() * 900, to: 160, dur: 0.11, type: 'sawtooth', vol: vol * 0.45, at, attack: 0.001, pan, rev: 0.2 });
 }
+/** 쇠이빨이 맞물리는 소리 */
+function jaws(c, at, vol = 1) {
+  boom(c, { at, vol: 0.85 * vol, low: 34, dur: 0.75, rev: 0.4 });
+  noise(c, { dur: 0.05, vol: 0.45 * vol, type: 'highpass', freq: 2400, at, attack: 0.001, rev: 0.25 });
+  for (const [i, base] of [820, 1130, 1490, 640].entries()) clink(c, { base, vol: (0.26 - i * 0.04) * vol, dur: 1.5 - i * 0.2, at: at + i * 0.011, hit: 0.35 - i * 0.07 });
+  tone(c, { freq: 88, to: 41, dur: 0.5, type: 'sawtooth', vol: 0.12 * vol, at, attack: 0.002, rev: 0.3 });
+}
+/** 함정이 드러났을 때의 어두운 화음 */
+const dread = (c, at) => {
+  brass(c, [N.D3, N.F3, N.A3 * 0.944, N.D4], { dur: 1.3, vol: 0.06, at, bright: 1500, rev: 0.5 });
+  noise(c, { dur: 0.9, vol: 0.1, type: 'lowpass', freq: 1300, to: 220, at, rev: 0.45 });
+};
 const SKILL = {
+  // 땅이 울리고, 쇠이빨이 하나씩 솟아 떨다가: 있으면 덥석, 없으면 바스러진다
+  trapScan: (c, B, res) => {
+    noise(c, { dur: B - ORB_AT, vol: 0.2, type: 'lowpass', freq: 160, to: 520, at: ORB_AT, attack: 0.25, rev: 0.4 });
+    for (let i = 0; i < 9; i++) clink(c, { base: 700 + ((i * 337) % 620), vol: 0.075, dur: 0.4, at: ORB_AT + 0.06 + i * 0.062, hit: 0.14, pan: ((i * 0.618) % 1) * 1.4 - 0.7 });
+    tone(c, { freq: 210, to: 640, dur: 0.5, type: 'sawtooth', vol: 0.03, at: B - 0.52, attack: 0.3, rev: 0.4 });
+    for (let i = 0; i < 6; i++) clink(c, { base: 1500 + i * 60, vol: 0.03 + i * 0.006, dur: 0.12, at: B - 0.44 + i * 0.07, hit: 0.05, pan: i % 2 ? 0.5 : -0.5 });
+    if (res > 0) jaws(c, B), dread(c, B + 0.05);
+    else if (res === 0) for (let i = 0; i < 7; i++) noise(c, { dur: 0.22, vol: 0.13, type: 'lowpass', freq: 1500 - i * 120, to: 240, at: B + i * 0.07, attack: 0.004, pan: i % 2 ? 0.45 : -0.45, rev: 0.3 });
+  },
+  // 비단이 감기는 소리와 반짝이는 가락, 가짜 금관이 내려앉는다
+  disguise: (c, B) => {
+    for (let i = 0; i < 4; i++) noise(c, { dur: 0.42, vol: 0.13, freq: 1400 + i * 420, to: 3000 + i * 500, q: 1.4, at: ORB_AT + i * 0.24, attack: 0.18, pan: i % 2 ? 0.55 : -0.55, panTo: i % 2 ? -0.55 : 0.55, rev: 0.4 });
+    [N.D5, N.F5, N.A5, N.D6, N.E6, N.A6].forEach((f, i) => bell(c, f, { dur: 0.9, vol: 0.042, at: ORB_AT + 0.1 + i * 0.17, pan: i % 2 ? 0.4 : -0.4, rev: 0.6 }));
+    clink(c, { base: 2100, vol: 0.13, dur: 1.1, at: B, hit: 0.14 });
+    [N.D5, N.Fs4 * 2, N.A5, N.Bb4 * 2].forEach((f, i) => bell(c, f, { dur: 1.5, vol: 0.05, at: B + 0.03 + i * 0.05, rev: 0.65 })); // 어딘가 어긋난 화음: 가짜다
+  },
+  // 빛 조각이 모여 유리 막이 된다
+  shield: (c, B) => {
+    for (let i = 0; i < 11; i++) {
+      const at = ORB_AT - 0.1 + i * 0.075;
+      bell(c, 900 * 1.09 ** i, { dur: 0.45, vol: 0.036, at, pan: ((i * 0.618) % 1) * 1.6 - 0.8, rev: 0.5 });
+      noise(c, { dur: 0.12, vol: 0.05, type: 'highpass', freq: 4200, at, attack: 0.03, rev: 0.4 });
+    }
+    riser(c, { dur: 0.6, vol: 0.13, at: B - 0.6, from: 260, to: 4600 });
+    boom(c, { at: B, vol: 0.7, low: 48, dur: 0.8, rev: 0.5 });
+    [N.D5, N.A5, N.D6, N.A6].forEach((f, i) => bell(c, f, { dur: 1.9, vol: 0.062, at: B + i * 0.02, rev: 0.7 }));
+    tone(c, { freq: 330, to: 294, dur: 1.2, type: 'sine', vol: 0.12, at: B, attack: 0.02, rev: 0.6 });
+  },
+  // 뿔피리 한 번, 말마다 두 걸음
+  march: (c, B, res, n = 3) => {
+    brass(c, [N.D3, N.A3], { dur: 0.6, vol: 0.06, at: 0.62, bright: 1500, rev: 0.45 });
+    brass(c, [N.A3, N.D4], { dur: 0.8, vol: 0.055, at: 0.92, bright: 1900, rev: 0.45 });
+    for (let j = 0; j < n; j++)
+      for (let k = 1; k <= 2; k++) {
+        const at = ORB_AT + 0.02 + j * 0.24 + k * 0.28;
+        const pan = (j - (n - 1) / 2) * 0.5;
+        boom(c, { at, vol: k === 2 ? 0.5 : 0.3, low: 52 - j * 4, dur: 0.3, rev: 0.25 });
+        noise(c, { dur: 0.16, vol: 0.16, type: 'lowpass', freq: 900, to: 220, at, attack: 0.002, pan, rev: 0.25 });
+        clink(c, { base: 1250 + j * 120, vol: 0.045, dur: 0.3, at, hit: 0.1, pan });
+      }
+    brass(c, [N.D4, N.Fs4, N.A4], { dur: 0.7, vol: 0.045, at: B, bright: 2400, rev: 0.45 });
+  },
   scan: (c, B) => {
     for (let i = 0; i < 3; i++) {
       const at = ORB_AT + i * 0.33;
@@ -541,7 +595,17 @@ const SKILL = {
     tone(c, { freq: 60, to: 240, dur: 0.5, vol: 0.28, at: B - 0.45, attack: 0.3, rev: 0.5 });
     boom(c, { at: B, vol: 0.5, low: 48, dur: 0.6, rev: 0.45 });
   },
-  shockwave: (c, B) => {
+  shockwave: (c, B, res) => {
+    if (res > 0) {
+      // 함정에 부딪쳤다: 밀리는 바람 소리 대신 쇠가 울고, 이빨이 솟아 맞물린다
+      riser(c, { dur: 0.5, vol: 0.22, at: 0.72, from: 200, to: 2600 });
+      boom(c, { at: 1.23, vol: 0.9, low: 30, dur: 0.6, rev: 0.4 });
+      clink(c, { base: 540, vol: 0.34, dur: 1.6, at: 1.23, hit: 0.5 });
+      noise(c, { dur: 0.7, vol: 0.2, type: 'lowpass', freq: 300, to: 900, at: 1.4, attack: 0.3, rev: 0.35 });
+      for (let i = 0; i < 6; i++) clink(c, { base: 760 + i * 90, vol: 0.07, dur: 0.35, at: 1.46 + i * 0.075, hit: 0.12, pan: i % 2 ? 0.5 : -0.5 });
+      jaws(c, B);
+      return dread(c, B + 0.05);
+    }
     riser(c, { dur: 0.5, vol: 0.22, at: 0.72, from: 200, to: 2600 });
     boom(c, { at: 1.23, vol: 1, low: 30, dur: 1, rev: 0.45 });
     noise(c, { dur: 0.25, vol: 0.4, type: 'highpass', freq: 1800, at: 1.23, attack: 0.001, rev: 0.4 });
@@ -593,7 +657,7 @@ function onLane(play) {
     lane = null;
   }
 }
-export function skillSound(type, res = -1) {
+export function skillSound(type, res = -1, n = 1) {
   if (!SKILL[type]) return () => {};
   return onLane((c) => {
     const B = BEAT[type];
@@ -603,12 +667,30 @@ export function skillSound(type, res = -1) {
     [N.A5, N.D6, N.E6].forEach((f, i) => bell(c, f, { dur: 0.7, vol: 0.035, at: 0.28 + i * 0.09, pan: (i - 1) * 0.3 }));
     noise(c, { dur: 0.5, vol: 0.16, type: 'highpass', freq: 5200, at: ORB_AT, attack: 0.002, rev: 0.6 });
     if (type !== 'zoneScan' && type !== 'sonar') tone(c, { freq: 180, to: 70, dur: 0.35, vol: 0.32, at: ORB_AT, rev: 0.3 });
-    SKILL[type](c, B);
+    SKILL[type](c, B, res, n);
+    if (type === 'pinpoint' && res === 2) return jaws(c, B), dread(c, B + 0.05); // 함정이었다
     if (type === 'compare' && res === 0) {
       zap(c, B, 0.3);
       clink(c, { base: 2600, vol: 0.12, dur: 0.7, at: B + 0.02, hit: 0.15 });
     }
-    if (!['shockwave', 'smoke', 'tracker', 'barrier'].includes(type)) verdictSound(c, B, res);
+    if (!['shockwave', 'smoke', 'tracker', 'barrier', 'disguise', 'shield', 'march'].includes(type) && !(type === 'trapScan' && res >= 0)) verdictSound(c, B, res);
+  });
+}
+/** 함정이 터지는 장면: 칼 -> 맞물리는 이빨 -> 땅을 가르며 달려가는 핏빛 -> 본체를 무는 이빨과 떨어지는 금관 (cpp/cine.hpp 의 S_HIT, CBEAT[C_SPRUNG]) */
+export function sprungSound(mine) {
+  const [H, B] = [0.95, 2.45];
+  return onLane((c) => {
+    noise(c, { dur: 0.85, vol: 0.2, freq: 180, to: 1500, q: 1.1, attack: 0.5, rev: 0.35 });
+    noise(c, { dur: 0.3, vol: 0.32, freq: 500, to: 5200, q: 1.8, at: H - 0.27, attack: 0.2, pan: 0.6, panTo: -0.6, rev: 0.25 });
+    boom(c, { at: H, vol: 0.8, low: 36, dur: 0.5, rev: 0.35 });
+    jaws(c, H + 0.16, 0.8);
+    for (let t = H + 0.35; t < B - 0.15; t += 0.085) zap(c, t, 0.07 + 0.1 * ((t - H) / (B - H)), ((t * 7.3) % 1) * 1.4 - 0.7);
+    noise(c, { dur: B - H - 0.4, vol: 0.2, type: 'lowpass', freq: 200, to: 900, at: H + 0.35, attack: 0.5, pan: -0.5, panTo: 0.4, rev: 0.4 });
+    riser(c, { dur: 0.6, vol: 0.24, at: B - 0.6, from: 180, to: 5200 });
+    jaws(c, B, 1.1);
+    boom(c, { at: B, vol: 1, low: 28, dur: 1.3, rev: 0.6 });
+    brass(c, mine ? [N.A2, N.D3, N.F3, N.Bb3] : [N.D4, N.Fs4, N.A4, N.D5], { dur: 1.3, vol: 0.075, at: B + 0.03, bright: mine ? 1500 : 3600, rev: 0.55 });
+    for (const [i, t] of [0.72, 0.98, 1.14, 1.24].entries()) clink(c, { base: 1500 - i * 60, vol: 0.13 - i * 0.025, dur: 0.6, at: B + t, hit: 0.1 }); // 굴러떨어지는 금관
   });
 }
 

@@ -2,15 +2,16 @@
 #pragma once
 #include "wheel_shaders.hpp"
 
-/** 주머니의 겉면. uBag = 입구가 벌어진 정도(0~1), 눌린 정도, 안에서 새는 빛, 몸을 돌린 각 (앞의 문장이 보는 사람을 향하게). 같은 식이 desk.hpp 의 skin() 에도 있다 (입구 자리 계산) */
+/** 주머니의 겉면. uBag = 입구가 벌어진 정도(0~1), 눌린 정도, 안에서 새는 빛, 몸을 돌린 각 (앞의 문장이 보는 사람을 향하게). knob() = 속에 든 구슬이 천을 밀어낸 볼록한 자국 */
 #define BAG_FN R"(
 uniform vec4 uBag; const float TAU=6.2831853;
-const vec2 BA[12]=vec2[12](vec2(-.62,.0),vec2(0.,.0),vec2(.64,.0),vec2(.88,.15),vec2(.95,.41),vec2(.83,.70),vec2(.56,.95),vec2(.395,1.08),vec2(.435,1.19),vec2(.55,1.31),vec2(.67,1.39),vec2(.78,1.43));
-const vec2 BB[12]=vec2[12](vec2(-.62,.0),vec2(0.,.0),vec2(.64,.0),vec2(.89,.15),vec2(.97,.41),vec2(.87,.70),vec2(.66,.95),vec2(.545,1.08),vec2(.62,1.18),vec2(.77,1.28),vec2(.91,1.34),vec2(1.02,1.36));
+const vec2 BA[12]=vec2[12](vec2(-.62,.0),vec2(0.,.0),vec2(.66,.0),vec2(.91,.15),vec2(.985,.42),vec2(.92,.72),vec2(.72,.97),vec2(.565,1.10),vec2(.605,1.21),vec2(.70,1.32),vec2(.80,1.40),vec2(.90,1.44));
+const vec2 BB[12]=vec2[12](vec2(-.62,.0),vec2(0.,.0),vec2(.66,.0),vec2(.92,.15),vec2(1.,.42),vec2(.95,.71),vec2(.79,.96),vec2(.665,1.09),vec2(.735,1.19),vec2(.86,1.28),vec2(.98,1.34),vec2(1.08,1.36));
 vec2 prof(float v){ float x=clamp(v,0.,1.)*9.; int i=int(min(floor(x),8.)); float t=x-float(i); vec2 a=mix(BA[i],BB[i],uBag.x),b=mix(BA[i+1],BB[i+1],uBag.x),c=mix(BA[i+2],BB[i+2],uBag.x),d=mix(BA[i+3],BB[i+3],uBag.x); return .5*(2.*b+(c-a)*t+(2.*a-5.*b+4.*c-d)*t*t+(3.*b-a-3.*c+d)*t*t*t); }
 float fold(float a){ return .72*cos(a*15.+.8*sin(a*2.))+.34*cos(a*8.+1.3); }
 float ruck(float v){ float q=(v-.667)/.07, b=smoothstep(.12,.62,v), h=smoothstep(.68,1.,v); return .062*b*b*(1.-.40*exp(-q*q))+.040*h; }
-vec3 skin(float a,float v){ vec2 q=prof(v); float h=smoothstep(.68,1.,v), r=q.x+fold(a)*ruck(v)*(1.-.25*uBag.x)+.028*cos(a*5.+2.)*sin(3.14159*min(v/.6,1.)); float y=q.y+h*h*.034*cos(a*15.+.8*sin(a*2.)+1.1); r*=1.+.10*uBag.y*sin(3.14159*min(v/.75,1.)); y*=1.-.13*uBag.y; return vec3(sin(a)*r,y,cos(a)*r); }
+float knob(float a,float v){ vec2 g=vec2(a*1.4323945,(v-.045)*8.6); g.x+=.5*mod(floor(g.y),2.); vec2 f=fract(g)-.5; float d=clamp(1.-dot(f,f)*4.,0.,1.); return d*d*(3.-2.*d)*smoothstep(.05,.14,v)*smoothstep(.60,.44,v); }
+vec3 skin(float a,float v){ vec2 q=prof(v); q.x+=.040*knob(a,v); float h=smoothstep(.68,1.,v), r=q.x+fold(a)*ruck(v)*(1.-.25*uBag.x)+.028*cos(a*5.+2.)*sin(3.14159*min(v/.6,1.)); float y=q.y+h*h*.034*cos(a*15.+.8*sin(a*2.)+1.1); r*=1.+.10*uBag.y*sin(3.14159*min(v/.75,1.)); y*=1.-.13*uBag.y; return vec3(sin(a)*r,y,cos(a)*r); }
 )"
 
 /** aMat.x: 0 = 천 (aUv = 둘레, 옆모습), 1 = 목을 두른 끈 (aUv = 둘레, 단면의 각. aMat.y = 높이), 2 = 목에 매달린 단단한 장식, 3 = 천 위에 늘어진 끈과 술 (aP = 둘레 각, 옆모습, 굵기. aUv = 길이, 단면의 각), 4 = 보석 */

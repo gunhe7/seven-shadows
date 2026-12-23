@@ -1,7 +1,7 @@
 <!doctype html>
-<!-- 구슬 13종 그림(public/assets/orbs-glass.webp)을 굽는 도구. 게임에는 들어가지 않는다.
-     개발 서버에서 /tools/bake-orbs.html 을 열면 C++ 렌더러(cpp/forge.cpp)가 그린 그림이 보이고, window.orbCanvas(orbs-glass.webp)와
-     window.orbSmall(orbs-glass-s.webp)을 저장해 쓴다. -->
+<!-- 구슬 17종 그림(public/assets/orbs-17.webp)을 굽는 도구. 게임에는 들어가지 않는다.
+     개발 서버에서 /tools/bake-orbs.html 을 열면 C++ 렌더러(cpp/forge.cpp)가 그린 그림이 보이고, window.orbCanvas(orbs-17.webp)와
+     window.orbSmall(orbs-17-s.webp)을 저장해 쓴다. -->
 <html lang="ko">
 <meta charset="utf-8" />
 <title>구슬 굽기</title>
@@ -35,7 +35,7 @@ for (const [i, type] of ORB_ORDER.entries()) {
 }
 document.body.append(out);
 window.orbCanvas = out;
-// 작게 쓰는 그림(orbs-glass-s.webp, 한 칸 128px): 한 번에 확 줄이면 무늬 가장자리가 자글거리므로 두 번에 나눠 줄인다
+// 작게 쓰는 그림(orbs-17-s.webp, 한 칸 128px): 한 번에 확 줄이면 무늬 가장자리가 자글거리므로 두 번에 나눠 줄인다
 const shrink = (src, k) => {
   const c = canvas(Math.round(src.width * k), Math.round(src.height * k));
   const q = c.getContext('2d');

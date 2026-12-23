@@ -1,4 +1,4 @@
-// 구슬 주머니: 금실로 수놓은 보랏빛 벨벳 주머니가 흑요석 받침 위에 놓여 있고, 입구와 둘레에 게임의 구슬이 보인다.
+// 구슬 주머니: 금실로 수놓은 보랏빛 벨벳 주머니가 흑요석 받침 위에 놓여 있고, 입구에 게임의 구슬이 수북하다.
 // uP: 0 벌어진 정도, 1 키(눌림 < 1 < 늘어남), 2 비틀림, 3 속에서 새는 빛
 // 재질: 1 벨벳, 2 금실, 3 금, 4 끈, 5 흑요석, 6 보석, 7 빛나는 홈, 8 구슬
 uniform float uP[4];
@@ -6,13 +6,13 @@ uniform sampler2D uOrbs; // 게임의 구슬 그림 (5 x 3 칸)
 
 const float NECK = 1.25;
 /** 자리(xyz)와 반지름 / 그림 칸, 기울기 두 개, 돌린 각 */
-const vec4 OB[10] = vec4[10](
-  vec4(-.25, 1.68, .04, .25), vec4(.26, 1.70, -.02, .25), vec4(-.01, 1.85, -.25, .25), vec4(.02, 1.70, .20, .22),
-  vec4(-1.30, .27, .56, .27), vec4(1.14, .26, .80, .26), vec4(1.46, .27, .16, .27), vec4(-1.50, .24, -.04, .24), vec4(-.90, .20, 1.08, .20), vec4(1.38, .71, .46, .24));
-const vec4 OA[10] = vec4[10](
-  vec4(7., .25, -.20, .3), vec4(0., -.22, -.15, -.2), vec4(3., .05, -.10, .1), vec4(2., .1, -.42, -.3),
-  vec4(6., .30, -.12, .25), vec4(1., -.28, -.18, -.35), vec4(9., -.12, -.05, .5), vec4(8., .22, .05, -.6), vec4(5., .2, -.3, .15), vec4(4., -.2, -.12, .2));
-vec3 orbAt(int i) { vec3 c = OB[i].xyz; if (i < 4) { c.xz *= 1. + .42 * uP[0]; c.y = (c.y - .16 * max(uP[0] - .3, 0.)) * uP[1]; } return c; }
+const int ON = 11;
+const vec4 OB[ON] = vec4[ON](
+  vec4(-0.238, 1.92, 0.082, .25), vec4(0.230, 1.93, 0.049, .25), vec4(0.000, 1.95, -0.328, .25),
+  vec4(0.000, 1.73, 0.541, .25), vec4(-0.459, 1.74, 0.361, .25), vec4(0.467, 1.74, 0.344, .25), vec4(-0.590, 1.76, -0.082, .25), vec4(0.590, 1.76, -0.098, .25), vec4(-0.410, 1.79, -0.508, .25), vec4(0.410, 1.79, -0.508, .25), vec4(0.000, 1.65, 0.066, .25));
+const vec4 OA[ON] = vec4[ON](
+  vec4(0., .15, -.20, .2), vec4(3., -.12, -.15, -.25), vec4(6., .05, -.10, .1), vec4(2., .05, -.30, -.2),
+  vec4(7., .25, -.20, .3), vec4(1., -.25, -.18, -.3), vec4(5., .22, -.05, .4), vec4(9., -.22, -.05, -.4), vec4(4., .1, -.1, .15), vec4(8., -.1, -.1, -.2), vec4(0., 0., 0., 0.));
 
 vec3 gQ;       // 눌리기 전의 자리 (무늬가 천에 붙어 다니게)
 float gT;      // 둘레 각
@@ -61,10 +61,9 @@ float map(vec3 p) {
     U(d, box2(vec2(r - 1.60, p.y - .001), vec2(.010, .005)), 7);
     { float a = atan(p.x, p.z), n = 72., k = round(a / (6.2831853 / n)) * 6.2831853 / n; U(d, length(vec3(r * sin(a - k), p.y + .29, r * cos(a - k) - 1.965)) - .034, 3); }
   }
-  for (int i = 4; i < 10; i++) U(d, length(p - OB[i].xyz) - OB[i].w, 8, float(i));
   // 주머니
   float bb = length((p - vec3(0., .95, 0.)) / vec3(1.25, 1.18, 1.25)) - 1.; if (bb > .35) return min(d, bb * .9);
-  for (int i = 0; i < 4; i++) U(d, length(p - orbAt(i)) - OB[i].w, 8, float(i));
+  for (int i = 0; i < ON; i++) U(d, length(p - OB[i].xyz) - OB[i].w, 8, float(i));
   float sy = uP[1]; vec3 q = vec3(p.x * sqrt(sy), p.y / sy, p.z * sqrt(sy)); q.xz = rot(uP[2] * smoothstep(.2, 1.7, q.y)) * q.xz;
   float y = q.y, t = atan(q.x, q.z), rr = length(q.xz), R = cloth(y, t, q), off = rr - R, top = lipTop(t);
   gQ = q; gT = t;
@@ -104,12 +103,6 @@ float map(vec3 p) {
 Mat material(vec3 p, vec3 n, int m, float i) {
   Mat r = Mat(vec3(.02), .4, 0., vec3(0.), 0., 0., vec3(8.));
   vec3 V = normalize(uEye - p); float nv = max(dot(n, V), 0.);
-#if MASK
-  // 솟아오르는 구슬보다 앞에 있는 곳만 희게 (입구 앞자락과 끈)
-  bool inner = m == 1 && gS < -.026 && gQ.y > 1.;
-  bool front = m != 8 && !inner && (gQ.y < NECK || cos(gT) > .10 || (cos(gT) > -.25 && dot(n.xz, p.xz) > 0.));
-  r.alb = vec3(front ? 1. : 0.); return r;
-#endif
   float g = fbm(p * 6.), f = fbm(p * vec3(70.));
   if (m == 1) {
     vec3 q = gQ; float nap = fbm(q * vec3(9., 5., 9.)), up = smoothstep(.95, 1.5, q.y);
@@ -132,11 +125,11 @@ Mat material(vec3 p, vec3 n, int m, float i) {
   else {
     // 게임에서 쓰는 구슬 그림을 공 겉면에 그대로 입힌다
     int k = int(i + .5); vec4 a = OA[k]; vec3 fw = normalize(uAt - uEye), rt = normalize(cross(vec3(0, 1, 0), fw)), up = cross(fw, rt);
-    vec3 c = k < 4 ? orbAt(k) : OB[k].xyz, w = normalize(p - c); vec3 q = vec3(dot(w, rt), dot(w, up), -dot(w, fw));
+    vec3 c = OB[k].xyz, w = normalize(p - c); vec3 q = vec3(dot(w, rt), dot(w, up), -dot(w, fw));
     q.xz = rot(a.y) * q.xz; q.yz = rot(a.z) * q.yz; q.xy = rot(a.w) * q.xy; if (q.z < 0.) q.xy = normalize(q.xy) * .97;
     vec2 uv = (vec2(mod(a.x, 5.), floor(a.x / 5.)) + .5 + vec2(q.x, -q.y) * .489) / vec2(5., 3.);
     vec3 t = pow(textureLod(uOrbs, uv, 0.).rgb, vec3(2.2));
-    r.alb = t * .12; r.rough = .05; r.coat = .22; r.emit = t * (k < 4 ? 1.02 + .5 * uP[3] : .92);
+    r.alb = t * .12; r.rough = .05; r.coat = .22; r.emit = t * 1.12 * mix(.25, 1., smoothstep(-.3, .5, n.y + .35 * n.z));
   }
   return r;
 }
@@ -149,14 +142,12 @@ vec3 sky(vec3 rd, bool direct) {
   c += vec3(1., .66, .34) * 2.6 * smoothstep(.12, .0, box2(rd.xy / max(rd.z + 1.15, .05) - vec2(.98, .12), vec2(.07, .42)));
   return c;
 }
-vec3 orbTone(int k) { return k == 0 ? vec3(.40, .25, 1.) : k == 1 ? vec3(.10, .45, 1.) : k == 2 ? vec3(1., .55, .08) : k == 3 ? vec3(.12, .8, .25) : k == 4 ? vec3(1., .10, .08) : k == 5 ? vec3(.05, .75, .75) : k == 6 ? vec3(1., .35, .04) : vec3(.65, .2, 1.); }
 vec3 pickLight(vec3 p, out vec3 L, out float dist) {
   vec4 r = rnd4(), s = rnd4(); float ph = 6.2832 * s.x, z = 1. - 2. * s.y, q = sqrt(max(0., 1. - z * z)); vec3 sp = vec3(q * cos(ph), z, q * sin(ph)), at, I; float pr, cut = 0.;
   if (r.x < .36) { at = vec3(-3.2, 5.0, 4.4) + sp * .8; I = vec3(1., .95, .92) * 88.; pr = .36; }
   else if (r.x < .56) { at = vec3(4.2, 2.6, -2.6) + sp * .6; I = vec3(.62, .36, 1.) * 74.; pr = .20; }
   else if (r.x < .74) { at = vec3(3.6, 1.6, 3.4) + sp * .5; I = vec3(1., .60, .28) * 24.; pr = .18; }
   else if (r.x < .84) { at = vec3(-4.0, 1.2, -2.0) + sp * .5; I = vec3(.30, .42, 1.) * 40.; pr = .10; }
-  else if (r.x < .92) { int k = int(s.z * 7.999); at = k < 4 ? orbAt(k) : OB[k].xyz; I = orbTone(k) * .16; cut = OB[k].w + .02; pr = .08 / 8.; }
-  else { at = vec3(0., 1.98, 0.) + sp * .16; I = vec3(1., .58, .20) * (.05 + 3.4 * uP[3]); pr = .08; }
+  else { at = vec3(0., 2.34, .1) + sp * .10; I = vec3(1., .66, .30) * (.05 + 1.6 * uP[3]); pr = .16; }
   vec3 v = at - p; float d2 = dot(v, v); dist = sqrt(d2); L = v / dist; dist = max(dist - cut, .01); return I / max(d2, .02) / pr;
 }

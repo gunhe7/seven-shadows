@@ -1,5 +1,5 @@
 // 규칙 엔진: 액션 유효성 검증 / 상태 변경 / 승리 판정 (DOM 의존성 없음)
-// 진행: 본체 지정 -> 구슬 3개 지급 + 동전 던지기(선공 / 후공)
+// 진행: 본체와 함정 지정 -> 구슬 3개 지급 + 동전 던지기(선공 / 후공)
 //       -> 후공부터 공용 원판에 번갈아 1개씩 장착 -> 선공부터 본 게임
 // 팀 색은 처음부터 고정 (화면에서는 언제나 내가 파랑)
 // 매 턴: [시작] 공용 원판 1칸 회전 -> 12시에 온 구슬의 능력을 이번 차례인 플레이어가 사용
@@ -7,7 +7,8 @@
 //        [행동력 2] 말 1칸 이동 1 AP / 구슬 뽑기 DRAW_AP / 원판에 구슬 놓기 LOAD_AP (빠진 구슬은 내 덱으로).
 //        [자유] 보유 구슬을 주머니로 되돌리기 (AP 없음)
 //        [자유] 처형 - 한 턴에 한 번, EXECUTE_RANGE 칸 이내. 게임 전체 기회 EXECUTE_CHANCES(4)번 (빗나가면 대상 분신만 사라지고 턴 종료)
-// 승리: 상대 본체(2기)를 모두 처형 / 패배: 남은 처형 기회가 상대의 남은 본체 수보다 적어짐
+//        함정을 처형하면 처형한 사람의 본체 하나가 함께 사라진다 (턴도 끝난다). 함정은 움직이거나 치환할 수 없고 충격파에도 밀리지 않는다
+// 승리: 상대 본체(2기)를 모두 처형 / 패배: 남은 처형 기회가 상대의 남은 본체 수보다 적어짐, 또는 함정에 걸려 내 본체가 모두 사라짐
 // 모든 액션은 { ok: true } 또는 { ok: false, error } 를 반환한다.
 import { CONFIG } from './config.js';
 import {
@@ -31,6 +32,9 @@ import {
   lineLabel,
   fireDelay,
   isReal,
+  isTrap,
+  isShielded,
+  roleOf,
   aliveReals,
   colorName,
 } from './state.js';
@@ -85,9 +89,21 @@ export function assignReal(s, player, ids) {
   return OK;
 }
 
+/** 함정 지정: 본체가 아닌 내 유닛 CONFIG.TRAPS 기. 본체를 먼저 정한 뒤에 부른다 */
+export function assignTrap(s, player, ids) {
+  if (s.phase !== 'setup') return fail('세팅 단계가 아닙니다.');
+  const list = [...new Set(Array.isArray(ids) ? ids : [ids])];
+  if (list.length !== CONFIG.TRAPS) return fail(`함정으로 쓸 내 유닛 ${CONFIG.TRAPS}기를 고르세요.`);
+  if (!list.every((id) => getUnit(s, id)?.owner === player)) return fail('자신의 유닛만 함정으로 지정할 수 있습니다.');
+  if (list.some((id) => isReal(s, player, id))) return fail('본체는 함정이 될 수 없습니다.');
+  s.trap[player] = list;
+  return OK;
+}
+
 /** 구슬 지급 + 동전 던지기. 이긴 쪽이 선공, 진 쪽(후공)이 원판에 먼저 구슬을 놓는다. */
 export function startGame(s, rand = Math.random) {
   if (s.real.some((r) => r.length !== CONFIG.REALS)) return fail('양측 본체가 지정되지 않았습니다.');
+  if (s.trap.some((r) => r.length !== CONFIG.TRAPS)) return fail('양측 함정이 지정되지 않았습니다.');
   // 시작 보유 구슬 = 덱에서 HAND_START 개. 배치 단계에서 모두 원판에 놓는다.
   // 원판에 미리 놓일 무작위 구슬 + 양측 시작 구슬을 합쳐 같은 구슬이 WHEEL_SAME_MAX 개를 넘지 않게 나눠 준다.
   // (시작 구슬은 모두 원판에 놓이므로, 이렇게 해야 배치 단계에서 놓을 수 없는 구슬이 생기지 않는다)
@@ -271,7 +287,7 @@ function finish(s, winner, reason) {
     s,
     { type: 'gameOver', player: winner, reason },
     `${playerName(winner)} 승리 - ${
-      reason === 'surrender' ? `${playerName(opponent(winner))} 항복` : reason === 'chances' ? `${playerName(opponent(winner))}의 처형 기회 부족` : `본체 ${CONFIG.REALS}기 처형`
+      reason === 'surrender' ? `${playerName(opponent(winner))} 항복` : reason === 'chances' ? `${playerName(opponent(winner))}의 처형 기회 부족` : reason === 'trap' ? `${playerName(opponent(winner))}의 본체가 함정에 모두 사라짐` : `본체 ${CONFIG.REALS}기 처형`
     }. 본체는 P1 ${s.real[0].join(', ')} / P2 ${s.real[1].join(', ')}`,
   );
 }
@@ -309,12 +325,12 @@ function autoEnd(s) {
 }
 
 // -- 이동 -----------------------------------------
-// 1 AP 로 내 말 하나를 맞닿은 빈칸으로 1칸 옮긴다.
+// 1 AP 로 내 말 하나를 맞닿은 빈칸으로 1칸 옮긴다. 함정은 움직일 수 없다. 그래서 한 번이라도 움직인 말은 함정이 아님이 드러난다(free).
 
 /** 내 말이 1 AP 로 갈 수 있는 칸 (맞닿은 빈칸) */
 export function legalMoves(s, unitId) {
   const u = getUnit(s, unitId);
-  if (s.phase !== 'play' || s.ap <= 0 || !u || !u.alive || u.owner !== s.current) return [];
+  if (s.phase !== 'play' || s.ap <= 0 || !u || !u.alive || u.owner !== s.current || isTrap(s, u.owner, u.id)) return [];
   return neighbors(u.r, u.c)
     .filter(([r, c]) => isFree(s, r, c))
     .map(([r, c]) => ({ r, c }));
@@ -323,10 +339,12 @@ export function legalMoves(s, unitId) {
 /** 행동: 말 1칸 이동 (1 AP) */
 export function move(s, unitId, r, c) {
   if (s.ap <= 0) return fail('행동력(AP)이 없습니다.');
+  if (s.phase === 'play' && isTrap(s, s.current, unitId)) return fail('함정은 움직일 수 없습니다.');
   if (!legalMoves(s, unitId).some((m) => m.r === r && m.c === c)) return fail('맞닿은 빈칸으로 1칸만 움직일 수 있습니다.');
   const u = getUnit(s, unitId);
   const from = coord(u);
   [u.r, u.c] = [r, c];
+  u.free = true;
   s.ap -= 1;
   emit(s, { type: 'move', player: s.current, unit: u.id, to: [r, c], from, dest: coord(u) }, `${u.id} 이동 ${from}{arrow}${coord(u)}`);
   autoEnd(s);
@@ -350,11 +368,13 @@ function doSwap(s, p, aId, bId, real, remote) {
   if (!a || !b || !a.alive || !b.alive || a.owner !== p || b.owner !== p || a.id === b.id)
     return fail('자신의 생존 유닛 2기가 필요합니다.');
   if (!remote && !isAdjacent(a, b)) return fail('두 유닛이 인접해 있지 않습니다.');
+  if ([a, b].some((u) => isTrap(s, p, u.id))) return fail('함정은 치환할 수 없습니다.');
   const watchers = [...new Set([a, b].map((u) => trackedBy(s, u)).filter((t) => t !== null && t !== p))];
   if (real) s.real[p] = s.real[p].map((id) => (id === a.id ? b.id : id === b.id ? a.id : id));
   // 진짜/가짜와 무관하게 노출 해제
   a.exposed = false;
   b.exposed = false;
+  a.free = b.free = true; // 함정은 고를 수 없으므로 두 말은 함정이 아님이 드러난다
   const [x, y] = [a.id, b.id].sort();
   const kind = real ? 'real' : 'fake';
   const privates = [{ player: p, text: real ? '진짜' : '가짜', kind }];
@@ -383,14 +403,14 @@ function makeApi(s) {
 export const canExecuteNow = (s) => s.phase === 'play' && !s.executedThisTurn && s.execLeft[s.current] > 0;
 
 /**
- * 처형 가능한 모든 (공격자, 대상) 쌍. 내 말에서 EXECUTE_RANGE 칸 이내의 상대 말이 대상.
+ * 처형 가능한 모든 (공격자, 대상) 쌍. 내 말에서 EXECUTE_RANGE 칸 이내의 상대 말이 대상. 보호막이 있는 말은 빠진다.
  */
 export function executeOptions(s) {
   if (!canExecuteNow(s)) return [];
   const p = s.current;
   const out = [];
   for (const a of aliveUnits(s, p))
-    for (const t of aliveUnits(s, opponent(p))) if (hexDist(a, t) <= CONFIG.EXECUTE_RANGE) out.push({ attacker: a.id, target: t.id });
+    for (const t of aliveUnits(s, opponent(p))) if (hexDist(a, t) <= CONFIG.EXECUTE_RANGE && !isShielded(s, t)) out.push({ attacker: a.id, target: t.id });
   return out;
 }
 
@@ -408,12 +428,14 @@ export const executeAttackers = (s, targetId) =>
  * 처형(AP 없음, 한 턴에 한 번): 처형 기회(EXECUTE_CHANCES)를 하나 쓴다.
  * 대상이 본체면 쓰러지고, 상대 본체가 모두 쓰러지면 승리.
  * 분신이면 대상만 사라지고(공격한 말은 그대로) 턴이 끝난다.
+ * 함정이면 대상과 함께 처형한 사람의 본체 하나(무작위)가 사라지고 턴이 끝난다. 본체가 하나도 안 남으면 패배.
  * 남은 기회가 상대의 남은 본체 수보다 적어지면 더 이길 수 없으므로 패배.
  */
-export function execute(s, attackerId, targetId) {
+export function execute(s, attackerId, targetId, rand = Math.random) {
   if (s.phase !== 'play') return fail('게임이 진행 중이 아닙니다.');
   if (s.execLeft[s.current] <= 0) return fail('처형 기회를 모두 썼습니다.');
   if (s.executedThisTurn) return fail('처형은 한 턴에 한 번만 할 수 있습니다.');
+  if (getUnit(s, targetId)?.alive && isShielded(s, getUnit(s, targetId))) return fail('보호막이 있는 말은 처형할 수 없습니다.');
   if (!executeOptions(s).some((o) => o.attacker === attackerId && o.target === targetId))
     return fail(CONFIG.EXECUTE_RANGE === 1 ? '내 말과 맞닿은 상대 말만 처형할 수 있습니다.' : `내 말에서 ${CONFIG.EXECUTE_RANGE}칸 이내의 상대 말만 처형할 수 있습니다.`);
   const p = s.current;
@@ -424,15 +446,27 @@ export function execute(s, attackerId, targetId) {
   const attacker = getUnit(s, attackerId);
   const target = getUnit(s, targetId);
   target.alive = false;
-  const hit = isReal(s, opp, target.id);
+  const role = roleOf(s, target);
+  const hit = role === 'real';
   const left = aliveReals(s, opp).length;
+  // 함정: 처형한 사람의 남은 본체 가운데 하나가 함께 사라진다
+  const mine = aliveReals(s, p);
+  const lost = role === 'trap' && mine.length ? mine[Math.floor(rand() * mine.length)] : null;
+  if (lost) [lost.alive, lost.sprung] = [false, true]; // sprung = 함정이 데려간 본체
+  const mineLeft = mine.length - (lost ? 1 : 0);
   emit(
     s,
-    { type: 'execute', player: p, attacker: attacker.id, target: target.id, hit, left, chances },
+    { type: 'execute', player: p, attacker: attacker.id, target: target.id, hit, role, left, chances, lost: lost ? lost.id : null, mineLeft },
     hit
       ? `${attacker.id}가 ${target.id} 처형 - 본체! (${playerName(opp)} 본체 ${left}기 남음, 처형 기회 ${chances})`
-      : `${attacker.id}가 ${target.id} 처형 - 분신. 처형 기회 ${chances}번 남음`,
+      : lost
+        ? `${attacker.id}가 ${target.id} 처형 - 함정! ${playerName(p)}의 본체 ${lost.id}도 사라짐 (본체 ${mineLeft}기, 처형 기회 ${chances})`
+        : `${attacker.id}가 ${target.id} 처형 - 분신. 처형 기회 ${chances}번 남음`,
   );
+  if (lost && mineLeft === 0) {
+    finish(s, opp, 'trap'); // 함정에 걸려 내 본체가 모두 사라졌다
+    return OK;
+  }
   if (hit && left === 0) {
     finish(s, p, 'assassination');
     return OK;

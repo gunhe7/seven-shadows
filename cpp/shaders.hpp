@@ -247,6 +247,9 @@ vec3 rz(vec3 p,float a){ float c=cos(a),s=sin(a); return vec3(p.x*c-p.y*s,p.x*s+
 vec3 ry(vec3 p,float a){ float c=cos(a),s=sin(a); return vec3(p.x*c+p.z*s,p.y,-p.x*s+p.z*c); }
 void main(){
   vec3 p=aPos,n=aNrm; float m=aMat.x, t=uTime+iA.w*17.;
+  if(m>=18.){ // 함정의 쇠이빨: 벌리고 오므리기(iC.z, + = 바깥) -> 둘레 자리로 돌리기
+    p=rx(p,iC.z); n=rx(n,iC.z); vL=p; p=ry(p*iPos.w,iC.x)+iPos.xyz; n=ry(n,iC.x); vP=p; vN=n; vMat=aMat; vUv=aUv; vA=iA; vI=iB; if(uMirror>.5) p.y=-p.y; gl_Position=uVP*vec4(p,1.); return;
+  }
   if(m>=16.){ // 번호 명패: 받침 앞에 비스듬히 선다. 글자 그림은 8 x 4 칸
     p=rx(p,TAG_TILT)+vec3(0.,.090,.452); n=rx(n,TAG_TILT); vL=p+vec3(0.,.5,0.); p+=iPos.xyz; vP=p; vN=n; vMat=aMat; vUv=(vec2(mod(iC.x,8.),floor(iC.x/8.))+aUv)/vec2(8.,4.); vA=iA; vI=iB;
     if(uMirror>.5) p.y=-p.y; gl_Position=uVP*vec4(p,1.);
@@ -321,6 +324,9 @@ void main(){
     extra=vec3(.40,.10,1.35)*(low*low*.42*p+v*.60*p*low+f*.30)+vec3(.65,.35,1.6)*pow(abs(vUv.x*2.-1.),24.)*.7*0.; }
   else if(m==10.){ float n=noise3(vL*18.); s.alb=mix(vec3(.025,.02,.035),vec3(.10,.085,.13),n); s.rough=.7; }
   else if(m==11.){ float f=pow(1.-max(dot(N,V),0.),2.); s.alb=vec3(.3,.12,.7); s.rough=.05; extra=vec3(.55,.22,1.6)*(1.0+1.8*f)+vec3(1.1,.8,1.8)*pow(.5+.5*sin(uTime*1.2+vA.w*20.),10.); }
+  else if(m>17.5){ // 쇠이빨: 검은 강철에 핏빛이 끝에서부터 번진다
+    float t=clamp(vUv.y+.06,0.,1.), n=fbm(vL.xy*13.+vL.z*17.+vA.w*9.), g=vA.y, ed=smoothstep(.80,.99,abs(cos(vUv.x*12.5663))); s.alb=mix(vec3(.10,.09,.12),vec3(.52,.48,.56),n*.75); s.alb=mix(s.alb,vec3(.95,.86,.90),ed*.8*t); s.metal=1.; s.rough=.24+.30*n-.14*ed;
+    float p=.75+.25*sin(uTime*2.4+vA.w*20.), vein=smoothstep(.055,.0,abs(n-.52-.10*sin(t*9.+vA.w*30.)))*(1.-ed); extra=vec3(1.,.055,.10)*g*(smoothstep(.62,1.,t)*1.1*p+vein*1.3*p+smoothstep(.20,.0,t)*.7)+vec3(.05,.035,.06)*ed; }
   else if(m>=16.){ // 번호 명패: 팀 색 칠보 위로 솟은 금 글자. 본체는 금판에 새긴 글자
     float n=fbm(vL.xy*30.+vL.z*23.+vA.w*5.), on=max(vI.x,vI.y*.35);
     if(m>16.5){ s.alb=GOLD*(.78+.32*n); s.metal=1.; s.rough=.20+.20*n; extra=GOLD*(.05+.22*real+.16*on); }
@@ -434,6 +440,24 @@ void main(){ vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; vUv=q; float a=iS.
 static const char PART_FS[] = NOISE_FN R"(
 in vec2 vUv; flat in vec4 vC,vS; out vec4 o; uniform sampler2D uT; uniform float uTime;
 void main(){
+  if(vS.x>8.5){ // 함정 표시: 어두운 원판 위의 맞물린 이빨
+    vec2 p=vUv; float r=length(p); if(r>1.) discard; float e=1.7*fwidth(r), an=atan(p.y,p.x);
+    float gu=.045+.30*abs(fract(p.x*2.1+.5)-.5)*2., gd=.045+.30*abs(fract(p.x*2.1)-.5)*2., up=smoothstep(gu-e,gu+e,p.y), dn=smoothstep(gd-e,gd+e,-p.y), jaw=max(up,dn)*(1.-smoothstep(.60,.60+e,r));
+    float ring=(1.-smoothstep(.040,.040+e,abs(r-.74)))*step(.16,abs(fract(an*4./6.2831+vS.z)-.5)*2.), a=max(jaw,ring), halo=exp(-abs(r-.74)*7.)*.34+exp(-r*r*5.)*.34, dark=(1.-smoothstep(.76,.99,r))*.70;
+    o=vec4((mix(vC.rgb*1.5,vec3(1.35,1.1,1.1),jaw*smoothstep(.62,.05,abs(p.y))*.75)*a+vC.rgb*halo)*vC.a,max(a,dark)*vC.a); return; }
+  if(vS.x>7.5){ // 위장 표시: 어두운 원판 위의 금빛 가면
+    vec2 p=vUv; float r=length(p); if(r>1.) discard; float e=1.7*fwidth(r), an=atan(p.y,p.x);
+    float k=1.-.40*smoothstep(.12,-.62,p.y); vec2 q=vec2(abs(p.x)/(.50*k),abs(p.y-.01)/.55); float f=pow(pow(q.x,2.6)+pow(q.y,2.6),1./2.6), face=1.-smoothstep(1.-2.*e,1.+2.*e,f);
+    vec2 v=vec2(abs(p.x)-.205,p.y-.115); v=vec2(v.x*.94+v.y*.34,v.y*.94-v.x*.34); float eye=1.-smoothstep(1.-6.*e,1.+6.*e,length(v/vec2(.150,.072)));
+    float my=-.115-.55*p.x*p.x*-1.-.22, mouth=(1.-smoothstep(.030,.030+e,abs(p.y-my+.02)))*(1.-smoothstep(.17,.17+e,abs(p.x)));
+    float ring=(1.-smoothstep(.036,.036+e,abs(r-.76)))*step(.22,abs(fract(an*6./6.2831+vS.z)-.5)*2.), solid=face*(1.-eye)*(1.-mouth), a=max(solid,ring), halo=exp(-abs(r-.76)*7.)*.34+exp(-r*r*5.)*.26, dark=(1.-smoothstep(.78,.99,r))*.70;
+    vec3 g=mix(vec3(1.,.60,.20),vec3(1.5,1.2,.75),smoothstep(-.5,.5,p.y+.35*p.x)); o=vec4((mix(vC.rgb*1.6,g*1.15,solid)*a+vC.rgb*halo*(1.-face))*vC.a,max(a,dark)*vC.a); return; }
+  if(vS.x>6.5){ // 보호막: 육각 판을 이어 붙인 둥근 막
+    vec2 p=vUv; float r=length(p); if(r>1.) discard; vec3 n=vec3(p,sqrt(1.-r*r)); float f=pow(1.-n.z,2.4), lat=asin(clamp(n.y,-1.,1.)), lon=atan(n.x,n.z)+uTime*.22+vS.z*6.;
+    vec2 q=vec2(lon*2.3873,lat*2.3873), s=vec2(1.,1.7320508); vec4 hc=floor(vec4(q,q-vec2(.5,1.))/s.xyxy)+.5; vec4 h=vec4(q-hc.xy*s,q-(hc.zw+.5)*s); bool A=dot(h.xy,h.xy)<dot(h.zw,h.zw); vec2 g=abs(A?h.xy:h.zw), id=A?hc.xy:hc.zw+7.3;
+    float hd=max(g.x,dot(g,vec2(.5,.8660254))), fw=fwidth(hd)*1.2, line=smoothstep(.455-fw,.49,hd)*(1.-smoothstep(.6,1.2,fwidth(q.x)+fwidth(q.y))), cell=pow(.5+.5*sin(uTime*1.7+hash12(id)*40.),6.), sw=exp(-pow(n.y-(fract(uTime*.31+vS.z)*3.-1.5),2.)*22.);
+    float spec=pow(max(dot(n,normalize(vec3(-.42,.62,.66))),0.),46.)*1.3+pow(max(dot(n,normalize(vec3(.55,-.35,.70))),0.),20.)*.16, edge=1.-smoothstep(.965,1.,r);
+    vec3 c=vC.rgb*(f*1.35+line*(.10+.75*f+.55*sw)+cell*.13*(1.-line)+.035)+mix(vC.rgb,vec3(1.),.7)*(spec+pow(f,3.)*.5); o=vec4(c*edge*vC.a,(f*.30+line*.06)*edge*vC.a); return; }
   if(vS.x>5.5){ // 촛불: 심지 둘레의 푸른 기, 흔들리며 가늘어지는 불꽃
     float y=vUv.y*.5+.5, sway=(fbm(vec2(vS.z*7.+y*1.6,uTime*1.9+vS.z*3.))-.5)*y*y*1.5, x=vUv.x-sway, w=.40*pow(max(y,.001),.42)*pow(max(1.-y,0.),.78)*1.55; float d=abs(x)/max(w,.001), f=smoothstep(1.,.25,d)*smoothstep(0.,.06,y);
     vec3 c=mix(vec3(1.,.33,.05),vec3(1.,.78,.36),smoothstep(.95,.1,d+y*.35)); c=mix(c,vec3(.25,.35,1.2),smoothstep(.16,.02,y)*.8); float core=smoothstep(.62,.05,length(vec2(x/.17,(y-.34)/.34)));
@@ -452,7 +476,7 @@ void main(){
     o=vec4((vC.rgb*a*1.9+vec3(1.)*dot0*.7+vC.rgb*halo)*vC.a,max(a,dark)*vC.a); return; }
   if(vS.x>2.5){ float y=vUv.y*vUv.y, a=(exp(-y*6.)*.55+exp(-y*60.)*1.9)*smoothstep(1.,1.-min(.6,vS.w*1.5+.02),abs(vUv.x))*(1.-y)*vC.a; o=vec4(vC.rgb*a,0.); return; } // 빛줄기
   float r=length(vUv); if(r>1.) discard;
-  if(vS.x>1.5){ float i=vS.z; vec2 c=vec2(mod(i,5.),floor(i/5.)); vec4 q=texture(uT,(c+vec2(vUv.x*.5+.5,.5-vUv.y*.5))/vec2(5.,3.)); vec3 k=pow(q.rgb,vec3(2.2)); o=vec4(k*q.a*1.5+k*k*q.a*1.6,q.a)*vC.a; return; } // 구슬 그림
+  if(vS.x>1.5){ float i=vS.z; vec2 c=vec2(mod(i,6.),floor(i/6.)); vec4 q=texture(uT,(c+vec2(vUv.x*.5+.5,.5-vUv.y*.5))/vec2(6.,3.)); vec3 k=pow(q.rgb,vec3(2.2)); o=vec4(k*q.a*1.5+k*k*q.a*1.6,q.a)*vC.a; return; } // 구슬 그림
   if(vS.x>.5){ float n=fbm(vUv*1.6+vS.z*19.), a=smoothstep(1.,.15,r)*smoothstep(.28,.75,n+.25*(1.-r))*vC.a; o=vec4(vC.rgb*(.55+.8*n)*a,a); return; }
   float a=(exp(-r*r*9.)*1.2+exp(-r*r*60.)*2.)*(1.-r)*vC.a; o=vec4(vC.rgb*a,0.); }
 )";

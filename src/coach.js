@@ -30,6 +30,11 @@ export function createCoach({ root, game, board, b3, run, calm }) {
   /** 구슬의 대상을 고르는 동안 다음에 누를 곳. p = 본보기 대상, d = 지금까지 고른 것 */
   function nextPick(p, d, u) {
     if (p.axis) return u.lineAxis === p.axis ? { cell: [p.index, 4] } : { node: q(`[data-axis=${p.axis}]`) };
+    if (p.moves) {
+      // 행군: 옮길 말 -> 갈 칸을 되풀이한다
+      const m = p.moves.find((x) => !(d.moves || []).some((y) => y.id === x.id));
+      return !m ? { node: q('[data-act=march-go]') } : d.unit === m.id ? { cell: [m.r, m.c] } : { unit: m.id };
+    }
     if (p.ids) return { unit: p.ids.find((id) => !(d.ids || []).includes(id)) };
     if (p.a) return { unit: d.a === p.a ? p.b : p.a };
     if (p.r2 !== undefined) return { cell: String(d.cell || '') === String([p.r, p.c]) ? [p.r2, p.c2] : [p.r, p.c] };
@@ -170,7 +175,7 @@ export function createCoach({ root, game, board, b3, run, calm }) {
       return `${head}<div class="co-tip"><b>${title}</b><p>${text}</p></div>${buttons}`;
     }
     const st = r.now();
-    const watch = st && s.current !== 0; // 상대가 두는 동안에는 다음 설명을 미리 보이지 않는다
+    const watch = !r.done && s.current !== 0 && s.phase === 'play'; // 상대가 두는 동안에는 다음 설명을 미리 보이지 않는다
     const rows = stage.steps
       .map((x, i) => ({ ...x, i, end: stage.steps.findIndex((y, k) => k > i && !y.same) }))
       .filter((x) => !x.same)

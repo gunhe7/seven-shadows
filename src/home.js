@@ -32,7 +32,7 @@ export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 
 // -- 모드 카드 ------------------------------
 const MODES = [
-  { mode: 'trial', art: asset('card-trial.webp'), tag: '처음이라면', tint: '#9a7a1c', x: '5%', name: '단계 모드', text: '구슬 13가지를 직접 써 보며 규칙을 익힙니다.' },
+  { mode: 'trial', art: asset('card-trial.webp'), tag: '처음이라면', tint: '#9a7a1c', x: '5%', name: '단계 모드', text: '구슬 17가지를 직접 써 보며 규칙을 익힙니다.' },
   { mode: 'ranked', art: asset('card-ranked.webp'), tag: '티어', tint: '#a8551a', x: '50%', name: '경쟁전', text: '이기면 진행도가 오르고, 티어가 올라갑니다.' },
   { mode: 'match', art: asset('card-match.webp'), tag: '실시간', tint: '#5b3bb8', x: '46%', name: '빠른 대전', text: '지금 접속한 사람과 바로 겨룹니다.' },
   { mode: 'ai', art: asset('card-ai.webp'), tag: '연습', tint: '#9c2430', x: '82%', name: '컴퓨터와 대전', text: '추리하는 컴퓨터를 상대로 연습합니다.' },
@@ -59,7 +59,7 @@ const stageCard = (st, i, done) => {
 /** 단계 목록 */
 const trialHTML = (p) => /* html */ `
 <h2 class="section-title ft">단계 모드</h2>
-<div class="tr-top">${gems(p.trial)}<p>${p.trial >= TRIALS ? '모든 단계를 마쳤습니다. 언제든 다시 해 볼 수 있습니다.' : `여덟 단계를 모두 깨면 <b>경쟁전</b>과 <b>빠른 대전</b>이 열립니다.`}</p></div>
+<div class="tr-top">${gems(p.trial)}<p>${p.trial >= TRIALS ? '모든 단계를 마쳤습니다. 언제든 다시 해 볼 수 있습니다.' : `열 단계를 모두 깨면 <b>경쟁전</b>과 <b>빠른 대전</b>이 열립니다.`}</p></div>
 <div class="lb-stages">${STAGES.map((st, i) => stageCard(st, i, p.trial)).join('')}</div>`;
 
 /** 배경: 직접 만든 달의 성소 (tools/bake-scene.html). hall.js 가 그 위에 움직이는 그림을 덮는다 */

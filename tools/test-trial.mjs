@@ -1,10 +1,10 @@
-// 단계 모드 시험: 1~7단계를 안내대로 두면 끝까지 가는지, 엉뚱한 수는 막는지, 구슬 13가지를 모두 써 보는지, 마지막 단계의 쉬운 컴퓨터가 정말 쉬운지.
+// 단계 모드 시험: 1~9단계를 안내대로 두면 끝까지 가는지, 엉뚱한 수는 막는지, 구슬 17가지를 모두 써 보는지, 마지막 단계의 쉬운 컴퓨터가 정말 쉬운지.
 // 실행: node tools/test-trial.mjs [판 수]
 import assert from 'node:assert/strict';
 import { STAGES, openStage, moveHint, freeTip } from '../src/trial.js';
 import * as R from '../src/rules.js';
 import * as Rank from '../src/rank.js';
-import { createAI, observe, decide, pickRealBody } from '../src/ai.js';
+import { createAI, observe, decide, pickRealBody, pickTraps } from '../src/ai.js';
 import { getUnit, realsLost, hexDist, aliveUnits } from '../src/state.js';
 import { CARD_DEFS, infoResult } from '../src/cards.js';
 
@@ -42,7 +42,7 @@ STAGES.forEach((stage, k) => {
       const { state: s, run } = openStage(k + 1);
       assert.equal(s.phase, 'play');
       let guard = 0;
-      while (!run.done) {
+      while (!run.done && s.phase !== 'over') {
         assert.ok(guard++ < 60, '끝나지 않음');
         assert.equal(s.phase, 'play');
         if (s.current === 1) {
@@ -65,14 +65,15 @@ STAGES.forEach((stage, k) => {
         if (st.foe) assert.equal(s.current, 1, `${st.label || st.todo}: 상대 차례로 넘어가지 않음`);
         else if (!run.done) assert.equal(s.current, 0, `${st.label || st.todo}: 차례가 먼저 넘어감`);
       }
-      const wins = [2, 3, 6].includes(k + 1); // 마지막 본체까지 처형하는 단계
+      assert.equal(run.step, stage.steps.length);
+      const wins = [2, 3, 6, 8, 9].includes(k + 1); // 마지막 본체까지 쓰러뜨리는 단계
       assert.equal(s.phase, wins ? 'over' : 'play');
       if (wins) assert.deepEqual([s.winner, realsLost(s, 1)], [0, 2]);
     }
   });
 });
 
-test('구슬 13가지를 모두 한 번씩 써 본다 (목록에 적은 구슬과 실제로 쓰는 구슬이 같다)', () => {
+test('구슬 17가지를 모두 한 번씩 써 본다 (목록에 적은 구슬과 실제로 쓰는 구슬이 같다)', () => {
   STAGES.forEach((stage, k) => assert.deepEqual([...used[k]].sort(), [...(stage.orbs || [])].sort(), `${k + 1}단계`));
   assert.deepEqual(STAGES.flatMap((s) => s.orbs || []).sort(), Object.keys(CARD_DEFS).sort());
 });
@@ -80,7 +81,7 @@ test('구슬 13가지를 모두 한 번씩 써 본다 (목록에 적은 구슬�
 /** 안내대로 두며 할 일마다 look(판, 단계 번호)을 부른다. choose = 안내 대신 둘 수 */
 function walk(n, look = () => {}, choose = {}) {
   const { state: s, run } = openStage(n);
-  while (!run.done) {
+  while (!run.done && s.phase !== 'over') {
     if (s.current === 1) {
       assert.ok(R.applyAction(s, run.foe(null, s)).ok);
       continue;
@@ -164,6 +165,52 @@ test('7단계: 표식이 치환을 알려 주고, 충격파로 어디에 보내�
   assert.ok(near.refuse({ type: 'activate', params: { unit: 'B3', r: 5, c: 0 } }, state));
 });
 
+test('8단계: 움직인 말은 함정이 아니고, 상대가 내 함정을 처형하면 상대의 마지막 본체가 사라져 이긴다', () => {
+  const s = walk(8, (st, step) => {
+    if (step === 1) {
+      assert.equal(st.events.findLast((e) => e.type === 'scan').result, 1);
+      assert.ok(getUnit(st, 'B2').free && !getUnit(st, 'B3').free);
+    }
+  });
+  const last = s.events.findLast((e) => e.type === 'execute');
+  assert.deepEqual([last.player, last.role, last.lost, last.mineLeft], [1, 'trap', 'B5', 0]);
+  assert.deepEqual([s.winner, s.winReason], [0, 'trap']);
+  assert.equal(realsLost(s, 0), 0);
+  // B3 하나만 들어오는 자리가 아니면 답이 나오지 않으므로 막는다
+  const { state, run } = openStage(8);
+  for (const p of [{ r: 2, c: 5 }, { r: 2, c: 2 }, { r: 8, c: 8 }]) assert.ok(run.refuse({ type: 'activate', params: p }, state));
+  assert.equal(run.refuse({ type: 'activate', params: { r: 2, c: 4 } }, state) !== '', true);
+});
+
+test('9단계: 위장한 분신이 정밀 판별을 속이고, 보호막은 처형을 막고, 행군은 세 말을 한꺼번에 옮긴다', () => {
+  walk(9, (s, step) => {
+    if (step === 1) {
+      const scan = s.events.findLast((e) => e.type === 'scan');
+      assert.deepEqual([scan.player, scan.result], [1, 1]); // 분신을 본체로 봤다
+      assert.equal(s.log.findLast((e) => e.type === 'scan').privates.find((p) => p.player === 0).kind, 'bait');
+      assert.equal(getUnit(s, 'A1').alive, false);
+      assert.equal(s.execLeft[1], 3);
+    }
+    if (step === 2) {
+      // 보호막이 걸린 말은 맞닿아 있어도 처형할 수 없다
+      const t = structuredClone(s);
+      [t.current, t.turn, t.executedThisTurn] = [1, s.turn - 1, false];
+      assert.equal(R.applyAction(t, { type: 'execute', attacker: 'B1', target: 'A2' }).ok, false);
+      assert.equal(hexDist(getUnit(s, 'B1'), getUnit(s, 'A2')), 1);
+      assert.ok(getUnit(s, 'A2').alive);
+    }
+    if (step === 3) assert.equal(s.ap, 2);
+  });
+  // 안내한 곳만 고를 수 있고, 에워싸지 않는 행군은 까닭을 알려 주며 막는다
+  const m = openStage(9).run;
+  m.step = 2;
+  assert.ok(m.picks('A4') && !m.picks('A3', '8,8'));
+  const st = openStage(9).state;
+  [getUnit(st, 'B1').r, getUnit(st, 'B1').c] = [6, 4];
+  assert.ok(m.refuse({ type: 'activate', params: { moves: [{ id: 'A2', r: 8, c: 4 }] } }, st));
+  assert.equal(m.refuse({ type: 'activate', params: { moves: [{ id: 'A5', r: 6, c: 5 }, { id: 'A4', r: 7, c: 3 }, { id: 'A2', r: 8, c: 5 }] } }, st), '');
+});
+
 test('5단계: 상대가 분신을 처형하고 내 본체는 그대로다', () => {
   const { state: s, run } = openStage(5);
   R.applyAction(s, follow(s, run.now())), run.advance(s);
@@ -188,7 +235,7 @@ test('4단계: 가득 찬 보유 구슬에서 하나를 버리면 스캔을 뽑�
   }
 });
 
-test('깬 단계 저장: 차례대로만 오르고, 다 깨야 열린다. 예전 여섯 단계를 다 깬 사람은 계속 열려 있다', () => {
+test('깬 단계 저장: 차례대로만 오르고, 다 깨야 열린다. 예전에 여섯 단계나 여덟 단계를 다 깬 사람은 계속 열려 있다', () => {
   assert.equal(STAGES.length, Rank.TRIALS);
   assert.equal(Rank.unlocked(), false);
   assert.deepEqual(Rank.clearTrial(3), { first: false, opened: false });
@@ -197,8 +244,11 @@ test('깬 단계 저장: 차례대로만 오르고, 다 깨야 열린다. 예전
   assert.deepEqual(Rank.clearTrial(2), { first: false, opened: false });
   assert.equal(Rank.profile().trial, Rank.TRIALS);
   for (const [bad, want] of [[-3, 0], [99, Rank.TRIALS], ['x', 0], [undefined, 0], [2.4, 2], [5, 5], [6, Rank.TRIALS]]) assert.equal(Rank.sanitize({ trial: bad }).trial, want);
-  assert.equal(Rank.sanitize({ v: 2, trial: 6 }).trial, 6); // 새 기록의 6은 여덟 가운데 여섯
-  assert.equal(Rank.sanitize({ v: 2, trial: 7 }).trial, 7);
+  for (const n of [6, 7]) assert.equal(Rank.sanitize({ v: 2, trial: n }).trial, n); // 여덟 가운데 여섯, 일곱
+  assert.equal(Rank.sanitize({ v: 2, trial: 8 }).trial, Rank.TRIALS); // 여덟 단계를 다 깼던 사람
+  for (const n of [6, 8, 9]) assert.equal(Rank.sanitize({ v: 3, trial: n }).trial, n); // 새 기록은 열 가운데 그만큼
+  assert.deepEqual([[6, 6], [8, 8], [8, 10], [7, 8]].map(([n, of]) => Rank.trialFrom(n, of)), [Rank.TRIALS, Rank.TRIALS, 8, 7]);
+  assert.equal(Rank.sanitize(Rank.sanitize({ v: 2, trial: 8 })).trial, Rank.TRIALS);
   assert.equal(Rank.sanitize(Rank.sanitize({ trial: 6 })).trial, Rank.TRIALS);
 });
 
@@ -206,7 +256,7 @@ test('깬 단계 저장: 차례대로만 오르고, 다 깨야 열린다. 예전
 function duel(mine) {
   const { state: s, run } = openStage(STAGES.length);
   const ais = [createAI(0), createAI(1)];
-  for (const p of [0, 1]) R.assignReal(s, p, pickRealBody(s, p));
+  for (const p of [0, 1]) R.assignReal(s, p, pickRealBody(s, p)), assert.ok(R.assignTrap(s, p, pickTraps(s, p)).ok);
   R.startGame(s);
   let seen = 0;
   const flush = () => {

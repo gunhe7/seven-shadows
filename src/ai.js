@@ -1,18 +1,19 @@
-// 추리 AI - 상대 본체 '조합' 가설 소거 기반.
-// 상대 본체는 2기이므로, 가능한 본체 쌍(12기 중 2기 = 66가지)을 모두 들고 시작해
-// 자신의 정보 구슬 결과(스캔, 구역 탐지, 음파, 대조 등)와 처형 결과로 가설을 지워 나간다.
-// 상대의 비밀 정보(s.real[opp], 상대 보유 구슬, 상대 원판 내용)는 읽지 않는다.
+// 추리 AI - 상대 본체와 함정의 '조합' 가설 기반.
+// 가능한 (본체 쌍, 함정 쌍) = 12기 중 2기 x 남은 10기 중 2기 = 2970가지를 모두 들고 시작해
+// 자신의 정보 구슬 결과와 처형 결과, 그리고 모두가 보는 사실(움직인 말은 함정이 아니다, 밀리지 않은 말은 함정이다)로 지워 나간다.
+// 가설마다 믿는 정도(w)가 있다. 상대가 연막이나 위장을 쓴 뒤에는 결과를 다 믿지 않고 어긋나는 가설도 조금 남겨 둔다.
+// 상대의 비밀 정보(s.real[opp], s.trap[opp], 상대 보유 구슬, 연막과 위장이 걸린 말)는 읽지 않는다.
 // 한 턴 = 장착 1회 + 행동 1회(1칸 이동 또는 처형).
 import { CONFIG, AI_TUNING as T } from './config.js';
-import { getUnit, aliveUnits, isAdjacent, isFree, neighbors, inLine, manhattan, hexDist, trackedBy, N, isReal, LINE_AXES, lineIndices } from './state.js';
+import { getUnit, aliveUnits, isFree, neighbors, manhattan, hexDist, trackedBy, N, isReal, isTrap, isShielded, LINE_AXES, lineIndices } from './state.js';
 import { executeOptions, canLoad, canDraw, receiverOf, legalMoves, canPutType } from './rules.js';
-import { INFO_TYPES, infoResult, scanCount, shuffle, shockTargets, swapPartners, canPlaceBarrier, barrierSeconds } from './cards.js';
+import { INFO_TYPES, infoResult, scanCount, shuffle, shockTargets, swapPartners, canPlaceBarrier, barrierSeconds, smokeTargets, disguiseTargets, marchUnits, marchCells } from './cards.js';
 
 const END = Object.freeze({ type: 'end' });
 const key = (r, c) => `${r},${c}`;
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-const hkey = (ids) => [...ids].sort().join('|');
-const hids = (h) => h.split('|');
+const pair = (ids) => [...ids].sort();
+const hkey = (h) => `${h.r.join('|')}/${h.t.join('|')}`;
 
 /** ids 중 k개를 고르는 모든 조합 */
 function combos(ids, k, start = 0, acc = [], out = []) {
@@ -28,15 +29,26 @@ function combos(ids, k, start = 0, acc = [], out = []) {
   return out;
 }
 
+/** 가설 = { r: 본체 쌍, t: 함정 쌍, w: 믿는 정도 }. known = 이미 아는 정체 (id -> 'real' | 'trap' | 'clone') */
+function allHyps(pool, known) {
+  const of = (role) => [...known].filter(([, k]) => k === role).map(([id]) => id);
+  const [reals, traps] = [of('real'), of('trap')];
+  const rest = pool.filter((id) => !known.has(id));
+  const out = [];
+  for (const r of combos(rest, Math.max(0, CONFIG.REALS - reals.length)))
+    for (const t of combos(rest.filter((id) => !r.includes(id)), Math.max(0, CONFIG.TRAPS - traps.length))) out.push({ r: pair([...reals, ...r]), t: pair([...traps, ...t]), w: 1 });
+  return out;
+}
+
 export function createAI(me) {
   const opp = 1 - me;
-  const ids = CONFIG.START_UNITS.filter((u) => u.owner === opp).map((u) => u.id);
   return {
     me,
     opp,
-    hyps: new Set(combos(ids, CONFIG.REALS).map(hkey)),
-    killed: new Set(), // 내가 처형해 본체로 확인된 상대 유닛
+    hyps: allHyps(CONFIG.START_UNITS.filter((u) => u.owner === opp).map((u) => u.id), new Map()),
+    known: new Map(), // 처형되어 모두가 정체를 알게 된 상대 유닛
     oppSmokeUntil: -1, // 상대 연막이 유효할 수 있는 마지막 턴
+    oppDisguiseUntil: -1, // 상대 위장이 유효할 수 있는 마지막 턴
     ts: null,
   };
 }
@@ -46,72 +58,105 @@ export function pickRealBody(s, me) {
     .slice(0, CONFIG.REALS)
     .map((u) => u.id);
 }
+/** 함정: 본체를 뺀 말 중에서 */
+export function pickTraps(s, me) {
+  return shuffle(aliveUnits(s, me).filter((u) => !isReal(s, me, u.id)))
+    .slice(0, CONFIG.TRAPS)
+    .map((u) => u.id);
+}
 
-const filterHyps = (ai, fn) => (ai.hyps = new Set([...ai.hyps].filter((h) => fn(hids(h)))));
-const transpose = (h, a, b) => hkey(hids(h).map((id) => (id === a ? b : id === b ? a : id)));
+/** 가설마다 fn(h) 를 곱한다 (0 이면 지운다) */
+function weigh(ai, fn) {
+  ai.hyps = ai.hyps.filter((h) => (h.w *= Number(fn(h))) > 1e-9);
+}
+const swapped = (ids, a, b) => pair(ids.map((id) => (id === a ? b : id === b ? a : id)));
+
+/** 상대의 연막이나 위장 때문에 이 결과가 틀렸을 수 있는가. r = 가설이 맞다면 나왔을 결과 */
+function maybeMasked(ai, s, type, r, result) {
+  const smoke = ai.oppSmokeUntil >= s.turn;
+  const disguise = ai.oppDisguiseUntil >= s.turn;
+  if (type === 'trapScan') return false; // 함정은 숨길 수 없다
+  if (type === 'sonar' || type === 'compare') return smoke || disguise;
+  if (r === 2 || result === 2) return false;
+  return result ? disguise : smoke; // 없는데 있다고 나오면 위장, 있는데 없다고 나오면 연막
+}
 
 /** 이벤트 발생 직후의 상태로 호출되어 가설을 갱신한다. */
 export function observe(ai, s, ev) {
   const { me, opp } = ai;
   switch (ev.type) {
     case 'scan':
-      // 내 정보 구슬 결과: 같은 결과가 나왔을 가설만 남긴다.
-      // 상대 연막이 걸려 있을 수 있으면 본체가 분신처럼 보일 수 있으므로 '확실한 쪽'만 쓴다.
-      if (ev.player === me) {
-        const smokeRisk = ai.oppSmokeUntil >= s.turn;
-        filterHyps(ai, (h) => {
-          const r = infoResult(s, me, ev.card, ev.params, h);
-          if (!smokeRisk) return r === ev.result;
-          if (['scan', 'lineScan', 'zoneScan', 'chain'].includes(ev.card)) return r >= ev.result;
-          if (ev.card === 'pinpoint') return ev.result ? r === 1 : true;
-          return true; // 음파 / 대조는 연막이면 판단 보류
+      // 내 정보 구슬 결과: 같은 결과가 나왔을 가설만 남긴다 (연막이나 위장이 걸려 있을 수 있으면 나머지도 조금 믿는다)
+      if (ev.player === me)
+        weigh(ai, (h) => {
+          const r = infoResult(s, me, ev.card, ev.params, h.r, h.t);
+          return r === ev.result ? 1 : maybeMasked(ai, s, ev.card, r, ev.result) ? T.MASKED : 0;
         });
-      }
       break;
     case 'card':
       if (ev.player === opp && ev.card === 'smoke') ai.oppSmokeUntil = Math.max(ai.oppSmokeUntil, ev.until);
+      if (ev.player === opp && ev.card === 'disguise') ai.oppDisguiseUntil = Math.max(ai.oppDisguiseUntil, ev.until);
       break;
     case 'swap':
       // 상대 치환: 진짜였을 수도 있으므로 두 말의 정체가 바뀐 가설도 추가 (표식으로 진짜/가짜를 알면 그쪽만)
       if (ev.player === opp) {
         const rv = ev.reveal && ev.reveal.player === me ? ev.reveal.real : null;
         if (rv === false) break;
-        const next = new Set(rv === true ? [] : ai.hyps);
-        for (const h of ai.hyps) next.add(transpose(h, ev.a, ev.b));
-        ai.hyps = next;
+        const q = rv === true ? 1 : 0.5;
+        const next = new Map();
+        const add = (h, w) => {
+          const k = hkey(h);
+          const o = next.get(k);
+          if (o) o.w += w;
+          else if (w > 0) next.set(k, { r: h.r, t: h.t, w });
+        };
+        for (const h of ai.hyps) {
+          add(h, h.w * (1 - q));
+          add({ r: swapped(h.r, ev.a, ev.b), t: h.t }, h.w * q);
+        }
+        ai.hyps = [...next.values()];
       }
       break;
     case 'execute':
-      // 빗나간 처형은 대상 분신만 사라지므로 공격자 정체는 드러나지 않는다
-      if (ev.player === me) {
-        const t = ev.target;
-        if (ev.hit) ai.killed.add(t);
-        filterHyps(ai, (h) => h.includes(t) === !!ev.hit);
-      }
+      // 쓰러진 말의 정체는 모두가 안다. 상대가 내 함정에 걸려 잃은 본체도 드러난다
+      if (ev.player === me) ai.known.set(ev.target, ev.role);
+      else if (ev.lost) ai.known.set(ev.lost, 'real');
       break;
   }
   sync(ai, s);
 }
 
 function sync(ai, s) {
-  const exposed = aliveUnits(s, ai.opp).filter((u) => u.exposed);
-  // 죽은 유닛이 들어간 가설은 그 유닛이 내가 확인한 본체일 때만 유효
-  const dead = (id) => !getUnit(s, id)?.alive;
-  filterHyps(ai, (h) => h.every((id) => !dead(id) || ai.killed.has(id)) && exposed.every((u) => h.includes(u.id)));
-  if (ai.hyps.size === 0) {
-    // 안전장치: 알려진 사실만으로 다시 구성
-    const pool = aliveUnits(s, ai.opp).map((u) => u.id);
-    const killed = [...ai.killed];
-    const rest = combos(pool, CONFIG.REALS - killed.length).map((c) => [...killed, ...c]);
-    ai.hyps = new Set(rest.filter((h) => exposed.every((u) => h.includes(u.id))).map(hkey));
+  // 모두가 보는 사실: 드러난 본체, 움직였거나 치환에 쓰인 말(함정 아님), 밀리지 않은 말(함정)
+  const alive = aliveUnits(s, ai.opp);
+  const pool = new Set(alive.map((u) => u.id));
+  const exposed = alive.filter((u) => u.exposed).map((u) => u.id);
+  const caught = alive.filter((u) => u.caught).map((u) => u.id);
+  const free = new Set(alive.filter((u) => u.free).map((u) => u.id));
+  const known = [...ai.known];
+  const fits = (h) =>
+    h.r.every((id) => pool.has(id) || ai.known.get(id) === 'real') &&
+    h.t.every((id) => (pool.has(id) && !free.has(id)) || ai.known.get(id) === 'trap') &&
+    known.every(([id, role]) => (role === 'real' ? h.r.includes(id) : role === 'trap' ? h.t.includes(id) : true)) &&
+    exposed.every((id) => h.r.includes(id)) &&
+    caught.every((id) => h.t.includes(id));
+  ai.hyps = ai.hyps.filter(fits);
+  // 안전장치: 남은 가설이 없으면 알려진 사실만으로 다시 구성
+  if (!ai.hyps.length) {
+    ai.hyps = allHyps([...pool], ai.known);
+    const ok = ai.hyps.filter(fits);
+    if (ok.length) ai.hyps = ok;
   }
+  // 믿는 정도의 합을 1로
+  const sum = ai.hyps.reduce((n, h) => n + h.w, 0) || 1;
+  for (const h of ai.hyps) h.w /= sum;
 }
 
-/** 살아 있는 상대 유닛별 본체 확률 (가설 비율) */
-export function probabilities(ai, s) {
+/** 살아 있는 상대 유닛별 본체 확률 (role = 't' 면 함정 확률) */
+export function probabilities(ai, s, role = 'r') {
   const prob = new Map(aliveUnits(s, ai.opp).map((u) => [u.id, 0]));
-  const n = ai.hyps.size || 1;
-  for (const h of ai.hyps) for (const id of hids(h)) if (prob.has(id)) prob.set(id, prob.get(id) + 1 / n);
+  const sum = ai.hyps.reduce((n, h) => n + h.w, 0) || 1;
+  for (const h of ai.hyps) for (const id of h[role]) if (prob.has(id)) prob.set(id, prob.get(id) + h.w / sum);
   return prob;
 }
 
@@ -175,7 +220,7 @@ function stepToward(s, u, target) {
 // 상대에게 갈 칸에는 약한 구슬만 놓는다.
 const CARD_VALUE = {
   pinpoint: 6, scan: 5, compare: 4, zoneScan: 4, chain: 3.5, lineScan: 3.5, sonar: 3,
-  remoteSwap: 3, swap: 2, shockwave: 2, tracker: 2, smoke: 1.5, barrier: 1,
+  remoteSwap: 3, trapScan: 2.5, march: 2.5, swap: 2, shockwave: 2, tracker: 2, shield: 2, disguise: 2, smoke: 1.5, barrier: 1,
 };
 // eslint-disable-next-line no-unused-vars
 const valueOf = (type, s) => CARD_VALUE[type] || 1;
@@ -252,7 +297,8 @@ function candidates(s, ai, type) {
     }
     case 'lineScan':
       return LINE_AXES.flatMap((axis) => lineIndices(axis).map((index) => ({ axis, index })));
-    case 'zoneScan': {
+    case 'zoneScan':
+    case 'trapScan': {
       const out = [];
       for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) out.push({ r, c });
       return out;
@@ -269,20 +315,52 @@ function candidates(s, ai, type) {
   }
 }
 
-/** 결과 분포의 엔트로피 - 클수록 남은 본체 가설을 잘 가른다 */
-function infoGain(s, ai, type, params) {
+/** 결과 분포의 엔트로피 - 클수록 남은 가설을 잘 가른다. groups = 이 구슬이 구별하지 못하는 가설을 하나로 묶은 것 */
+function infoGain(s, ai, type, params, groups) {
   const counts = new Map();
-  for (const h of ai.hyps) {
-    const r = infoResult(s, ai.me, type, params, hids(h));
-    counts.set(r, (counts.get(r) || 0) + 1);
+  let total = 0;
+  for (const h of groups) {
+    const r = infoResult(s, ai.me, type, params, h.r, h.t);
+    counts.set(r, (counts.get(r) || 0) + h.w);
+    total += h.w;
   }
-  const total = ai.hyps.size || 1;
   let e = 0;
   for (const c of counts.values()) e -= (c / total) * Math.log2(c / total);
   return e;
 }
+/** 본체만 찾는 구슬은 본체 쌍끼리, 함정 탐지는 함정 쌍끼리 묶는다 (2970가지를 하나하나 세지 않게) */
+function groupsFor(ai, type) {
+  if (type === 'compare' || type === 'pinpoint') return ai.hyps;
+  const side = type === 'trapScan' ? 't' : 'r';
+  const map = new Map();
+  for (const h of ai.hyps) {
+    const k = h[side].join('|');
+    const o = map.get(k);
+    if (o) o.w += h.w;
+    else map.set(k, { r: [], t: [], [side]: h[side], w: h.w });
+  }
+  return [...map.values()];
+}
+/** 대조: 모든 쌍의 '같음' 확률을 한 번에 센다 */
+function bestCompare(s, ai) {
+  const ids = aliveUnits(s, ai.opp).map((u) => u.id);
+  const n = ids.length;
+  const same = new Float64Array(n * n);
+  const role = new Uint8Array(n);
+  for (const h of ai.hyps) {
+    for (let i = 0; i < n; i++) role[i] = h.r.includes(ids[i]) ? 1 : h.t.includes(ids[i]) ? 2 : 0;
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (role[i] === role[j]) same[i * n + j] += h.w;
+  }
+  let best = null;
+  for (let i = 0; i < n; i++)
+    for (let j = i + 1; j < n; j++) {
+      const e = -Math.abs(same[i * n + j] - 0.5) + Math.random() * 1e-6; // 반반에 가까울수록 많이 알려 준다
+      if (!best || e > best.e) best = { params: { a: ids[i], b: ids[j] }, e };
+    }
+  return best ? best.params : null;
+}
 
-/** 전술 구슬 대상 (치환 / 원격 치환 / 연막 / 충격파 / 추적 표식 / 장애물) */
+/** 전술 구슬 대상 (치환 / 원격 치환 / 연막 / 충격파 / 추적 표식 / 장애물 / 위장 / 보호막 / 행군) */
 function tacticParams(ai, s, ts, ctx, type) {
   const { me } = ai;
   const { myReals, myClones, ranked, prob } = ctx;
@@ -308,7 +386,21 @@ function tacticParams(ai, s, ts, ctx, type) {
       return null;
     }
     case 'smoke':
-      return mine.length ? { unit: (exposed || pick(myReals.length ? myReals : mine)).id } : null;
+      return mine.length ? { unit: (exposed || pick(myReals.length ? myReals : smokeTargets(s, me))).id } : null;
+    case 'disguise': {
+      // 상대가 덤벼들기 쉬운 앞쪽의 분신을 본체처럼
+      const front = disguiseTargets(s, me).sort((a, b) => minD(a) - minD(b));
+      return front.length ? { unit: pick(front.slice(0, 3)).id } : null;
+    }
+    case 'shield': {
+      // 노려지는 본체를 지키거나, 앞에 나선 분신에 씌워 속인다
+      const danger = exposed || myReals.filter((u) => minD(u) <= 2).sort((a, b) => minD(a) - minD(b))[0];
+      if (danger && (danger.exposed || ts.swapRoll < 0.65)) return { unit: danger.id };
+      const front = [...(myClones.length ? myClones : mine)].sort((a, b) => minD(a) - minD(b));
+      return front.length ? { unit: pick(front.slice(0, 2)).id } : null;
+    }
+    case 'march':
+      return planMarch(ai, s, ctx);
     case 'shockwave': {
       // 옮길 수 있는 유닛 중: 내 본체에 가장 가까운 상대 유닛을 내 본체에서 가장 먼 빈칸으로,
       const ids = new Set(shockTargets(s, me));
@@ -317,7 +409,7 @@ function tacticParams(ai, s, ts, ctx, type) {
       if (!ids.size || !free.length) return null;
       const guard = myReals.length ? myReals : mine;
       const nearMine = (u) => Math.min(...guard.map((g) => hexDist(u, g)));
-      const threats = enemies.filter((e) => ids.has(e.id)).sort((a, b) => nearMine(a) - nearMine(b));
+      const threats = enemies.filter((e) => ids.has(e.id) && ctx.traps.get(e.id) < 0.95).sort((a, b) => nearMine(a) - nearMine(b));
       if (threats.length) {
         const to = free.reduce((a, b) => (nearMine(b) > nearMine(a) ? b : a));
         return { unit: threats[0].id, r: to.r, c: to.c };
@@ -359,30 +451,34 @@ function tacticParams(ai, s, ts, ctx, type) {
 /** 12시에 온 구슬의 대상. 정보 구슬은 정보량(엔트로피)이 가장 큰 대상. 없으면 null(버림). */
 function useParams(ai, s, ts, ctx, type) {
   if (!INFO_TYPES.has(type)) return tacticParams(ai, s, ts, ctx, type);
+  if (type === 'compare') return bestCompare(s, ai);
+  const groups = groupsFor(ai, type);
   let best = null;
   for (const params of shuffle(candidates(s, ai, type))) {
-    const e = infoGain(s, ai, type, params);
+    const e = infoGain(s, ai, type, params, groups);
     if (!best || e > best.e) best = { params, e };
   }
   return best ? best.params : null;
 }
 // -- 처형 (행동력 소모 없음) ------------------------
 function planExecute(ai, s, ts, ctx) {
-  const { myReals, myClones, prob } = ctx;
+  const { myReals, prob, traps } = ctx;
   const late = s.turn > T.LATE_TURN; // 장기전이면 공격적으로
   const realIds = new Set(myReals.map((u) => u.id));
   // 확정 대상 / 분신으로 유력 후보 찔러보기 (빗나가면 턴이 끝나므로 행동력을 다 쓴 뒤에 찌른다)
-  const opts = executeOptions(s).map((o) => ({ ...o, p: prob.get(o.target) || 0, byClone: !realIds.has(o.attacker) }));
-  opts.sort((a, b) => b.p - a.p || b.byClone - a.byClone);
+  // 함정이면 내 본체를 잃는다: 함정일 확률만큼 덜 내킨다 (본체가 하나 남았으면 두 배)
+  const fear = T.TRAP_FEAR * (myReals.length > 1 ? 1 : 2);
+  const opts = executeOptions(s).map((o) => ({ ...o, p: prob.get(o.target) || 0, q: (prob.get(o.target) || 0) - fear * (traps.get(o.target) || 0), byClone: !realIds.has(o.attacker) }));
+  opts.sort((a, b) => b.q - a.q || b.byClone - a.byClone);
   const sure = opts.find((o) => o.p > 0.99 && o.byClone) || opts.find((o) => o.p > 0.99);
   if (sure) return { type: 'execute', attacker: sure.attacker, target: sure.target };
   if (s.ap > 0) return null;
   // 처형 기회는 게임 전체에 EXECUTE_CHANCES 번. 남은 기회 - 남은 상대 본체 = 빗나가도 되는 횟수
-  const spare = s.execLeft[ai.me] - (CONFIG.REALS - ai.killed.size);
+  const spare = s.execLeft[ai.me] - (CONFIG.REALS - [...ai.known.values()].filter((k) => k === 'real').length);
   const probe = opts.find((o) =>
     spare <= 0
-      ? o.p >= T.LAST_MISS_MIN || (late && o.p > 0 && ts.probeRoll < T.PROBE_CHANCE) // 장기전이면 가끔 도박
-      : o.p > 0 && (o.p >= T.PROBE_MIN || (late && ts.probeRoll < T.PROBE_CHANCE)),
+      ? o.q >= T.LAST_MISS_MIN || (late && o.p > 0 && o.q > -0.4 && ts.probeRoll < T.PROBE_CHANCE) // 장기전이면 가끔 도박
+      : o.p > 0 && (o.q >= T.PROBE_MIN || (late && o.q > -0.2 && ts.probeRoll < T.PROBE_CHANCE)),
   );
   return probe ? { type: 'execute', attacker: probe.attacker, target: probe.target } : null;
 }
@@ -415,6 +511,42 @@ function planMove(ai, s, ctx) {
   return null;
 }
 
+/** 행군: 위협받는 본체를 먼저 빼내고, 남는 걸음은 추격에 쓴다 */
+function planMarch(ai, s, ctx) {
+  const { me } = ai;
+  const t = { ...s, units: s.units.map((u) => ({ ...u })) }; // 옮겨 가며 다음 걸음을 찾을 사본
+  const moves = [];
+  const go = (id, r, c) => {
+    if (!marchCells(s, me, id, moves).some(([a, b]) => a === r && b === c)) return;
+    moves.push({ id, r, c });
+    const u = getUnit(t, id);
+    [u.r, u.c] = [r, c];
+  };
+  const enemies = aliveUnits(s, ai.opp);
+  const near = (cell) => (enemies.length ? Math.min(...enemies.map((e) => hexDist(cell, e))) : 99);
+  for (const r of ctx.myReals.filter((u) => u.exposed || near(u) <= CONFIG.EXECUTE_RANGE)) {
+    const to = marchCells(s, me, r.id, moves).sort((a, b) => near({ r: b[0], c: b[1] }) - near({ r: a[0], c: a[1] }))[0];
+    if (to && near({ r: to[0], c: to[1] }) > near(r)) go(r.id, ...to);
+  }
+  for (const goal of ctx.target ? [ctx.target, ...ctx.ranked.slice(0, 3)] : ctx.ranked.slice(0, 3))
+    while (moves.length < CONFIG.MARCH_UNITS) {
+      const steps = ctx.myClones
+        .filter((h) => !moves.some((m) => m.id === h.id))
+        .map((h) => ({ h, st: stepToward(t, getUnit(t, h.id), goal) }))
+        .filter((x) => x.st)
+        .sort((a, b) => a.st.left - b.st.left);
+      if (!steps.length || steps[0].st.left > 6) break;
+      const before = moves.length;
+      go(steps[0].h.id, ...steps[0].st.cell);
+      if (moves.length === before) break;
+    }
+  if (moves.length) return { moves };
+  const u = pick(marchUnits(s, me).filter((id) => !isReal(s, me, id)));
+  if (!u) return null;
+  const [r, c] = pick(marchCells(s, me, u));
+  return { moves: [{ id: u, r, c }] };
+}
+
 function planAction(ai, s, ts, ctx) {
   const { me } = ai;
   // 보유 구슬이 하나도 없으면 먼저 뽑고, 아니면 이동(추격/회피) 우선
@@ -437,16 +569,19 @@ export function decide(ai, s) {
   const myAlive = aliveUnits(s, me);
   const myReals = myAlive.filter((u) => isReal(s, me, u.id));
   const prob = probabilities(ai, s);
+  const traps = probabilities(ai, s, 't');
+  const worth = (u) => prob.get(u.id) - 0.5 * traps.get(u.id) - (isShielded(s, u) ? 0.1 : 0);
   const ranked = aliveUnits(s, ai.opp)
     .filter((u) => prob.get(u.id) > 0)
-    .sort((a, b) => prob.get(b.id) - prob.get(a.id));
-  const myClones = myAlive.filter((u) => !isReal(s, me, u.id));
-  // 추격 대상: 확률이 가장 높은 후보 중 내 분신에 가장 가까운 것
-  const topP = ranked.length ? prob.get(ranked[0].id) : 0;
-  const top = ranked.filter((u) => prob.get(u.id) >= topP - 0.05);
+    .sort((a, b) => worth(b) - worth(a));
+  // 함정은 움직이지도 치환하지도 못하므로 일손(myClones)에서 뺀다
+  const myClones = myAlive.filter((u) => !isReal(s, me, u.id) && !isTrap(s, me, u.id));
+  // 추격 대상: 가장 유력한 후보 중 내 분신에 가장 가까운 것
+  const topP = ranked.length ? worth(ranked[0]) : 0;
+  const top = ranked.filter((u) => worth(u) >= topP - 0.05);
   const hunters = myClones.length ? myClones : myReals;
   const target = top.length ? top.reduce((a, b) => (minDist(b, hunters) < minDist(a, hunters) ? b : a)) : null;
-  const ctx = { myReals, myClones, ranked, prob, target };
+  const ctx = { myReals, myClones, ranked, prob, traps, target };
   // 발동 대기 구슬부터 사용 (같은 턴에 같은 구슬로 실패하면 버림)
   if (s.armed) {
     if (ts.useTried === s.armed.uid) return { type: 'skip' };

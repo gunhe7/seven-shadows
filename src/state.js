@@ -41,9 +41,14 @@ export function createGame(mode, rand = Math.random, count = Infinity) {
       alive: true,
       exposed: false,
       smokeUntil: -1, // 비밀: 소유자만 앎
+      disguiseUntil: -1, // 비밀: 위장한 분신. 소유자만 앎
+      shieldUntil: -1, // 공개: 보호막이 있는 동안은 처형할 수 없다
+      free: false, // 공개: 움직인 적이 있거나 치환에 쓰여서 함정이 아님이 분명한 말
+      caught: false, // 공개: 충격파에 밀리지 않아 함정으로 드러난 말
       tracked: null, // { by, until } - 비밀: 붙인 사람만 앎
     })),
     real: [[], []], // 비밀: 각 플레이어 본체 id 목록 (처형된 본체도 남는다)
+    trap: [[], []], // 비밀: 각 플레이어 함정 id 목록 (처형된 함정도 남는다)
     cards: [
       { deck: [], hand: [], discard: [] },
       { deck: [], hand: [], discard: [] },
@@ -125,10 +130,15 @@ export function lineIndices(axis) {
 }
 
 export const isSmoked = (s, u) => u.smokeUntil >= s.turn;
+export const isDisguised = (s, u) => u.disguiseUntil >= s.turn;
+export const isShielded = (s, u) => u.shieldUntil >= s.turn;
 export const trackedBy = (s, u) => (u.tracked && u.tracked.until >= s.turn ? u.tracked.by : null);
 
 /** 본체 판정 / 생존 본체 / 처형된(공개된) 본체 수 */
 export const isReal = (s, p, id) => s.real[p].includes(id);
+export const isTrap = (s, p, id) => s.trap[p].includes(id);
+/** 정체: 'real' 본체 / 'trap' 함정 / 'clone' 분신 */
+export const roleOf = (s, u) => (isReal(s, u.owner, u.id) ? 'real' : isTrap(s, u.owner, u.id) ? 'trap' : 'clone');
 export const aliveReals = (s, p) => s.real[p].map((id) => getUnit(s, id)).filter((u) => u && u.alive);
 export const realsLost = (s, p) => s.real[p].filter((id) => !getUnit(s, id)?.alive).length;
 

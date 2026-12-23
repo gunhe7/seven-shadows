@@ -1191,7 +1191,7 @@ body { background: var(--bg-0); }
 }
 
 /* =========================================================
-   그림 에셋: 원판(public/assets/wheel.webp) + 구슬(public/assets/orbs-glass.webp)
+   그림 에셋: 원판(public/assets/wheel.webp) + 구슬(public/assets/orbs-17.webp)
    ========================================================= */
 .wheel.shared.big {
   --rad: calc(var(--size) * 0.2775); /* 그림의 칸 고리 중심 반지름 */

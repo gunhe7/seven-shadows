@@ -183,10 +183,11 @@ inline bool step(float dt) {
 }
 
 // ---------------------------------------------------------------- 그리기
-struct Bit { V3 p; float r; int type; };
-/** 입구에 보이는 구슬 (남은 만큼만), 접시 위의 작은 구슬 */
-static const Bit MOUTH[5] = {{{-.03f, 1.235f, -.17f}, .200f, 3}, {{-.225f, 1.180f, .02f}, .185f, 0}, {{.225f, 1.175f, .03f}, .185f, 7}, {{.02f, 1.150f, .17f}, .180f, 2}, {{.0f, 1.10f, .0f}, .19f, 6}};
-static const Bit LOOSE[6] = {{{-1.055f, .232f, .30f}, .148f, 1}, {{-1.095f, .216f, -.06f}, .132f, 4}, {{-.60f, .210f, .925f}, .126f, 3}, {{1.045f, .234f, .37f}, .150f, 6}, {{.735f, .206f, .825f}, .122f, 5}, {{1.105f, .212f, .00f}, .128f, 8}};
+/** 주머니에 수북이 쌓인 구슬: 천과 봉우리 안에 공을 부어 쌓아 본 자리. 아래에서 위로. 겉에 보이는 것만 */
+constexpr int HEAP = 19, LOW = 6;
+constexpr float HEAP_R = .200f, HEAP_Y = .86f, HEAP_RE = .93f;
+static const V3 PILE[HEAP] = {{.000f, 1.130f, .000f}, {.030f, 1.130f, .360f}, {.000f, 1.130f, -.330f}, {.360f, 1.130f, .000f}, {-.330f, 1.130f, .000f}, {-.360f, 1.130f, -.210f}, {.540f, 1.301f, -.146f}, {-.557f, 1.307f, -.060f}, {.321f, 1.310f, -.459f}, {-.151f, 1.313f, .539f}, {-.461f, 1.316f, .318f}, {.227f, 1.319f, .512f}, {-.391f, 1.322f, -.401f}, {-.050f, 1.325f, -.558f}, {.507f, 1.328f, .239f}, {-.177f, 1.518f, .200f}, {-.185f, 1.519f, -.181f}, {.197f, 1.527f, -.182f}, {.199f, 1.536f, .190f}};
+static const int PILE_TYPE[HEAP] = {4, 9, 1, 12, 6, 10, 0, 3, 8, 7, 2, 11, 5, 6, 1, 9, 3, 0, 4};
 constexpr float YAW = .62f; // 문장이 보는 사람 쪽을 향하게 몸을 돌린 각
 
 inline void still(const wh::Prog& p) { glUniform4f(p.u[wh::U_Run], 0, 0, 0, -1), glUniform4f(p.u[wh::U_Ring], 0, 0, 0, 0), glUniform3f(p.u[wh::U_Glow], 0, 0, 0); }
@@ -223,6 +224,8 @@ inline void drawTray(const Cam& cam, const M4& I) {
     if (hand[i].sel > .01f) sprite(1, {x[i], y[i], SOCK_Z}, .42f, 1, 1.f, .60f, .20f, .34f * hand[i].sel);
   glDepthMask(1), glDisable(GL_BLEND);
 }
+/** 보일 구슬 수: 언제나 수북하게, 마지막 세 개부터는 남은 만큼만 */
+inline int heapCount() { return bagLeft > 3 ? HEAP : bagLeft; }
 inline void drawPouch(const Cam& cam, const M4& I) {
   using namespace wh;
   wh::dim = dim[2];
@@ -234,20 +237,32 @@ inline void drawPouch(const Cam& cam, const M4& I) {
   common(pMesh, cam, I), putHoles(pMesh, none, none, none), still(pMesh);
   glUniform4f(pMesh.u[U_Ring], 0, 0, 0, .35f * bagHi);
   mDish.draw(1);
-  if (orbTex) { // 접시 위 작은 구슬의 그늘
-    common(pOrb, cam, I), glBindVertexArray(emptyVao), glEnable(GL_BLEND), glDepthMask(0);
-    for (const Bit& q : LOOSE) sprite(3, {q.p.x, q.p.y - q.r + .012f, q.p.z}, q.r * 1.75f, .85f);
-    glDepthMask(1), glDisable(GL_BLEND);
-  }
   common(pBag, cam, I);
   glUniform4f(pBag.u[U_Bag], bagOpen, bagPress, bagGlow, YAW);
   mBag.draw(1);
   if (!orbTex) return;
   common(pOrb, cam, I), glBindVertexArray(emptyVao), glEnable(GL_BLEND);
-  for (const Bit& q : LOOSE) { const float* t = tint[q.type]; sprite(0, q.p, q.r, 1, t[0], t[1], t[2], .05f, q.type); }
-  for (int i = 0; i < 5 && i < bagLeft; i++) { const Bit& q = MOUTH[i]; const float* t = tint[q.type]; sprite(0, {q.p.x * (1 + .35f * bagOpen), q.p.y * (1 - .13f * bagPress) - .02f * bagOpen, q.p.z * (1 + .35f * bagOpen)}, q.r, 1, t[0] + bagGlow * .5f, t[1] + bagGlow * .3f, t[2] + bagGlow * .1f, .05f + .25f * bagGlow, q.type); }
+  // 수북한 구슬: 뒤에서 앞으로 그린다. 입구가 열리면 가운데가 갈라져 뽑히는 구슬이 나올 틈이 생긴다
+  int n = heapCount(), ord[HEAP];
+  float sink = n ? fminf(PILE[n - 1].y + HEAP_R + .02f - HEAP_Y - HEAP_RE, 0) : 0; // 몇 개 안 남으면 더미도 낮다
+  V3 at[HEAP];
+  for (int i = 0; i < n; i++) {
+    const V3& p = PILE[i];
+    float in = i < LOW ? 0.f : clampf(1.9f - sqrtf(p.x * p.x + p.z * p.z) * 3.6f, 0, 1), k = 1 + bagOpen * (.17f + .52f * in);
+    at[i] = {p.x * k, p.y * (1 - .13f * bagPress) + bagOpen * (.05f * in - .03f) + .05f * fmaxf(-bagPress, 0) * (1 + sinf(i * 2.4f)), p.z * k};
+    int j = i;
+    for (float d = len(at[i] - cam.eye); j > 0 && len(at[ord[j - 1]] - cam.eye) < d; j--) ord[j] = ord[j - 1];
+    ord[j] = i;
+  }
+  for (int k = 0; k < n; k++) {
+    int i = ord[k];
+    const float* t = tint[PILE_TYPE[i]];
+    glUniform4f(pOrb.u[U_Heap], HEAP_Y + sink - .06f * bagOpen, HEAP_RE + .06f * bagOpen, .55f * sinf(i * 2.4f + .6f), 1);
+    sprite(0, at[i], HEAP_R, 1, t[0] + bagGlow * .5f, t[1] + bagGlow * .3f, t[2] + bagGlow * .1f, .06f + .30f * bagGlow, PILE_TYPE[i]);
+  }
+  glUniform4f(pOrb.u[U_Heap], 0, 0, 0, 0);
   glDepthMask(0);
-  sprite(1, {0, 1.30f, 0}, .85f, 1, 1.f, .56f, .22f, .10f + .05f * sinf(now * 1.7f) + .34f * bagGlow + .10f * bagHi);
+  sprite(1, {0, 1.50f, 0}, .95f, 1, 1.f, .56f, .22f, .10f + .05f * sinf(now * 1.7f) + .34f * bagGlow + .10f * bagHi);
   glDepthMask(1), glDisable(GL_BLEND);
 }
 inline void draw(const M4& VP, const M4& V, V3 eye) {
@@ -263,14 +278,11 @@ inline void draw(const M4& VP, const M4& V, V3 eye) {
 }
 
 // ---------------------------------------------------------------- 화면 자리
-/** desk_shaders.hpp 의 skin() 과 같은 식 (입구 테두리 v = 1 만) */
-inline V3 rim(float to) {
-  float a = to - YAW, r = mixf(.67f, .91f, bagOpen) + (.72f * cosf(a * 15 + .8f * sinf(a * 2)) + .34f * cosf(a * 8 + 1.3f)) * .102f * (1 - .25f * bagOpen), y = mixf(1.39f, 1.34f, bagOpen) + .034f * cosf(a * 15 + .8f * sinf(a * 2) + 1.1f);
-  return {sinf(to) * r, y * (1 - .13f * bagPress), cosf(to) * r};
-}
+/** 구슬 더미 가운데의 틈 (뽑히는 구슬이 솟고, 버린 구슬이 들어가는 곳) */
+inline V3 gap(float a, float r) { return {sinf(a) * r, 1.46f * (1 - .13f * bagPress), cosf(a) * r}; }
 constexpr int RIM = 41;
 static float at[HAND * 3 + 12 + RIM * 2];
-/** 캔버스에 대한 비율: 홈마다 x, y, 반지름(폭 기준) / 주머니와 접시를 두른 상자 x0, y0, x1, y1 / 입구 가운데 x, y, 구슬 하나의 반지름 / 명패 x0, y0, x1, y1 / 빈칸 / 입구 앞쪽 테두리 점들 */
+/** 캔버스에 대한 비율: 홈마다 x, y, 반지름(폭 기준) / 주머니와 접시를 두른 상자 x0, y0, x1, y1 / 구슬 더미의 틈 가운데 x, y, 구슬 하나의 반지름 / 명패 x0, y0, x1, y1 / 빈칸 / 틈의 앞쪽 가장자리 점들 */
 inline float* places(const M4& VP, const M4& V, V3 eye) {
   using namespace wh;
   Cam t = camAt(VP, V, eye, TRAY_AT, TRAY_K), c = camAt(VP, V, eye, BAG_AT, BAG_K);
@@ -283,13 +295,13 @@ inline float* places(const M4& VP, const M4& V, V3 eye) {
   float* o = at + HAND * 3;
   o[0] = o[1] = 9, o[2] = o[3] = -9;
   auto box = [&](float* q, V3 p) { V2 s = onScreen(c, p); q[0] = fminf(q[0], s.x), q[1] = fminf(q[1], s.y), q[2] = fmaxf(q[2], s.x), q[3] = fmaxf(q[3], s.y); };
-  for (int i = 0; i < 16; i++) { float a = i * PI / 8; box(o, {sinf(a) * 1.285f, .02f, cosf(a) * 1.285f}), box(o, {sinf(a) * .67f, 1.41f, cosf(a) * .67f}); }
-  V2 m = onScreen(c, {0, 1.22f, 0}), n = onScreen(c, V3{0, 1.22f, 0} + rt * .20f);
+  for (int i = 0; i < 16; i++) { float a = i * PI / 8; box(o, {sinf(a) * 1.285f, .02f, cosf(a) * 1.285f}), box(o, {sinf(a) * .60f, 1.62f, cosf(a) * .60f}); }
+  V2 m = onScreen(c, gap(0, 0)), n = onScreen(c, gap(0, 0) + rt * HEAP_R);
   o[4] = m.x, o[5] = m.y, o[6] = n.x - m.x;
   o[7] = o[8] = 9, o[9] = o[10] = -9;
   for (int i = 0; i < 4; i++) box(o + 7, {(i & 1 ? 1.f : -1.f) * 1.15f, .150f + (i & 2 ? .130f : -.130f), 1.415f + (i & 2 ? -.133f : .133f)});
   float az = atan2f(V.m[2], V.m[10]);
-  for (int i = 0; i < RIM; i++) { V2 q = onScreen(c, rim(az + ((float)i / (RIM - 1) - .5f) * PI)); o[12 + i * 2] = q.x, o[13 + i * 2] = q.y; }
+  for (int i = 0; i < RIM; i++) { V2 q = onScreen(c, gap(az + ((float)i / (RIM - 1) - .5f) * PI, .30f)); o[12 + i * 2] = q.x, o[13 + i * 2] = q.y; }
   return at;
 }
 } // namespace desk

@@ -410,6 +410,9 @@
 .real-slot b { font: 800 19px / 1 'Cinzel', var(--serif); color: #a99bc6; text-shadow: 0 1px 0 #000, 0 0 5px #000; }
 .real-slot.on { background-position-x: 100%; filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 9px rgba(255, 205, 100, 0.55)); animation: tokenIn 0.35s cubic-bezier(0.2, 1.5, 0.4, 1); }
 .real-slot.on b { color: #fff6d8; text-shadow: 0 1px 0 #3a1d02, 0 0 6px rgba(40, 18, 0, 0.95), 0 0 2px #2a1200; }
+.real-slot.trap { background-image: url('/assets/kit-trap.webp'); }
+.real-slot.trap.on { filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 9px rgba(255, 70, 80, 0.55)); }
+.real-slot.trap.on b { color: #ffe6de; text-shadow: 0 1px 0 #3a0208, 0 0 6px rgba(40, 0, 6, 0.95), 0 0 2px #2a0004; }
 @keyframes tokenIn { from { transform: translateY(-9px) scale(1.12); } }
 .real-msg { flex: 1 1 auto; max-width: 300px; margin: 0; font-size: 13px; line-height: 1.45; color: #d9cfee; text-align: center; }
 .real-ok {
