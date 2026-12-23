@@ -29,7 +29,7 @@ vec3 hall(vec3 R,float ro){
 float ggx(float nh,float a){ float a2=a*a,d=nh*nh*(a2-1.)+1.; return a2/(PI*d*d); }
 /** 금속: 비침 + 손끝을 따라다니는 등불 + 보랏빛 역광 */
 vec3 metal(vec3 N,vec3 V,vec3 P,vec3 f0,float ro){
-  float nv=max(dot(N,V),0.); vec3 F=f0+(1.-f0)*pow(1.-nv,5.)*(1.-ro); vec3 e=hall(reflect(-V,N),ro); e=mix(e,vec3(1.10,.96,.78)*dot(e,vec3(.35,.45,.20)),.62);
+  float nv=clamp(dot(N,V),0.,1.); vec3 F=f0+(1.-f0)*pow(1.-nv,5.)*(1.-ro); vec3 e=hall(reflect(-V,N),ro); e=mix(e,vec3(1.10,.96,.78)*dot(e,vec3(.35,.45,.20)),.62);
   vec3 c=e*F*1.05, L=uKey-P; float d2=dot(L,L); L/=sqrt(d2); float nl=max(dot(N,L),0.), nh=max(dot(N,normalize(L+V)),0.), at=1./(1.+d2*uD.w);
   c+=f0*vec3(1.12,1.,.86)*nl*(.30+min(ggx(nh,ro*ro)*.24,3.4))*(.35+1.1*at);
   vec3 L2=vec3(.62,.38,.686); c+=f0*vec3(.42,.32,1.)*(max(dot(N,L2),0.)*.10+min(ggx(max(dot(N,normalize(L2+V)),0.),max(ro*ro,.06))*.05,1.2));

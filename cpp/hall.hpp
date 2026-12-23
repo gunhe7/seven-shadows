@@ -4,13 +4,14 @@
 #include "mesh.hpp"
 
 constexpr float FLOOR = -4.7f;
-constexpr float COL_X = 13.f, COL_GAP = 8.f, WALL_X = 21.f, BACK_Z = -33.f, FRONT_Z = 29.f; // 기둥 줄, 기둥 간격, 옆벽, 뒷벽(제단), 앞벽
+constexpr float COL_X = 16.5f, COL_GAP = 8.f, WALL_X = 25.f, BACK_Z = -27.f, FRONT_Z = 29.f; // 기둥 줄, 기둥 간격, 옆벽, 뒷벽(제단), 앞벽
+constexpr int COLS = 7;                                                                      // 한 줄의 기둥 수
 constexpr float SPRING = 12.6f;                                                             // 아치가 시작되는 높이 (바닥에서)
-constexpr float DAIS = 2.7f, DAIS_Z = -26.4f;                                               // 제단의 높이와 앞면
-constexpr float TAB_X = 6.42f, TAB_B = -6.05f, TAB_F = 5.30f, TAB_Y = SLAB_Y - SLAB_H;      // 테이블 반폭, 뒤 / 앞 끝, 윗면
+constexpr float DAIS = 2.7f, DAIS_Z = -20.4f;                                               // 제단의 높이와 앞면
+constexpr float TAB_L = -11.70f, TAB_R = 6.42f, TAB_B = -6.05f, TAB_F = 5.30f, TAB_Y = SLAB_Y - SLAB_H; // 테이블 왼쪽 / 오른쪽 / 뒤 / 앞 끝, 윗면. 판은 오른쪽에, 원판과 구슬은 왼쪽에 놓인다
 
 /** 방의 재질 (HALL_FS 와 같은 값) */
-enum HallMat { H_WALL = 0, H_COL = 1, H_GOLD = 2, H_FLOOR = 3, H_WINDOW = 4, H_LAMP = 5, H_BANNER = 6, H_STATUE = 7, H_PORTAL = 8, H_STEP = 9, H_ROSE = 10, H_RIB = 11, H_ARCADE = 12, H_DARK = 13, H_LIGHT = 14 };
+enum HallMat { H_WALL = 0, H_COL = 1, H_GOLD = 2, H_FLOOR = 3, H_WINDOW = 4, H_LAMP = 5, H_BANNER = 6, H_STATUE = 7, H_PORTAL = 8, H_STEP = 9, H_ROSE = 10, H_RIB = 11, H_ARCADE = 12, H_DARK = 13, H_LIGHT = 14, H_WAX = 15 };
 /** 테이블과 그 위 물건의 재질 (TABLE_FS 와 같은 값) */
 enum TableMat { T_WOOD = 0, T_GOLD = 1, T_CLOTH = 2, T_WAX = 3, T_LEATHER = 4, T_PAPER = 5, T_SILVER = 6, T_GEM = 7, T_APRON = 8 };
 
@@ -134,6 +135,31 @@ inline void buildColumn(Builder& b) {
   float cm[] = {H_GOLD, H_GOLD, H_GOLD, H_COL, H_COL, H_GOLD, H_GOLD, H_GOLD, H_COL, H_COL};
   prism(b, cap, cm, 11, 8, PI / 8);
 }
+/** 등불 집: 여덟 면의 유리와 금 기둥 */
+inline void lampHouse(Builder& b) {
+  V2 glass[] = {{.98f, 6.26f}, {.98f, 8.10f}};
+  float gm[] = {H_LAMP};
+  prism(b, glass, gm, 2, 8, PI / 8);
+  for (int i = 0; i < 8; i++) {
+    float a = PI / 8 + i * PI / 4;
+    int s = b.m.nv;
+    V2 q[] = {{.13f, 6.24f}, {.10f, 6.40f}, {.075f, 6.50f}, {.075f, 7.86f}, {.11f, 7.96f}, {.13f, 8.10f}};
+    float m[] = {H_GOLD, H_GOLD, H_GOLD, H_GOLD, H_GOLD};
+    b.lathe(q, m, 6, 6);
+    for (int k = s; k < b.m.nv; k++) b.m.v[k].p.x += sinf(a) * 1.08f, b.m.v[k].p.z += cosf(a) * 1.08f;
+  }
+}
+/** 바닥에 놓는 등불. 높이는 큰 등불과 같은 좌표(유리 6.26~8.10)이고 놓을 때 줄이고 내린다 */
+constexpr float FLAMP_LOW = 5.30f, FLAMP_K = .62f;
+inline void buildFloorLamp(Builder& b) {
+  V2 foot[] = {{1.50f, 5.30f}, {1.50f, 5.50f}, {1.36f, 5.60f}, {1.36f, 5.82f}, {1.20f, 5.92f}, {1.20f, 6.08f}, {1.30f, 6.14f}, {1.30f, 6.26f}, {0, 6.26f}};
+  float fm[] = {H_DARK, H_GOLD, H_DARK, H_GOLD, H_DARK, H_GOLD, H_GOLD, H_DARK};
+  prism(b, foot, fm, 9, 8, PI / 8);
+  lampHouse(b);
+  V2 top[] = {{1.18f, 8.08f}, {1.42f, 8.18f}, {1.54f, 8.32f}, {1.54f, 8.46f}, {1.28f, 8.58f}, {.90f, 8.92f}, {.52f, 9.24f}, {.40f, 9.34f}, {.40f, 9.44f}, {.20f, 9.54f}, {.30f, 9.70f}, {.22f, 9.86f}, {0, 10.15f}};
+  float tm[] = {H_DARK, H_GOLD, H_GOLD, H_GOLD, H_DARK, H_DARK, H_GOLD, H_GOLD, H_GOLD, H_GOLD, H_GOLD, H_GOLD};
+  prism(b, top, tm, 13, 8, PI / 8);
+}
 /** 등불 기둥: 세로 홈이 팬 어두운 기둥 위의 등불 집. 꼭대기에 두건 쓴 석상이 선다 */
 constexpr float LAMP_Y = 7.15f, LAMP_TOP = 9.55f; // 등불 가운데 높이, 석상 발밑 (바닥에서)
 inline void buildLantern(Builder& b) {
@@ -155,17 +181,7 @@ inline void buildLantern(Builder& b) {
   V2 mid[] = {{1.04f, 5.10f}, {1.18f, 5.20f}, {1.18f, 5.32f}, {1.04f, 5.42f}, {1.16f, 5.70f}, {1.52f, 5.98f}, {1.64f, 6.02f}, {1.64f, 6.16f}, {1.30f, 6.26f}, {0, 6.26f}};
   float mm[] = {H_GOLD, H_GOLD, H_GOLD, H_DARK, H_DARK, H_GOLD, H_GOLD, H_DARK, H_DARK};
   prism(b, mid, mm, 10, 8, PI / 8);
-  V2 glass[] = {{.98f, 6.26f}, {.98f, 8.10f}};
-  float gm[] = {H_LAMP};
-  prism(b, glass, gm, 2, 8, PI / 8);
-  for (int i = 0; i < 8; i++) { // 등불 집의 금 기둥
-    float a = PI / 8 + i * PI / 4;
-    int s = b.m.nv;
-    V2 q[] = {{.13f, 6.24f}, {.10f, 6.40f}, {.075f, 6.50f}, {.075f, 7.86f}, {.11f, 7.96f}, {.13f, 8.10f}};
-    float m[] = {H_GOLD, H_GOLD, H_GOLD, H_GOLD, H_GOLD};
-    b.lathe(q, m, 6, 6);
-    for (int k = s; k < b.m.nv; k++) b.m.v[k].p.x += sinf(a) * 1.08f, b.m.v[k].p.z += cosf(a) * 1.08f;
-  }
+  lampHouse(b);
   V2 top[] = {{1.20f, 8.08f}, {1.52f, 8.18f}, {1.66f, 8.34f}, {1.66f, 8.50f}, {1.46f, 8.60f}, {1.30f, 8.84f}, {1.22f, 9.14f}, {1.40f, 9.28f}, {1.40f, 9.42f}, {1.26f, LAMP_TOP}, {0, LAMP_TOP}};
   float tm[] = {H_DARK, H_GOLD, H_GOLD, H_GOLD, H_DARK, H_DARK, H_GOLD, H_GOLD, H_DARK, H_DARK};
   prism(b, top, tm, 11, 8, PI / 8);
@@ -194,6 +210,13 @@ inline void buildLantern(Builder& b) {
   }
 }
 
+/** 제단 계단 양쪽 끝의 초: 불꽃이 앉는 자리 */
+constexpr int STEP_CANDLES = 10;
+inline V3 stepCandle(int i) {
+  int k = i % 5, step = k % 3;
+  float side = i < 5 ? -1.f : 1.f, h = .42f + .22f * ((k * 3 + 1) % 4);
+  return {side * (5.6f + k * .42f), FLOOR + DAIS * (1 + step) / 6 + h, DAIS_Z + (5 - step) - .32f - .12f * (k & 1)};
+}
 /** 바닥, 벽, 창, 아치, 천장, 제단 */
 inline void buildHall(Builder& b) {
   const float F = FLOOR, S = FLOOR + SPRING;
@@ -203,7 +226,7 @@ inline void buildHall(Builder& b) {
     float x = sx * WALL_X;
     quadAt(b, {x, F, FRONT_Z}, {0, 0, BACK_Z - FRONT_Z}, {0, SPRING + 7, 0}, {FRONT_Z, 0}, {BACK_Z, SPRING + 7}, H_WALL);
     // 옆벽의 창: 기둥 사이마다 하나
-    for (int k = 0; k < 7; k++) {
+    for (int k = 0; k < COLS - 1; k++) {
       float z = BACK_Z + 8.f + k * COL_GAP;
       quadAt(b, {x - sx * .10f, F + 2.4f, z + 2.2f * sx}, {0, 0, -4.4f * sx}, {0, 9.6f, 0}, {-2.2f, 0}, {2.2f, 9.6f}, H_WINDOW, (float)k);
       arch(b, {x - sx * .22f, F + 8.6f, z}, Z, X, 1.72f, 2.75f, 6.2f, .42f, .20f, H_RIB, true);
@@ -211,20 +234,20 @@ inline void buildHall(Builder& b) {
   }
   // 기둥 줄: 세로로 이어지는 아치와 그 위의 벽, 회랑을 가로지르는 아치
   for (int sx = -1; sx <= 1; sx += 2)
-    for (int k = 0; k < 8; k++) {
+    for (int k = 0; k < COLS; k++) {
       float z = BACK_Z + 4.f + k * COL_GAP, x = sx * COL_X;
-      if (k < 7) {
+      if (k < COLS - 1) {
         arch(b, {x, S, z + COL_GAP * .5f}, Z, X, COL_GAP * .5f - .95f, 4.7f, 0, .60f, .62f, H_RIB, true);
         quadAt(b, {x - sx * .55f, S, z}, {0, 0, COL_GAP}, {0, 9.f, 0}, {-COL_GAP * .5f, 0}, {COL_GAP * .5f, 9.f}, H_ARCADE);
       }
       arch(b, {sx * (COL_X + WALL_X) * .5f, S, z}, X, Z, (WALL_X - COL_X) * .5f - .6f, 4.4f, 0, .5f, .42f, H_RIB, false);
     }
-  for (int k = 0; k < 8; k++) arch(b, {0, S, BACK_Z + 4.f + k * COL_GAP}, X, Z, COL_X - 1.0f, 14.2f, 0, .95f, .58f, H_RIB, true);
+  for (int k = 0; k < COLS; k++) arch(b, {0, S, BACK_Z + 4.f + k * COL_GAP}, X, Z, COL_X - 1.0f, 17.4f, 0, .95f, .58f, H_RIB, true);
   { // 천장: 뾰족한 둥근 천장
     b.part();
     int is = b.m.ni, s = b.m.nv;
     static Frame f[64];
-    int n = archPath(f, {0, S, 0}, X, Z, COL_X - .1f, 15.4f, 0, 14);
+    int n = archPath(f, {0, S, 0}, X, Z, COL_X - .1f, 18.7f, 0, 14);
     const int nz = 9;
     for (int j = 0; j < nz; j++)
       for (int i = 0; i < n; i++) b.vtx({f[i].p.x, f[i].p.y, mixf(BACK_Z, FRONT_Z, (float)j / (nz - 1))}, f[i].p.x, mixf(BACK_Z, FRONT_Z, (float)j / (nz - 1)), H_WALL, 9, .55f);
@@ -233,32 +256,41 @@ inline void buildHall(Builder& b) {
     for (int sx = -1; sx <= 1; sx += 2) quadAt(b, {sx * COL_X, S + 5.4f, FRONT_Z}, {0, 0, BACK_Z - FRONT_Z}, {sx * (WALL_X - COL_X), 0, 0}, {FRONT_Z, 0}, {BACK_Z, 8}, H_WALL);
   }
   // 뒷벽과 제단
-  quadAt(b, {-WALL_X, F, BACK_Z}, {2 * WALL_X, 0, 0}, {0, 30, 0}, {-WALL_X, 0}, {WALL_X, 30}, H_WALL);
+  quadAt(b, {-WALL_X, F, BACK_Z}, {2 * WALL_X, 0, 0}, {0, 33, 0}, {-WALL_X, 0}, {WALL_X, 33}, H_WALL);
   for (int sx = -1; sx <= 1; sx += 2) { // 제단 양옆의 창
-    quadAt(b, {sx * 10.f - 2.2f, F + 4.6f, BACK_Z + .12f}, {4.4f, 0, 0}, {0, 9.6f, 0}, {-2.2f, 0}, {2.2f, 9.6f}, H_WINDOW, 8);
-    arch(b, {sx * 10.f, F + 10.8f, BACK_Z + .22f}, X, Z, 1.72f, 2.75f, 6.2f, .42f, .20f, H_RIB, true);
+    quadAt(b, {sx * 11.f - 2.2f, F + 4.6f, BACK_Z + .12f}, {4.4f, 0, 0}, {0, 9.6f, 0}, {-2.2f, 0}, {2.2f, 9.6f}, H_WINDOW, 8);
+    arch(b, {sx * 11.f, F + 10.8f, BACK_Z + .22f}, X, Z, 1.72f, 2.75f, 6.2f, .42f, .20f, H_RIB, true);
   }
   const int STEPS = 6;
   for (int i = 0; i < STEPS; i++) {
-    float h = DAIS * (i + 1) / STEPS, z = DAIS_Z + (STEPS - 1 - i) * 1.0f, w = 7.4f + (STEPS - 1 - i) * .55f;
+    float h = DAIS * (i + 1) / STEPS, z = DAIS_Z + (STEPS - 1 - i) * 1.0f, w = 5.9f + (STEPS - 1 - i) * .5f;
     boxAt(b, {-w, i ? F + DAIS * i / STEPS - .02f : F, BACK_Z}, {w, F + h, z}, H_STEP);
   }
   const float P = F + DAIS;
+  for (int i = 0; i < STEP_CANDLES; i++) { // 계단 양쪽의 초
+    V3 q = stepCandle(i);
+    float h = q.y - (F + DAIS * (1 + (i % 5) % 3) / STEPS), r = .11f + .02f * (i % 3);
+    int s = b.m.nv;
+    V2 w[] = {{r * 1.5f, 0}, {r * 1.2f, h * .12f}, {r, h * .3f}, {r, h * .92f}, {r * .8f, h}, {0, h * .96f}};
+    float m[] = {H_WAX, H_WAX, H_WAX, H_WAX, H_WAX};
+    b.lathe(w, m, 6, 10);
+    for (int k = s; k < b.m.nv; k++) b.m.v[k].edge = b.m.v[k].p.y / h, b.m.v[k].p = b.m.v[k].p + V3{q.x, q.y - h, q.z};
+  }
   arch(b, {0, P + 5.4f, BACK_Z + 1.5f}, X, Z, 4.9f, 7.0f, 5.4f, .95f, .85f, H_RIB, true);
   arch(b, {0, P + 5.0f, BACK_Z + .95f}, X, Z, 3.6f, 5.4f, 5.0f, .70f, .55f, H_RIB, true);
   arch(b, {0, P + 4.6f, BACK_Z + .45f}, X, Z, 2.5f, 4.0f, 4.6f, .55f, .35f, H_RIB, true);
   quadAt(b, {-3.2f, P, BACK_Z + .14f}, {6.4f, 0, 0}, {0, 9.6f, 0}, {-3.2f, 0}, {3.2f, 9.6f}, H_PORTAL);
   for (int k = 0; k < 2; k++) b.star({0, F + 13.7f, BACK_Z + 2.4f}, .95f, 2.1f, k ? -.30f : .30f, H_LIGHT, 0);
   // 앞벽: 들어온 문 위의 장미창
-  quadAt(b, {WALL_X, F, FRONT_Z}, {-2 * WALL_X, 0, 0}, {0, 30, 0}, {WALL_X, 0}, {-WALL_X, 30}, H_WALL);
+  quadAt(b, {WALL_X, F, FRONT_Z}, {-2 * WALL_X, 0, 0}, {0, 33, 0}, {WALL_X, 0}, {-WALL_X, 33}, H_WALL);
   quadAt(b, {5.2f, F + 8.8f, FRONT_Z - .12f}, {-10.4f, 0, 0}, {0, 10.4f, 0}, {5.2f, -5.2f}, {-5.2f, 5.2f}, H_ROSE);
   arch(b, {0, F + 4.6f, FRONT_Z - .3f}, X, Z, 2.6f, 3.4f, 4.6f, .7f, .3f, H_RIB, true);
 }
 
 // ---------------------------------------------------------------- 테이블
-/** 촛불 자리 (x, 불꽃 높이, z). 앞의 둘은 큰 촛대, 나머지는 낮은 초 */
-constexpr int CANDLES = 8;
-static const V3 CANDLE[CANDLES] = {{-5.98f, TAB_Y + 2.42f, -5.62f}, {5.98f, TAB_Y + 2.42f, -5.62f}, {-6.32f, TAB_Y + 2.08f, -5.50f}, {-5.64f, TAB_Y + 2.08f, -5.74f}, {6.32f, TAB_Y + 2.08f, -5.50f}, {5.64f, TAB_Y + 2.08f, -5.74f}, {-4.72f, TAB_Y + .86f, -5.60f}, {4.60f, TAB_Y + .70f, -5.62f}};
+/** 촛불 자리 (x, 불꽃 높이, z). 앞의 둘은 큰 촛대, 나머지는 낮은 초. 끝의 셋은 왼쪽 뒤 모서리 */
+constexpr int CANDLES = 11;
+static const V3 CANDLE[CANDLES] = {{-5.98f, TAB_Y + 2.42f, -5.62f}, {5.98f, TAB_Y + 2.42f, -5.62f}, {-6.32f, TAB_Y + 2.08f, -5.50f}, {-5.64f, TAB_Y + 2.08f, -5.74f}, {6.32f, TAB_Y + 2.08f, -5.50f}, {5.64f, TAB_Y + 2.08f, -5.74f}, {-4.72f, TAB_Y + .86f, -5.60f}, {4.60f, TAB_Y + .70f, -5.62f}, {-10.98f, TAB_Y + .94f, -5.44f}, {-10.52f, TAB_Y + .62f, -5.62f}, {-11.26f, TAB_Y + .46f, -5.02f}};
 
 inline void shift(Builder& b, int from, V3 at, float yaw = 0) {
   for (int k = from; k < b.m.nv; k++) b.m.v[k].p = rotY(b.m.v[k].p, yaw) + at, b.m.v[k].n = rotY(b.m.v[k].n, yaw);
@@ -288,16 +320,16 @@ inline void bookAt(Builder& b, V3 at, V3 size, float yaw, float seed) {
 
 /** 판을 받치는 큰 탁자와 그 위의 촛대, 책, 잔, 금화 */
 inline void buildTable(Builder& b) {
-  const float X = TAB_X, Y = TAB_Y, C = .62f, zc = (TAB_F + TAB_B) * .5f, hz = (TAB_F - TAB_B) * .5f;
+  const float X = (TAB_R - TAB_L) * .5f, xc = (TAB_R + TAB_L) * .5f, Y = TAB_Y, C = .62f, zc = (TAB_F + TAB_B) * .5f, hz = (TAB_F - TAB_B) * .5f;
   // 상판: 모서리를 깎은 팔각. ring = 바깥으로 나간 폭과 높이
   auto pt = [&](int i, float out) -> V2 {
     float x = X + out, z = hz + out, c = C + out * .586f;
     const V2 p[8] = {{x - c, z}, {x, z - c}, {x, -z + c}, {x - c, -z}, {-x + c, -z}, {-x, -z + c}, {-x, z - c}, {-x + c, z}};
-    return {p[i & 7].x, p[i & 7].y + zc};
+    return {p[i & 7].x + xc, p[i & 7].y + zc};
   };
   {
     b.part();
-    int c = b.vtx({0, Y, zc}, 0, 0, T_WOOD, 0, 1, {0, 1, 0}), s = b.m.nv;
+    int c = b.vtx({xc, Y, zc}, 0, 0, T_WOOD, 0, 1, {0, 1, 0}), s = b.m.nv;
     for (int i = 0; i < 8; i++) b.vtx({pt(i, 0).x, Y, pt(i, 0).y}, 0, 0, T_WOOD, 0, 1, {0, 1, 0});
     for (int i = 0; i < 8; i++) b.tri(c, s + i, s + (i + 1) % 8);
   }
@@ -313,18 +345,22 @@ inline void buildTable(Builder& b) {
       b.vtx(q[1], L * .5f, ring[k].y, ring[k].mat, L * .5f, 1, n), b.vtx(q[2], L * .5f, ring[k + 1].y, ring[k].mat, L * .5f, 1, n), b.vtx(q[3], -L * .5f, ring[k + 1].y, ring[k].mat, L * .5f, 1, n);
       b.quad(s, s + 1, s + 2, s + 3);
     }
-  // 다리 넷과 가운데 받침
+  // 다리 여섯과 가운데 받침 둘
   const float G = FLOOR - Y; // 바닥까지 (음수)
   V2 leg[] = {{.46f, -1.95f}, {.56f, -2.10f}, {.50f, -2.22f}, {.36f, -2.34f}, {.44f, -2.62f}, {.54f, -2.86f}, {.40f, -3.12f}, {.30f, G + .62f}, {.40f, G + .50f}, {.56f, G + .36f}, {.62f, G + .16f}, {.62f, G}};
   float lm[] = {T_WOOD, T_GOLD, T_WOOD, T_WOOD, T_WOOD, T_WOOD, T_WOOD, T_GOLD, T_WOOD, T_WOOD, T_WOOD};
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 6; i++) {
     int s = b.m.nv;
     b.lathe(leg, lm, 12, 20);
-    shift(b, s, {i & 1 ? X - 1.05f : -X + 1.05f, Y, i & 2 ? TAB_F - 1.05f : TAB_B + 1.05f});
+    shift(b, s, {xc + (i % 3 - 1) * (X - 1.05f), Y, i > 2 ? TAB_F - 1.05f : TAB_B + 1.05f});
   }
   V2 mid[] = {{1.5f, -1.9f}, {1.1f, -2.3f}, {.9f, -3.0f}, {1.3f, G + .5f}, {1.9f, G + .2f}, {1.9f, G}};
   float mm[] = {T_WOOD, T_WOOD, T_WOOD, T_GOLD, T_WOOD};
-  prism(b, mid, mm, 6, 8, PI / 8);
+  for (int i = -1; i <= 1; i += 2) {
+    int s = b.m.nv;
+    prism(b, mid, mm, 6, 8, PI / 8);
+    shift(b, s, {xc + i * 4.4f, Y, 0});
+  }
   for (int k = 0; k < b.m.nv; k++)
     if (b.m.v[k].mat == (float)T_WOOD && b.m.v[k].p.y < Y - 1.9f) b.m.v[k].ao = .7f;
   // 판 밑에 깐 우단: 금실 테두리, 앞뒤로 살짝 늘어진다
@@ -374,6 +410,10 @@ inline void buildTable(Builder& b) {
   bookAt(b, {-4.72f, Y, -5.60f}, {.86f, .19f, .66f}, .16f, .15f);
   bookAt(b, {-4.70f, Y + .19f, -5.60f}, {.72f, .15f, .56f}, -.24f, .62f);
   candle(b, {-4.72f, Y + .34f, -5.60f}, .105f, .40f, .7f);
+  // 왼쪽 뒤 모서리: 굵기가 다른 초 셋
+  candle(b, {-10.98f, Y, -5.44f}, .19f, .82f, .3f);
+  candle(b, {-10.52f, Y, -5.62f}, .145f, .50f, .8f);
+  candle(b, {-11.26f, Y, -5.02f}, .16f, .34f, .1f);
   // 오른쪽 뒤: 굵은 초와 은잔
   candle(b, {4.60f, Y, -5.62f}, .15f, .58f, .4f);
   candle(b, {4.98f, Y, -5.50f}, .12f, .30f, .9f);
@@ -387,7 +427,7 @@ inline void buildTable(Builder& b) {
   rngState = 90417;
   for (int i = 0; i < 22; i++) { // 흩어진 금화
     bool pile = i < 13;
-    float cx = pile ? 6.14f + rnd(-.13f, .13f) : (i & 1 ? 6.18f : -6.18f) + rnd(-.12f, .12f), cz = pile ? -4.42f + rnd(-.24f, .24f) : rnd(-3.6f, 3.9f);
+    float cx = pile ? 6.14f + rnd(-.13f, .13f) : (i & 1 ? 6.18f : -11.42f) + rnd(-.12f, .12f), cz = pile ? -4.42f + rnd(-.24f, .24f) : rnd(-3.6f, 3.9f);
     int s = b.m.nv;
     V2 p[] = {{.100f, 0}, {.106f, .008f}, {.106f, .020f}, {.100f, .028f}, {.082f, .028f}, {.078f, .022f}, {0, .022f}};
     float m[] = {T_GOLD, T_GOLD, T_GOLD, T_GOLD, T_GOLD, T_GOLD};

@@ -18,6 +18,7 @@ import './guide.css';
 import './cine.css';
 import './record.css';
 import './pouch.css';
+import './desk.css';
 import './coach.css';
 import { isSkill, SCENE_MS, CARD_MS } from './cine.js';
 import { mountRotateNotice } from './mobile.js';

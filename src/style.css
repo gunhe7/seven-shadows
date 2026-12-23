@@ -1198,7 +1198,6 @@ body { background: var(--bg-0); }
   --slot: calc(var(--size) * 0.2);
 }
 .wheel-frame {
-  background: url('/assets/wheel-obsidian.webp') center / 100% 100% no-repeat;
   box-shadow: none;
   filter: drop-shadow(0 10px 0 rgba(6, 16, 40, 0.3)) drop-shadow(0 18px 30px rgba(0, 0, 0, 0.3));
 }

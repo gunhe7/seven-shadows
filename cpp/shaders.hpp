@@ -19,6 +19,10 @@ float noise3(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); vec2 o=vec2(3
 
 /** 조명: 뒤쪽 위의 주 광원(그림자), 양옆 촛불, 앞쪽 보조광, 홀 그림을 비추는 반사 */
 #define LIGHT_FN R"(
+#ifndef SIDE1
+#define SIDE1 vec3(-8.2,2.6,.6)
+#define SIDE1_K 40.
+#endif
 uniform vec3 uEye, uKeyPos; uniform mat4 uLightVP; uniform sampler2DShadow uShadow; uniform sampler2D uEnv;
 uniform float uTime, uEnvOn, uShadowPx, uTaps;
 const float PI=3.14159265;
@@ -57,8 +61,8 @@ vec3 shade(Surf s, vec3 P, vec3 N, vec3 V, float sh, vec3 refl, float reflA){
   c+=lit(d/sqrt(d2),vec3(.90,.80,1.10)*250./d2*sh,N,V,s.alb,F0,s.rough,s.metal,s.wrap);
   c+=lit(normalize(vec3(.35,.72,.75)),vec3(.62,.55,1.)*.70,N,V,s.alb,F0,max(s.rough,.35),s.metal,s.wrap);
   float f1=.86+.14*vnoise(vec2(uTime*5.,1.)), f2=.86+.14*vnoise(vec2(uTime*4.3,9.));
-  vec3 l1=vec3(-8.2,2.6,.6)-P, l2=vec3(8.2,2.6,.6)-P; float a1=dot(l1,l1), a2=dot(l2,l2);
-  c+=lit(l1/sqrt(a1),vec3(1.,.50,.20)*40.*f1/(a1+4.),N,V,s.alb,F0,s.rough,s.metal,s.wrap);
+  vec3 l1=SIDE1-P, l2=vec3(8.2,2.6,.6)-P; float a1=dot(l1,l1), a2=dot(l2,l2);
+  c+=lit(l1/sqrt(a1),vec3(1.,.50,.20)*SIDE1_K*f1/(a1+4.),N,V,s.alb,F0,s.rough,s.metal,s.wrap);
   c+=lit(l2/sqrt(a2),vec3(1.,.50,.20)*40.*f2/(a2+4.),N,V,s.alb,F0,s.rough,s.metal,s.wrap);
   float nv=max(dot(N,V),0.); vec3 R=reflect(-V,N);
   vec3 F=F0+(max(vec3(1.-s.rough),F0)-F0)*pow(1.-nv,5.);
@@ -76,7 +80,7 @@ vec3 shade(Surf s, vec3 P, vec3 N, vec3 V, float sh, vec3 refl, float reflA){
 vec3 slope(vec3 N, vec3 P, float e){ vec3 sx=dFdx(P), sy=dFdy(P); vec3 r1=cross(sy,N), r2=cross(N,sx); float det=dot(sx,r1); return (dFdx(e)*r1+dFdy(e)*r2)/(abs(det)>1e-12?det:1e-12); }
 vec3 bump(vec3 N, vec3 P, float h, float k){
   vec3 sx=dFdx(P), sy=dFdy(P); vec3 r1=cross(sy,N), r2=cross(N,sx); float det=dot(sx,r1);
-  vec3 g=sign(det)*(dFdx(h)*r1+dFdy(h)*r2)*k; return normalize(abs(det)*N-g);
+  vec3 g=sign(det)*(dFdx(h)*r1+dFdy(h)*r2)*k; return normalize((abs(det)+1e-10)*N-g);
 }
 )"
 

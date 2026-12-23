@@ -128,7 +128,7 @@ const pic = async (src) => {
   await i.decode();
   return i;
 };
-const [img, orbs, bag] = await Promise.all([BG, '/assets/orbs-glass.webp', '/assets/pouch.webp'].map(pic));
+const [img, orbs, bag] = await Promise.all([BG, '/assets/orbs-glass.webp', '/tools/scene/pouch.webp'].map(pic));
 // 게임의 3D 원판 (src/wheel3d.js)
 const wheelBox = Object.assign(document.createElement('div'), { style: 'position:absolute;left:-9999px;width:868px;height:800px' });
 document.body.append(wheelBox);
@@ -138,13 +138,13 @@ await w3.ready;
 function disc(g, list, ox, oy, W, hub, mark = -1) {
   w3.orbs(list.map((t) => t || null), 0, false);
   w3.hub(hub, '턴');
-  if (mark >= 0) w3.raw.glow(mark, 1, 0.5, 0.1, 0.7, 1);
+  if (mark >= 0) w3.raw.wh_glow(mark, 1, 0.5, 0.1, 0.7, 1);
   for (let i = 0; i < 40; i++) w3.raw.frame(0.03, w3.canvas.width, w3.canvas.height);
   const k = W / 868;
   g.save(), g.shadowColor = 'rgba(100,60,255,0.6)', g.shadowBlur = 34;
   g.drawImage(w3.canvas, ox, oy, W, 800 * k);
   g.restore();
-  if (mark >= 0) w3.raw.glow(mark, 0, 0, 0, 0, 1);
+  if (mark >= 0) w3.raw.wh_glow(mark, 0, 0, 0, 0, 1);
   return w3.places().holes.map((h) => [ox + h.x * k, oy + h.y * k, h.r * 2 * k]);
 }
 /** 구슬 하나 (가운데 x, y, 지름) */

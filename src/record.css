@@ -185,3 +185,32 @@
 
 /* 게임이 끝나면 안내 띠는 자리만 남긴다 */
 #game .hint.bare { visibility: hidden; }
+
+/* -- 전투 기록 열고 닫기: 닫으면 오른쪽 밖으로 미끄러지고 창 끝에 표찰만 남는다 -- */
+.log-fold {
+  margin-left: auto; flex: none; width: 34px; height: 34px; padding: 0; border: 0; display: grid; place-items: center; cursor: pointer; color: #f3e2bd;
+  background: url('/assets/ui-round.webp') center / 100% 100% no-repeat; filter: brightness(1.1) drop-shadow(0 3px 4px rgba(0, 0, 0, 0.6));
+}
+.log-fold .ic, .log-tab .ic { width: 16px; height: 16px; }
+.log-fold:hover, .log-fold:focus-visible { filter: brightness(1.45) drop-shadow(0 3px 4px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 6px rgba(255, 214, 130, 0.6)); outline: none; }
+#logPanel { transition: transform 0.38s cubic-bezier(0.3, 0.9, 0.3, 1), opacity 0.3s, visibility 0s; }
+#game.log-closed #logPanel { transform: translateX(calc(100% + 30px)); opacity: 0; visibility: hidden; transition: transform 0.38s cubic-bezier(0.5, 0, 0.8, 0.4), opacity 0.38s, visibility 0s 0.38s; }
+/* 빈자리로는 테이블과 방이 보이고, 그 위에서도 시점을 움직일 수 있다 */
+#game .side-r { pointer-events: none; }
+#game .side-r > * { pointer-events: auto; }
+.log-tab {
+  position: absolute; right: -14px; top: 0; padding: 14px 16px 18px 9px; display: flex; flex-direction: column; align-items: center; gap: 8px; cursor: pointer;
+  font: 800 16px/1.15 var(--serif); letter-spacing: 0.12em; color: #f4e4bf; text-shadow: 0 1px 0 #000, 0 0 10px rgba(255, 190, 90, 0.35);
+  background: none; border: 0 solid transparent; border-image: url('/assets/kit-stone.webp') 34 34 42 34 fill / 13px 13px 16px 13px / 0 stretch; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.65));
+  transform: translateX(110%); visibility: hidden; transition: transform 0.3s cubic-bezier(0.5, 0, 0.8, 0.4), visibility 0s 0.3s;
+}
+.log-tab span { writing-mode: vertical-rl; text-orientation: upright; }
+#game.log-closed .log-tab { transform: none; visibility: visible; transition: transform 0.4s 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.1), visibility 0s 0.18s; }
+.log-tab:hover, .log-tab:focus-visible { outline: none; border-image-source: url('/assets/kit-stone-hot.webp'); filter: brightness(1.2) drop-shadow(0 6px 10px rgba(0, 0, 0, 0.65)); }
+/* 닫혀 있는 동안 새 기록이 생겼다 */
+.log-tab.fresh::after { content: ''; position: absolute; left: 3px; top: 3px; width: 11px; height: 11px; rotate: 45deg; background: linear-gradient(135deg, #fff3cf, #ffb63e 55%, #b06414); box-shadow: 0 0 0 1px #1b0d03, 0 0 12px 3px rgba(255, 176, 64, 0.8); animation: logFresh 1.6s ease-in-out infinite; }
+@keyframes logFresh { 50% { opacity: 0.45; } }
+/* 단계 모드의 안내 판에는 전투 기록이 없다. 자유 단계에서는 안내 아래에 있다 */
+#game.coaching:not(.coach-free) .log-tab { display: none; }
+#game.coach-free .log-tab { top: auto; bottom: 0; }
+@media (prefers-reduced-motion: reduce) { #logPanel, .log-tab { transition: none !important; } .log-tab.fresh::after { animation: none; } }

@@ -145,7 +145,7 @@ export function guideHTML() {
       <div class="gd-text"><h4>${p.title}</h4><p>${p.lead}</p><ul>${p.lines.map(([ic, l]) => `<li><i>${ICONS[ic]()}</i><span>${l}</span></li>`).join('')}</ul></div>
     </section>`,
   ).join('');
-  const keys = [['E', '턴 종료'], ['M', '메모'], ['R', '라인 방향'], ['휠', '판 확대'], ['오른쪽 끌기', '판 기울이기'], ['Esc', '구슬 사용 취소']];
+  const keys = [['E', '턴 종료'], ['M', '메모'], ['R', '라인 방향'], ['L', '전투 기록'], ['휠', '판 확대'], ['오른쪽 끌기', '판 기울이기'], ['Esc', '구슬 사용 취소']];
   return `<div class="guide">
     <nav class="gd-tabs">${tabs}</nav>
     <div class="gd-pages">${pages}</div>
@@ -157,8 +157,8 @@ export function guideHTML() {
   </div>`;
 }
 
-/** 원판을 한 턴씩 돌린다. 보이지 않게 되면 스스로 멈춘다. flat() = 3D 를 꺼 두었는지 */
-function bindWheel(root, flat) {
+/** 원판을 한 턴씩 돌린다. 보이지 않게 되면 스스로 멈춘다 */
+function bindWheel(root) {
   const el = root.querySelector('.gd-spinner');
   const $ = (s) => el.querySelector(s);
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -170,7 +170,7 @@ function bindWheel(root, flat) {
   const TEAM = { me: [0.08, 0.3, 1], foe: [1, 0.05, 0.07] };
   /** 3D 원판을 연다. 이 장을 떠나면 지운다 */
   async function open() {
-    if (w3 || flat()) return;
+    if (w3) return;
     const my = ++turn;
     box.classList.add('wait');
     const w = await createWheel3D(box, {
@@ -236,9 +236,9 @@ function bindWheel(root, flat) {
   };
 }
 
-/** 탭 / 이전 / 다음 넘기기. onCodex: 구슬 도감 열기, flat(): 3D 를 꺼 두었는지 */
-export function bindGuide(root, onCodex, flat = () => false) {
-  const wheel = bindWheel(root, flat);
+/** 탭 / 이전 / 다음 넘기기. onCodex: 구슬 도감 열기 */
+export function bindGuide(root, onCodex) {
+  const wheel = bindWheel(root);
   const pages = root.querySelectorAll('.gd-page');
   let cur = 0;
   const show = (i, load = true) => {

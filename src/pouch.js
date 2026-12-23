@@ -1,17 +1,15 @@
-// 구슬 주머니 (보유 구슬 아래). 3D 로 구운 동작 16장(tools/scene/pouch.glsl)을 이어 붙여 움직이고,
-// 구슬 뽑기 / 되돌려 넣기 장면을 그 위에 그린다. 장면은 판을 막지 않는다 (누르기는 그대로 통과).
-import { asset, ORB_URL } from './icons.js';
+// 구슬 주머니. 모습은 3D 테이블(desk3d.js)이 그리고, 이 파일은 입구를 여닫는 움직임과
+// 구슬 뽑기 / 되돌려 넣기 장면을 맡는다. 장면은 판을 막지 않는다 (누르기는 그대로 통과).
+import { ORB_URL } from './icons.js';
 import { ORB_ART, ORB_ORDER, ORB_COLS, ORB_ROWS } from './orbart.js';
 
-const W = 480;
-const H = 330;
-const COLS = 4;
-const N = 16;
-/** 그림 안에서 입구 한가운데 (가로, 세로 비율) */
-const MOUTH = [0.5, 0.2];
-/** 구슬 뽑기: 시각(ms) -> 몇 번째 장 */
+const N = 16; // 움직임의 마디: 0 닫힘 - 4 눌림 - 9 활짝 열림 - 16 다시 닫힘
+/** 구슬 뽑기: 시각(ms) -> 마디 */
 const DRAW_POSE = [[0, 0], [110, 1], [210, 2], [290, 3], [360, 4], [420, 5], [480, 6], [540, 7], [620, 8], [740, 9], [1240, 10], [1370, 11], [1470, 12], [1570, 13], [1670, 14], [1780, 15], [1920, 16]];
 const PUT_POSE = [[0, 0], [60, 3], [130, 5], [210, 7], [290, 9], [520, 10], [600, 11], [680, 12], [770, 13], [860, 14], [950, 15], [1060, 16]];
+/** 마디 -> 입구가 벌어진 정도, 눌린 정도 */
+const OPEN = [[0, 0], [4, -0.12], [6, 0.5], [9, 1], [10, 1], [13, 0.4], [16, 0]];
+const PRESS = [[0, 0], [2, 0.55], [4, 1], [6, -0.55], [8, 0.15], [10, 0], [12, 0.45], [14, -0.2], [16, 0]];
 /** 구슬 뽑기의 마디 (ms): 솟기 시작, 입술을 벗어남, 앞을 봄, 날아감, 도착, 끝 */
 const T = { rise: 380, clear: 800, face: 1040, fly: 1500, land: 1840, end: 2200 };
 const PUT = { land: 470, end: 1080 };
@@ -27,65 +25,22 @@ function pose(keys, t) {
 }
 const rgb = (c, a) => `rgba(${c.map((v) => Math.round(255 * clamp(v) ** (1 / 2.2))).join(',')},${a})`;
 
-let art = null;
-/** 그림 두 장: 주머니, 그리고 솟는 구슬보다 앞에 있는 자락만 남긴 것 */
-function loadArt() {
-  return (art ||= (async () => {
-    const [sheet, mask, orbs] = await Promise.all(
-      [asset('pouch.webp'), asset('pouch-front.webp'), ORB_URL].map(async (src) => {
-        const i = Object.assign(new Image(), { src });
-        await i.decode();
-        return i;
-      }),
-    );
-    const front = Object.assign(document.createElement('canvas'), { width: W * COLS, height: H * Math.ceil(N / COLS) });
-    const g = front.getContext('2d');
-    g.drawImage(sheet, 0, 0);
-    g.globalCompositeOperation = 'destination-in';
-    g.drawImage(mask, 0, 0);
-    return { sheet, front, orbs };
-  })().catch((err) => {
-    art = null;
-    throw err;
-  }));
-}
-
-/** 한 장과 다음 장을 겹쳐 부드럽게 잇는다 */
-function paint(g, img, f, b) {
-  const i = Math.floor(f);
-  const k = f - i;
-  const one = (n, a) => {
-    if (a <= 0.01) return;
-    n %= N;
-    g.globalAlpha = a;
-    g.drawImage(img, (n % COLS) * W, Math.floor(n / COLS) * H, W, H, b.x, b.y, b.w, b.h);
-  };
-  one(i, 1);
-  one(i + 1, k);
-  g.globalAlpha = 1;
-}
-
-export function createPouch({ sound, forge, calm }) {
-  let box = null; // 주머니 칸
-  let cv = null;
-  let pics = null;
+export function createPouch({ sound, forge, calm, desk = () => null }) {
+  let box = null; // 주머니 단추
   let left = 0; // 남은 구슬 수
-  let f = 0; // 지금 보이는 장
+  let f = 0; // 지금의 마디
   let hoverRaf = 0;
   let job = null; // 진행 중인 장면
+  const orbs = Object.assign(new Image(), { src: ORB_URL });
 
-  const still = () => {
-    if (!cv || !pics) return;
-    const k = Math.min(2, window.devicePixelRatio || 1);
-    const r = cv.getBoundingClientRect();
-    const [w, h] = [Math.round(cv.clientWidth * k), Math.round(cv.clientHeight * k)];
-    if (!r.width || !w) return;
-    if (cv.width !== w || cv.height !== h) Object.assign(cv, { width: w, height: h });
-    const g = cv.getContext('2d');
-    g.imageSmoothingQuality = 'high';
-    g.clearRect(0, 0, w, h);
-    paint(g, pics.sheet, f, { x: 0, y: 0, w, h });
+  /** 테이블 위 주머니의 모습. glow = 안에서 새는 빛 */
+  const pose3 = (at, glow) => desk()?.bag({ open: pose(OPEN, at), press: pose(PRESS, at), glow });
+  /** 장면을 보여 줄 수 있는지 (입구가 화면 안에 있을 때) */
+  const seen = () => {
+    const m = desk()?.places()?.bag.mouth;
+    return !!m && m[0] > 0 && m[0] < innerWidth && m[1] > 0 && m[1] < innerHeight;
   };
+  const still = () => pose3(f, 0.3 * Math.max(0, pose(OPEN, f)));
   /** 마우스를 올리면 입구가 열리고, 떼면 닫힌다 */
   function lean(to, ms) {
     cancelAnimationFrame(hoverRaf);
@@ -102,23 +57,30 @@ export function createPouch({ sound, forge, calm }) {
     hoverRaf = requestAnimationFrame(go);
   }
 
-  /** 주머니 칸을 만든다. host = 원판 판자의 맨 아래 칸 */
+  /** 주머니 단추를 만든다. 자리는 ui.js 의 placeDesk 가 맞춘다 */
   function mount(host) {
     finish();
     host.innerHTML = `<button class="pouch" type="button" data-pouch>
-      <span class="tray-label">구슬 주머니</span>
       <span class="pouch-n" data-bag title="주머니에 남은 구슬 보기"><b>${left}</b><small>개 남음</small></span>
-      <span class="pouch-pic"><i class="pouch-glow"></i><canvas width="${W}" height="${H}"></canvas><i class="pouch-dust">${'<i></i>'.repeat(6)}</i></span>
       <span class="pouch-say">눌러서 구슬 뽑기</span>
     </button>`;
     box = host.querySelector('.pouch');
-    cv = box.querySelector('canvas');
     f = 0;
-    box.addEventListener('pointerenter', () => !job && lean(9, 420));
-    box.addEventListener('pointerleave', () => !job && f > 0 && lean(N, 520));
-    new ResizeObserver(still).observe(cv);
-    loadArt().then((p) => ((pics = p), still()), () => box?.classList.add('no-art'));
+    box.addEventListener('pointerenter', () => (!job && lean(9, 420), light()));
+    box.addEventListener('pointerleave', () => (!job && f > 0 && lean(N, 520), light()));
     prime(host);
+    refresh();
+  }
+  /** 3D 테이블이 켜졌을 때 */
+  function refresh() {
+    desk()?.count(left);
+    still();
+    light();
+  }
+  /** 접시 둘레의 빛: 뽑을 수 있음 < 마우스를 올림 < 끌어 온 구슬을 기다림 */
+  function light() {
+    const has = (k) => box?.classList.contains(k);
+    desk()?.bag({ hi: has('over') ? 1.7 : has('aim') ? 1.15 : (has('ready') ? 0.65 : 0) + (box?.matches(':hover') ? 0.45 : 0) });
   }
   /** 첫 뽑기에서 멈칫하지 않게, 화면이 한가할 때 유리 구슬을 아주 작게 한 번 그려 둔다 */
   function prime(host, n = 0) {
@@ -134,6 +96,7 @@ export function createPouch({ sound, forge, calm }) {
     box.classList.toggle('full', full);
     box.title = can ? '눌러서 구슬 뽑기' : full ? '보유 구슬이 가득 찼습니다. 하나를 여기로 끌어다 놓으면 버립니다' : '주머니에 남은 구슬 보기';
     say();
+    light();
   }
   const say = () => {
     const t = box.classList.contains('aim') ? '여기에 놓으면 버립니다' : box.classList.contains('full') ? '가득 참, 끌어다 놓아 버리기' : '눌러서 구슬 뽑기';
@@ -149,32 +112,40 @@ export function createPouch({ sound, forge, calm }) {
       say();
     }
     box.classList.toggle('over', on && over);
+    light();
   }
   function count(n) {
     left = n;
+    desk()?.count(n);
     const b = box?.querySelector('.pouch-n b');
-    if (!b || b.textContent === String(n)) return;
-    b.textContent = n;
-    box.classList.toggle('empty', !n);
-    b.animate?.([{ transform: 'scale(1.5)', color: '#fff' }, { transform: 'none' }], { duration: 420, easing: 'ease-out' });
+    if (b) b.textContent = n;
   }
 
   // ---------------------------------------------------------------- 장면을 그릴 투명한 판
   function stage(draw, end, done) {
     finish();
     cancelAnimationFrame(hoverRaf);
-    const r = cv.getBoundingClientRect();
-    const side = box.closest('.side').getBoundingClientRect();
-    const o = { x: Math.max(0, side.left - 20), y: Math.max(0, side.top - 40) };
-    const size = { w: Math.min(innerWidth, side.right + 90) - o.x, h: innerHeight - o.y };
+    const { wheel, hand, bag: b0 } = desk().places();
+    const xs = [...wheel.holes, ...hand].map((q) => q.x);
+    const o = { x: Math.max(0, Math.min(...xs) - 130), y: 0 };
+    const size = { w: Math.min(innerWidth, Math.max(...xs, b0.box.x + b0.box.w) + 130) - o.x, h: innerHeight };
     const k = Math.min(1.5, window.devicePixelRatio || 1);
     const c = Object.assign(document.createElement('canvas'), { className: 'pouch-fx', width: Math.round(size.w * k), height: Math.round(size.h * k) });
     c.style.cssText = `left:${o.x}px;top:${o.y}px;width:${size.w}px;height:${size.h}px`;
     document.body.append(c);
     const g = c.getContext('2d');
     g.imageSmoothingQuality = 'high';
-    const b = { x: r.left - o.x, y: r.top - o.y, w: r.width, h: r.height };
-    const at = { g, b, o, R: Math.min(62, Math.max(46, r.height * 0.36)), mouth: [b.x + b.w * MOUTH[0], b.y + b.h * MOUTH[1]], bits: [], last: 0 };
+    const at = { g, o, bits: [], last: 0 };
+    /** 주머니가 지금 있는 자리 (장면 도중에 시점을 옮겨도 따라간다) */
+    const locate = () => {
+      const d = desk()?.places()?.bag;
+      if (!d) return;
+      at.b = { x: d.box.x - o.x, y: d.box.y - o.y, w: d.box.w, h: d.box.h };
+      at.mouth = [d.mouth[0] - o.x, d.mouth[1] - o.y];
+      at.rim = d.rim.map(([x, y]) => [x - o.x, y - o.y]);
+    };
+    locate();
+    at.R = Math.min(62, Math.max(46, at.b.h * 0.36));
     const t0 = performance.now();
     const me = { raf: 0, timer: 0, stop };
     function stop() {
@@ -183,7 +154,6 @@ export function createPouch({ sound, forge, calm }) {
       cancelAnimationFrame(me.raf);
       clearTimeout(me.timer);
       c.remove();
-      cv.style.visibility = '';
       f = 0;
       still();
       done?.();
@@ -193,16 +163,30 @@ export function createPouch({ sound, forge, calm }) {
       if (t >= end) return stop();
       g.setTransform(k, 0, 0, k, 0, 0);
       g.clearRect(0, 0, size.w, size.h);
+      locate();
       draw(at, t);
       at.last = t;
       me.raf = requestAnimationFrame(tick);
     };
     job = me;
-    cv.style.visibility = 'hidden';
     me.timer = setTimeout(stop, end + 250); // 창이 가려져 그리지 못해도 구슬은 제자리에 놓는다
     tick(t0);
   }
   const finish = () => job?.stop();
+  /** 구슬을 주머니 속에서 그린다: 입구의 앞자락이 구슬을 가린다 */
+  function inside(at, orb) {
+    const { g, rim } = at;
+    g.save();
+    g.beginPath();
+    g.moveTo(-1e4, rim[0][1]);
+    for (const [x, y] of rim) g.lineTo(x, y);
+    g.lineTo(1e4, rim[rim.length - 1][1]);
+    g.lineTo(1e4, -1e4);
+    g.lineTo(-1e4, -1e4);
+    g.clip();
+    orb();
+    g.restore();
+  }
 
   /** 화면의 요소 가운데 (장면 좌표) */
   const spot = (at, el) => {
@@ -220,9 +204,9 @@ export function createPouch({ sound, forge, calm }) {
   }
   const flatOrb = (g, type, x, y, r) => {
     const i = ORB_ORDER.indexOf(type);
-    const s = pics.orbs.width / ORB_COLS;
-    const h = pics.orbs.height / ORB_ROWS;
-    g.drawImage(pics.orbs, (i % ORB_COLS) * s, Math.floor(i / ORB_COLS) * h, s, h, x - r, y - r, r * 2, r * 2);
+    const s = orbs.width / ORB_COLS;
+    const h = orbs.height / ORB_ROWS;
+    if (orbs.complete && s) g.drawImage(orbs, (i % ORB_COLS) * s, Math.floor(i / ORB_COLS) * h, s, h, x - r, y - r, r * 2, r * 2);
   };
   const GOLD = [1, 0.6, 0.2];
   /** 불티 n 개. ring = 이만큼 떨어진 둘레에서 튀어 나간다 */
@@ -318,7 +302,7 @@ export function createPouch({ sound, forge, calm }) {
       landed = true;
       land?.();
     };
-    if (!box?.isConnected || !pics || calm() || document.hidden || !cv.clientHeight) return arrive();
+    if (!box?.isConnected || calm() || document.hidden || !seen()) return arrive();
     const { tint, hot } = ORB_ART[type];
     const glow = tint.map((v, i) => clamp(v * 0.7 + hot[i] * 0.3));
     const f3 = forge();
@@ -337,10 +321,7 @@ export function createPouch({ sound, forge, calm }) {
       (at, t) => {
         const { g, b, R, mouth: [mx, my] } = at;
         const dt = t - at.last;
-        const shiver = (1 - span(t, 260, 420)) * span(t, 0, 90);
-        const b2 = { ...b, x: b.x + Math.sin(t * 0.085) * 3.2 * shiver };
         const lit = ease(span(t, 260, 560)) * (1 - ease(span(t, T.fly - 60, T.land + 40)));
-        const pf = pose(DRAW_POSE, t);
         // 자리: 입구 속 -> 위로 -> 칸
         const up = ease(span(t, T.rise, T.face));
         const hold = { x: mx, y: Math.max(R + 26, my - R * 2.15) };
@@ -372,14 +353,13 @@ export function createPouch({ sound, forge, calm }) {
           g.fillStyle = q;
           g.fillRect(hold.x - R * 3.2, hold.y - R * 3.2, R * 6.4, R * 6.4);
         }
-        paint(g, pics.sheet, pf, b2);
+        pose3(pose(DRAW_POSE, t), lit);
         g.globalCompositeOperation = 'lighter';
         halo(g, mx, my, b.w * 0.42, GOLD, 0.26 * lit);
         beam(at, lit * (0.85 + 0.15 * Math.sin(t * 0.03)), b.h * 1.25);
         rays(g, light, x, y, R * 3 * ease(span(t, 760, 1120)) * (1 - 0.5 * fly), ease(span(t, 760, 1060)) * (1 - ease(span(t, T.fly, T.fly + 190))), t * 0.0009);
         g.globalCompositeOperation = 'source-over';
-        if (t < T.clear) show();
-        paint(g, pics.front, pf, b2); // 입구 앞자락은 솟는 구슬보다 앞
+        inside(at, () => t < T.clear && show()); // 입구 앞자락은 솟는 구슬보다 앞
         if (t >= T.clear) show();
 
         g.globalCompositeOperation = 'lighter';
@@ -433,7 +413,7 @@ export function createPouch({ sound, forge, calm }) {
 
   /** 원판에서 빠지거나 버린 내 구슬이 주머니로 돌아간다. from = 떠나는 자리 (요소 또는 화면 좌표 { x, y, r }) */
   function put({ type, from }) {
-    if (!box?.isConnected || !pics || calm() || document.hidden || !from || !cv.clientHeight) return false;
+    if (!box?.isConnected || calm() || document.hidden || !from || !seen()) return false;
     const { tint, hot } = ORB_ART[type];
     let start = null;
     let hit = false;
@@ -443,23 +423,24 @@ export function createPouch({ sound, forge, calm }) {
         const { g, b, mouth: [mx, my] } = at;
         start ||= from.nodeType ? spot(at, from) : { x: from.x - at.o.x, y: from.y - at.o.y, r: from.r };
         const k = span(t, 0, PUT.land);
-        const pf = pose(PUT_POSE, t);
         const e = ease(k);
         const top = Math.min(start.y, my - b.h * 0.55);
         // 위로 살짝 떴다가 입구로 떨어진다
         const x = mix(start.x, mx, ease(span(k, 0, 0.8)));
         const y = (1 - e) ** 2 * start.y + 2 * (1 - e) * e * top + e * e * (my + b.h * 0.13);
         const r = mix(start.r * 1.05, b.w * 0.066, e);
-        paint(g, pics.sheet, pf, b);
         const lit = Math.sin(Math.PI * span(t, 120, 900));
+        pose3(pose(PUT_POSE, t), lit);
         g.globalCompositeOperation = 'lighter';
         halo(g, mx, my, b.w * 0.36, GOLD, 0.42 * lit);
         g.globalCompositeOperation = 'source-over';
-        if (k < 1) {
+        const orb = () => {
+          if (k >= 1) return;
           halo(g, x, y, r * 1.9, tint, 0.5);
           flatOrb(g, type, x, y, r);
-        }
-        paint(g, pics.front, pf, b);
+        };
+        if (k < 0.55) orb(); // 아직 위로 뜨는 중
+        else inside(at, orb);
         g.globalCompositeOperation = 'lighter';
         if (k >= 1 && !hit) (hit = true), spray(at, 18, mx, my, hot, 70, 110);
         bits(at, t - at.last);
@@ -491,5 +472,5 @@ export function createPouch({ sound, forge, calm }) {
   }
 
   addEventListener('resize', finish);
-  return { mount, count, ready, aim, draw, put, foe, finish, busy: () => !!job };
+  return { mount, refresh, count, ready, aim, draw, put, foe, finish, busy: () => !!job };
 }

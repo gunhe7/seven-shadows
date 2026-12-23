@@ -6,8 +6,8 @@ import { getUnit } from './state.js';
 
 const HEAD = 1.32; // 말 머리 위 높이 (칸 단위)
 
-/** root = 앱, game = 게임 화면, board = 판 상자, b3() = 3D 판 (없으면 null), cell(r, c) = 2D 판의 칸, run() = 지금 단계 */
-export function createCoach({ root, game, board, b3, cell, run, calm }) {
+/** root = 앱, game = 게임 화면, board = 판 상자, b3() = 3D 판 (켜지기 전에는 null), run() = 지금 단계 */
+export function createCoach({ root, game, board, b3, run, calm }) {
   const panel = game.querySelector('#coach');
   const pin = document.createElement('div');
   pin.className = 'co-pin';
@@ -90,10 +90,7 @@ export function createCoach({ root, game, board, b3, cell, run, calm }) {
     const [r, c] = to.cell || [u.r, u.c];
     const at = board.getBoundingClientRect();
     const eng = b3();
-    if (!eng) {
-      const k = cell(r, c).getBoundingClientRect();
-      return { x: k.left + k.width / 2, y: k.top + (u ? -6 : k.height * 0.3), box: { l: k.left, t: k.top, w: k.width, h: k.height }, round: true };
-    }
+    if (!eng) return null;
     const [gx, gy] = eng.point(r, c, 0);
     const [hx, hy] = eng.point(r, c, u ? HEAD : 0.12);
     const [ex, ey] = eng.point(r, c < 8 ? c + 1 : c - 1, 0);

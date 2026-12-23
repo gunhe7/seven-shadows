@@ -13,6 +13,7 @@
 #include "hall_shaders.hpp"
 
 #define EXPORT(name) extern "C" __attribute__((export_name(#name)))
+#include "desk.hpp"
 
 // ---------------------------------------------------------------- 셰이더 프로그램
 enum Uni {
@@ -49,7 +50,7 @@ static int shadowFbo = 0, envTex = 0, tagTex = 0, rimTex = 0, orbTex = 0, emptyV
 static bool envReady = false;
 
 // ---------------------------------------------------------------- 도형
-static Model mBoard, mPiece, mBarrier, mOrn, mSeal, mTag, mCrown, mHall, mColumn, mLantern, mStatue, mTable;
+static Model mBoard, mPiece, mBarrier, mOrn, mSeal, mTag, mCrown, mHall, mColumn, mLantern, mFloorLamp, mStatue, mTable;
 struct Quads { // 점 4개 + 인스턴스 자료
   int vao = 0, buf = 0;
   void make(int maxInst) {
@@ -164,33 +165,15 @@ static void decal(V3 p, float size, V3 col, float alpha, int kind, float born = 
 #include "cine.hpp"
 
 // ---------------------------------------------------------------- 방: 판 뒤에 까는 성소
-// 방은 따로 그려 두고(시점이 바뀔 때만 다시) 뒤에 깐다. 판은 위에서 내려다보지만 방은 사람 눈높이의 그림처럼 보여야 하므로
-// 평소에는 "그림 시점"으로 그리고, 스킬 장면으로 들어가면 판과 똑같은 진짜 시점으로 이어진다.
+// 방은 따로 그려 두고(시점이 바뀔 때만 다시) 뒤에 깐다. 판, 테이블과 똑같은 카메라로 보므로 테이블은 언제나 바닥에 그대로 서 있다.
 static bool hallOn = false, hallDirty = true, hallSharp = false;
-static M4 hallVP;
-static V3 hallEye, hallRight;
+static M4 hallVP; // 깊이 범위만 다를 뿐 VP 와 같은 투영
 static float hallScale = 1;
-static struct { float fov = 47, dist = 21, eyeY = 1.6f, horizon = .33f, slide = .55f; } pic; // 화각(도), 테이블까지의 거리, 눈높이, 지평선의 화면 높이(위에서), 옆으로 도는 폭
-/** trueEye, trueAt, q = 진짜 시점과 그쪽으로 옮겨 간 정도 */
-static void hallCamera(V3 trueEye, V3 trueAt, float trueFov, float shiftY, float q) {
-  float up = clampf((seen.el - ELEV) / (30 * PI / 180), -1, 1), hi = fmaxf(up, 0), lo = fmaxf(-up, 0);
-  float fov = 2 * atanf(tanf(pic.fov * PI / 360) / powf(seen.zoom, .30f));
-  V3 e = {sinf(seen.az) * pic.dist * pic.slide, pic.eyeY + 5.5f * hi - .6f * lo, cosf(seen.az) * pic.dist};
-  float yaw = atan2f(e.x, e.z), pitch = -.42f * hi, hz = pic.horizon - .10f * hi + .05f * lo + seen.py * .22f * view.bh / view.h, sx = seen.px * .30f * view.bw / view.w;
-  // 진짜 시점과 섞는다
-  V3 d = trueAt - trueEye;
-  float ty = atan2f(-d.x, -d.z), tp = atan2f(d.y, sqrtf(d.x * d.x + d.z * d.z));
-  ty += 2 * PI * roundf((yaw - ty) / (2 * PI));
-  e = mix3(e, trueEye, q), yaw = mixf(yaw, ty, q), pitch = mixf(pitch, tp, q), fov = mixf(fov, trueFov, q);
-  V3 f = {-sinf(yaw) * cosf(pitch), sinf(pitch), -cosf(yaw) * cosf(pitch)};
-  M4 V = lookAt(e, e + f, {0, 1, 0}), S = M4::zero();
-  S.m[0] = S.m[5] = S.m[10] = S.m[15] = 1, S.m[12] = mixf(sx * 2, 0, q), S.m[13] = mixf(1 - 2 * hz, shiftY, q);
-  hallVP = S * perspective(fov, (float)view.w / view.h, .5f, 110) * V;
-  hallEye = e, hallRight = {V.m[0], V.m[4], V.m[8]}, hallDirty = true;
-}
-constexpr int LAMPS = 4;
-static const V3 LAMP[LAMPS] = {{-11.7f, 0, -9}, {11.7f, 0, -9}, {-11.7f, 0, 7}, {11.7f, 0, 7}};
-static Quad farq[80];
+constexpr int LAMPS = 4, FLAMPS = 4;
+static const V3 LAMP[LAMPS] = {{-11.2f, 0, -17}, {11.2f, 0, -17}, {-13.2f, 0, 11.6f}, {13.2f, 0, 11.6f}};
+static const V3 FLAMP[FLAMPS] = {{-8.1f, 0, -12.2f}, {8.1f, 0, -12.2f}, {-14.1f, 0, -8.4f}, {10.6f, 0, 3.2f}}; // 바닥에 놓인 등불. 자리는 HALL_LIGHT 의 LP 와 같다
+constexpr int FARQ = 120;
+static Quad farq[FARQ];
 static int nFar = 0;
 /** 방 안에서 살아 움직이는 빛: 등불의 일렁임, 제단의 별, 떠다니는 불티 */
 static void stepHall() {
@@ -198,6 +181,15 @@ static void stepHall() {
   auto put = [&](V3 p, float size, V3 c, float a, float kind = 0, float seed = 0, float tall = 0) { farq[nFar++] = {{p.x, p.y, p.z, size}, {c.x, c.y, c.z, a}, {kind, 0, seed, tall}}; };
   auto flick = [](float s) { return .5f + .5f * sinf(now * (5.1f + s) + s * 9) * sinf(now * (3.3f + s * .7f) + s * 5) ; };
   for (int i = 0; i < LAMPS; i++) put({LAMP[i].x, FLOOR + LAMP_Y - .1f, LAMP[i].z + .9f}, 2.1f, {1.f, .44f, .12f}, .20f + .12f * flick(i * .7f));
+  for (int i = 0; i < FLAMPS; i++) put({FLAMP[i].x, FLOOR + (LAMP_Y - FLAMP_LOW) * FLAMP_K, FLAMP[i].z + .5f}, 1.7f, {1.f, .44f, .12f}, .24f + .14f * flick(i * .9f + 3));
+  for (int i = 0; i < STEP_CANDLES; i++) {
+    V3 c = stepCandle(i);
+    put(c + V3{0, .19f, 0}, .27f, {1, 1, 1}, .9f + .1f * flick(i * .4f), 6, i * .29f + .2f, 1.9f), put(c + V3{0, .2f, 0}, .85f, {1.f, .42f, .13f}, .18f + .06f * flick(i * .4f));
+  }
+  { // 제단 앞 바닥에 새긴 별의 빛
+    V3 s = {0, FLOOR + .25f, -12.6f};
+    put(s, 2.3f, {.50f, .30f, 1.5f}, .34f + .10f * sinf(now * .9f + 1)), put(s, .62f, {1.f, .9f, 1.3f}, .55f + .25f * sinf(now * 1.7f + 1));
+  }
   V3 star = {0, FLOOR + DAIS + 4.75f, BACK_Z + .5f};
   put(star, 3.4f, {.50f, .30f, 1.5f}, .26f + .10f * sinf(now * .9f)), put(star, .9f, {1.f, .9f, 1.3f}, .30f + .22f * sinf(now * 1.7f));
   V3 high = {0, FLOOR + 13.7f, BACK_Z + 2.6f};
@@ -205,7 +197,7 @@ static void stepHall() {
   for (int i = 0; i < 46; i++) { // 떠오르는 불티와 먼지
     float s = fmodf(i * .6180340f, 1.f), s2 = fmodf(i * .7548777f, 1.f), s3 = fmodf(i * .5698403f, 1.f), life = fmodf(now * (.018f + .020f * s2) + s3, 1.f);
     bool warm = i % 3 == 0;
-    V3 p = {(s * 2 - 1) * 15 + .8f * sinf(now * .31f + i), FLOOR + .5f + life * 15, mixf(-29, 2, s2) + .8f * cosf(now * .27f + i * 2)};
+    V3 p = {(s * 2 - 1) * 16 + .8f * sinf(now * .31f + i), FLOOR + .5f + life * 13, mixf(-22, 6, s2) + .8f * cosf(now * .27f + i * 2)};
     put(p, warm ? .085f : .065f, warm ? V3{1.f, .50f, .16f} : V3{.55f, .40f, 1.4f}, (1.0f + .5f * sinf(now * 2.1f + i * 4)) * sinf(PI * life));
   }
 }
@@ -221,21 +213,23 @@ static void flames() {
 
 // ---------------------------------------------------------------- 카메라: 석판의 화면 크기가 지정한 상자에 꼭 맞게
 static struct { V3 eye, at; float fov = 0; } freeCam; // fov = 0 이면 쓰지 않는다
+static M4 viewM, baseV; // 지금 카메라의 회전과 자리, 사람이 고른 시점의 것
+static V3 baseEye;
 static M4 baseVP; // 사람이 고른 시점 그대로의 투영. 스킬 장면으로 카메라가 떠나 있어도 클릭과 이름표는 이것을 쓴다
 static V3 around(V3 at, float dist, float az, float el) { return at + V3{sinf(az) * cosf(el), sinf(el), cosf(az) * cosf(el)} * dist; }
 static void updateCamera() {
   M4 LV = lookAt(KEY, {0, 0, .2f}, {0, 0, -1});
   lightVP = perspective(66.f * PI / 180, 1.12f, 5, 21) * LV;
   if (freeCam.fov > 0) {
-    M4 V = lookAt(eye = freeCam.eye, freeCam.at, {0, 1, 0});
+    M4 V = viewM = baseV = lookAt(eye = baseEye = freeCam.eye, freeCam.at, {0, 1, 0});
     camRight = {V.m[0], V.m[4], V.m[8]}, camUp = {V.m[1], V.m[5], V.m[9]};
     VP = baseVP = perspective(freeCam.fov, (float)view.w / view.h, .8f, 60) * V;
-    hallCamera(eye, freeCam.at, freeCam.fov, 0, 1);
+    hallVP = perspective(freeCam.fov, (float)view.w / view.h, .5f, 110) * V, hallDirty = true;
     return;
   }
   V3 at = {0, 0, .1f};
   eye = around(at, camDist, seen.az, seen.el);
-  M4 V = lookAt(eye, at, {0, 1, 0}), P = perspective(camFov, 1, 8, 60), B = P * V;
+  M4 V = viewM = baseV = lookAt(baseEye = eye, at, {0, 1, 0}), P = perspective(camFov, 1, 8, 60), B = P * V;
   camRight = {V.m[0], V.m[4], V.m[8]}, camUp = {V.m[1], V.m[5], V.m[9]};
   float x0 = 9, x1 = -9, y0 = 9, y1 = -9;
   auto add = [&](V3 p) {
@@ -259,17 +253,18 @@ static void updateCamera() {
   M4 F = M4::zero();
   F.m[0] = sx, F.m[5] = sy, F.m[10] = 1, F.m[15] = 1, F.m[12] = tx, F.m[13] = ty;
   VP = baseVP = F * B;
-  if (cine.k <= 0) return hallCamera(eye, at, camFov, 0, 0);
+  hallVP = F * perspective(camFov, 1, .5f, 110) * V, hallDirty = true;
+  if (cine.k <= 0) return;
   // 스킬 장면: 지금 시점에서 장면의 시점까지 거리(로그), 각도, 화각을 함께 옮긴다
   float q = cine.k, jx = cine.shake * sinf(now * 61), jy = cine.shake * sinf(now * 73 + 1);
   V3 to = mix3(at, cine.shot.at, q) + V3{jx, jy, 0};
   eye = around(to, expf(mixf(logf(camDist), logf(cine.shot.dist), q)), mixf(seen.az, cine.shot.az, q), mixf(seen.el, cine.shot.el, q));
   if (eye.y < .35f) eye.y = .35f;
-  V = lookAt(eye, to, {0, 1, 0});
+  V = viewM = lookAt(eye, to, {0, 1, 0});
   camRight = {V.m[0], V.m[4], V.m[8]}, camUp = {V.m[1], V.m[5], V.m[9]};
   F.m[0] = mixf(sx, H / W, q), F.m[5] = mixf(sy, 1, q), F.m[12] = mixf(tx, 0, q), F.m[13] = mixf(ty, .07f, q);
   VP = F * perspective(mixf(camFov, 36.f * PI / 180, q), 1, .5f, 60) * V;
-  hallCamera(eye, to, 36.f * PI / 180, .07f, q);
+  hallVP = F * perspective(mixf(camFov, 36.f * PI / 180, q), 1, .5f, 110) * V;
 }
 
 static void freeTargets() {
@@ -372,24 +367,29 @@ EXPORT(hall_on) void hall_on() {
   hallOn = true;
   Builder b;
   buildHall(b), mHall.upload(b, 1);
-  b = Builder(), buildColumn(b), mColumn.upload(b, 16);
+  b = Builder(), buildColumn(b), mColumn.upload(b, COLS * 2);
   b = Builder(), buildLantern(b), mLantern.upload(b, LAMPS);
+  b = Builder(), buildFloorLamp(b), mFloorLamp.upload(b, FLAMPS);
   b = Builder(), buildPiece(b), mStatue.upload(b, LAMPS);
   b = Builder(), buildTable(b), mTable.upload(b, 0);
   static Inst q[16];
   auto at = [](V3 p, float size, float yaw, float statue, float seed) -> Inst { return {{p.x, p.y, p.z, size}, {yaw, statue, seed, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}}; };
   q[0] = at({0, 0, 0}, 1, 0, 0, 0), mHall.fill(q, 1);
-  for (int i = 0; i < 16; i++) q[i] = at({i & 1 ? COL_X : -COL_X, FLOOR, BACK_Z + 4 + (i >> 1) * COL_GAP}, 1, 0, 0, i * .37f);
-  mColumn.fill(q, 16);
+  for (int i = 0; i < COLS * 2; i++) q[i] = at({i & 1 ? COL_X : -COL_X, FLOOR, BACK_Z + 4 + (i >> 1) * COL_GAP}, 1, 0, 0, i * .37f);
+  mColumn.fill(q, COLS * 2);
+  for (int i = 0; i < FLAMPS; i++) q[i] = at({FLAMP[i].x, FLOOR - FLAMP_LOW * FLAMP_K, FLAMP[i].z}, FLAMP_K, i * .4f, 0, i * .43f);
+  mFloorLamp.fill(q, FLAMPS);
   for (int i = 0; i < LAMPS; i++) q[i] = at({LAMP[i].x, FLOOR, LAMP[i].z}, 1, LAMP[i].x > 0 ? -.34f : .34f, 0, i * .61f);
   mLantern.fill(q, LAMPS);
   for (int i = 0; i < LAMPS; i++) q[i] = at({LAMP[i].x, FLOOR + LAMP_TOP, LAMP[i].z}, 2.75f, LAMP[i].x > 0 ? -.62f : .62f, 1, i * .23f);
   mStatue.fill(q, LAMPS);
   pHall.make(HALL_VS, HALL_FS), pBack.make(BAKE_VS, BACK_FS), pTable.make(TABLE_VS, TABLE_FS), pTableD.make(TABLE_VS, VOID_FS);
   for (int i = 0; i < CANDLES; i++) {
-    char s[] = "uCandle[0]";
-    s[8] = (char)('0' + i);
-    uCandle[i] = glUniformLocation(pTable.id, s, 10);
+    char s[] = "uCandle[00]";
+    int n = 8;
+    if (i > 9) s[n++] = (char)('0' + i / 10);
+    s[n++] = (char)('0' + i % 10), s[n++] = ']';
+    uCandle[i] = glUniformLocation(pTable.id, s, n);
   }
   Prog tile;
   tile.make(BAKE_VS, TILE_FS);
@@ -410,7 +410,9 @@ EXPORT(set_tags) void set_tags(int tex) { tagTex = tex; }
 /** 석판 테두리에 새길 좌표 글자 (9 x 2 칸: A-I, 1-9. R = 글자, G = 번진 높이) */
 EXPORT(set_rim) void set_rim(int tex) { rimTex = tex; }
 /** 구슬 13종 그림 (5 x 3 칸, 순서는 orbart.js 의 ORB_ORDER) */
-EXPORT(set_orbs) void set_orbs(int tex) { orbTex = tex; }
+EXPORT(set_orbs) void set_orbs(int tex) { orbTex = wh::orbTex = tex, wh::orbCols = 5, wh::orbRows = 3; }
+/** 테이블 왼쪽에 원판, 보유 구슬 받침, 주머니를 놓는다 (hall_on 다음에) */
+EXPORT(desk_on) void desk_on() { if (hallOn) desk::init(tileTex.id); }
 /** 낮출 때만 부른다: 그림자 표본 수와 반사를 줄인다 */
 EXPORT(set_quality) void set_quality(int q) {
   quality = q;
@@ -775,10 +777,10 @@ static void drawHall(bool still) {
   hallScale = (float)w / rt.w;
   glEnable(GL_DEPTH_TEST), glDisable(GL_BLEND), glDepthMask(1), glDisable(GL_CULL_FACE);
   pHall.use();
-  glUniformMatrix(pHall.u[U_VP], hallVP.m), glUniform3f(pHall.u[U_Eye], hallEye.x, hallEye.y, hallEye.z);
+  glUniformMatrix(pHall.u[U_VP], hallVP.m), glUniform3f(pHall.u[U_Eye], eye.x, eye.y, eye.z);
   glUniform1i(pHall.u[U_Refl], 2), glUniform2f(pHall.u[U_Res], (float)rt.w, (float)rt.h);
   bindTile(pHall);
-  auto all = [&]() { mLantern.draw(LAMPS), mStatue.draw(LAMPS), mColumn.draw(16), mHall.draw(1); }; // 앞의 것부터: 가려진 곳은 칠하지 않는다
+  auto all = [&]() { mFloorLamp.draw(FLAMPS), mLantern.draw(LAMPS), mStatue.draw(LAMPS), mColumn.draw(COLS * 2), mHall.draw(1); }; // 앞의 것부터: 가려진 곳은 칠하지 않는다
   bool refl = quality >= 1;
   if (refl) { // 바닥에 비친 방
     glActiveTexture(2), glBindTexture(GL_TEXTURE_2D, 0);
@@ -804,7 +806,7 @@ static void drawBack() {
   glEnable(GL_BLEND), glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
   pPart.use();
   glUniformMatrix(pPart.u[U_VP], hallVP.m), glUniform1f(pPart.u[U_Time], now);
-  glUniform3f(pPart.u[U_Right], hallRight.x, hallRight.y, hallRight.z), glUniform3f(pPart.u[U_Up], 0, 1, 0);
+  glUniform3f(pPart.u[U_Right], camRight.x, camRight.y, camRight.z), glUniform3f(pPart.u[U_Up], camUp.x, camUp.y, camUp.z);
   for (int i = 0; i < nFar; i++) farq[i].col[3] *= dim;
   qPart.draw(&farq[0].pos[0], nFar);
   glEnable(GL_DEPTH_TEST);
@@ -812,7 +814,7 @@ static void drawBack() {
 static void drawTable() {
   pTable.use(), lightUniforms(pTable, true), bindTile(pTable);
   glUniformMatrix(pTable.u[U_VP], VP.m), glUniform2f(pTable.u[U_Slab], SLAB_X, SLAB_Z), glUniform1f(pTable.u[U_Cut], SLAB_CUT);
-  for (int i = 0; i < CANDLES; i++) glUniform4f(uCandle[i], CANDLE[i].x, CANDLE[i].y + .12f, CANDLE[i].z, candleLit(i) * (i < 2 ? .85f : i < 6 ? .45f : .60f));
+  for (int i = 0; i < CANDLES; i++) glUniform4f(uCandle[i], CANDLE[i].x, CANDLE[i].y + .12f, CANDLE[i].z, candleLit(i) * (i < 2 ? .85f : i < 6 ? .45f : i < 8 ? .60f : .50f));
   mTable.draw(1);
 }
 
@@ -832,6 +834,7 @@ EXPORT(frame) int frame(float t, float dt) {
   bool moved = stepView(dt), was = cine.k > 0;
   stepScene(dt);
   if (hallOn) flames(), stepHall();
+  if (desk::on && desk::step(dt)) busy = true;
   if (moved || was || cine.k > 0) updateCamera();
   mPiece.fill(instP, nP), mBarrier.fill(instB, nB), mOrn.fill(instO, 4), mSeal.fill(instS, nS), mTag.fill(instT, nP), mCrown.fill(instC, nC);
   // 1) 그림자 지도
@@ -864,6 +867,7 @@ EXPORT(frame) int frame(float t, float dt) {
   if (!hallOn) qDecal.draw(&under.pos[0], 1);
   glDisable(GL_BLEND), glDepthMask(1);
   if (hallOn) drawTable();
+  if (desk::on) desk::draw(VP, viewM, eye);
   pBoard.use(), lightUniforms(pBoard, true), scanUniforms(pBoard);
   glUniformMatrix(pBoard.u[U_VP], VP.m), glUniform1f(pBoard.u[U_Flip], flip);
   glUniform2f(pBoard.u[U_Ext], EXT_X, EXT_Z), glUniform2f(pBoard.u[U_Res], (float)rt.w, (float)rt.h), glUniform1f(pBoard.u[U_ReflOn], refl ? 1.f : 0.f);
@@ -936,6 +940,9 @@ EXPORT(homography) float* homography() {
   for (int i = 0; i < 3; i++) outBuf[i] = .5f * (x[i] + w[i]), outBuf[3 + i] = .5f * (w[i] - y[i]), outBuf[6 + i] = w[i];
   return outBuf;
 }
+/** 원판의 칸들 / 받침의 홈과 주머니의 화면 자리 (캔버스에 대한 비율) */
+EXPORT(wh_places) float* wh_places() { return wh::places(wh::camAt(baseVP, baseV, baseEye, desk::WHEEL_AT, desk::WHEEL_K), (float)view.h / view.w); }
+EXPORT(desk_places) float* desk_places() { return desk::places(baseVP, baseV, baseEye); }
 /** 말마다 [발 u, 발 v, 머리 u, 머리 v, 칸 폭(u), 보임] */
 EXPORT(unit_screen) float* unit_screen() {
   for (int i = 0; i < MAXU; i++) {

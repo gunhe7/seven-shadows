@@ -1,6 +1,6 @@
 // 3D 판: C++ 엔진(cpp/ -> board3d.wasm)을 불러 WebGL2 로 그린다.
 // 이 파일은 (1) 캔버스 크기 / 그리기 주기 (2) 화면 좌표 계산만 맡는다. WebGL 함수 연결은 glbridge.js.
-// WebGL2 나 WebAssembly 가 없으면 null 을 돌려주고, 게임은 기존 2D 판을 그대로 쓴다.
+// WebGL2 나 WebAssembly 를 쓸 수 없으면 null 을 돌려준다.
 import WASM_URL from './board3d.wasm?url';
 import { glImports } from './glbridge.js';
 
@@ -55,6 +55,9 @@ export async function createBoard3D(board, opts) {
   img.src = opts.envUrl;
   // 스킬 장면에 떠오르는 구슬 그림
   const orbs = new Image();
+  let orbsIn;
+  const orbsReady = new Promise((r) => (orbsIn = r));
+  orbs.onerror = () => orbsIn(false);
   orbs.onload = () => {
     if (!alive) return;
     const t = gl.createTexture();
@@ -64,6 +67,8 @@ export async function createBoard3D(board, opts) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.generateMipmap(gl.TEXTURE_2D);
     x.set_orbs(put(t));
+    dirty = true;
+    orbsIn(true);
   };
   if (opts.orbsUrl) orbs.src = opts.orbsUrl;
 
@@ -74,6 +79,7 @@ export async function createBoard3D(board, opts) {
   let Hinv = null;
   let zoom = 1;
   let detail = 1; // 느린 기기에서 해상도를 낮추는 배율
+  let hook = null; // 테이블 위 물건들 (desk3d.js): { before(t), after() }
   let show = null; // 진행 중인 스킬 장면 { done, onBeat, beat, guard }
 
   function layout() {
@@ -134,6 +140,7 @@ export async function createBoard3D(board, opts) {
     last = t;
     if (document.hidden || !opts.visible() || !size.bw) return void (drawn = t);
     watch(gap);
+    hook?.before(t);
     if (!busy && !dirty && t - drawn < 31) return;
     const dt = Math.min((t - drawn) / 1000, 0.25);
     drawn = t;
@@ -154,6 +161,7 @@ export async function createBoard3D(board, opts) {
       readH();
       opts.onView?.();
     }
+    hook?.after();
     if (!show) return;
     const cue = show.onCue ? x.cine_cue() : 0; // 마지막 장면의 신호 (지나친 것도 차례로 알린다)
     while (show.onCue && show.cue < cue) show.onCue(++show.cue);
@@ -251,6 +259,12 @@ export async function createBoard3D(board, opts) {
     canvas,
     layout,
     aspect: () => x.aspect(),
+    /** 같은 캔버스에 물건을 더 올리는 desk3d.js 가 쓴다 */
+    gpu: { gl, put, x, memory },
+    size: () => size,
+    touch: () => (dirty = true),
+    hook: (h) => (hook = h),
+    ready: orbsReady,
     reset: () => x.reset(),
     setZoom(z) {
       if (Math.abs(z - zoom) < 0.05) return;

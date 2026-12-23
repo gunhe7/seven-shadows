@@ -1,0 +1,57 @@
+/* ======================================================================
+   3D 테이블 (#game.desk-3d): 원판, 보유 구슬 받침, 주머니는 판 엔진이 테이블 위에 그린다.
+   여기서는 HTML 단추를 투명하게 만들어 그려진 자리에 얹기만 한다 (자리는 ui.js 의 placeDesk).
+   ====================================================================== */
+/* 3D 가 켜지기 전: 판과 왼쪽 단추는 아직 보이지 않는다. 오래 걸리면 알린다 */
+#game:not(.desk-3d) :is(.side-l, .arena, .board-cam) { visibility: hidden; }
+#game:not(.desk-3d) .stage-row { position: relative; }
+#game:not(.desk-3d) .stage-row::after {
+  content: '3D 테이블을 준비하는 중'; position: absolute; inset: 0; display: grid; place-items: center; font: 800 18px var(--display); color: #ffeec4; text-shadow: 0 2px 6px #000;
+  opacity: 0; animation: deskWait 0.5s 1.2s forwards;
+}
+#game:has(.no3d:not(.hidden)) .stage-row::after { display: none; }
+@keyframes deskWait { to { opacity: 0.9; } }
+.no3d {
+  position: absolute; z-index: 6; left: 50%; top: 46%; transform: translate(-50%, -50%); width: min(480px, 90vw); padding: 26px 32px 24px; text-align: center; color: #efe6d2;
+  background: linear-gradient(180deg, rgba(24, 15, 48, 0.97), rgba(9, 6, 20, 0.97)); border: 1px solid rgba(226, 184, 102, 0.7); border-radius: 6px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.7), inset 0 0 0 3px rgba(0, 0, 0, 0.6), inset 0 0 0 4px rgba(226, 184, 102, 0.2);
+}
+.no3d b { display: block; font: 800 21px var(--display); color: #ffe7b0; }
+.no3d p { margin: 12px 0 18px; font-size: 15px; line-height: 1.65; }
+
+#game.desk-3d .side-l { filter: none !important; opacity: 1 !important; pointer-events: none; }
+#game.desk-3d .wheel-dock {
+  position: fixed; inset: 0; z-index: 1; width: 100vw; height: 100vh; margin: 0; padding: 0; display: block; overflow: visible; pointer-events: none;
+  background: none !important; border: 0 !important; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+#game.desk-3d .wheel-dock::before, #game.desk-3d .wheel-dock::after { display: none !important; }
+#game.desk-3d .dock-head { display: none; }
+#game.desk-3d :is(.dock-row, .hand-slot, .tray, .hand-wrap, .hand) { display: contents !important; }
+#game.desk-3d :is(.tray-label, .hand-sock, .tray-empty) { display: none !important; }
+/* 위쪽 명판, 안내 띠, 행동 바, 기록은 테이블 위 단추보다 앞 */
+#game.desk-3d :is(.hud, .team-plate, .hud-center, .hint, .turn-panel, .side-r, .board-cam, .scan-tools) { z-index: 3; }
+#game.desk-3d :is(.team-plate, .hint, .turn-panel, .side-r) { position: relative; }
+
+/* -- 원판의 칸 -- */
+#game.desk-3d .wheel.shared.big { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; pointer-events: none; }
+#game.desk-3d .wheel::before { display: none; }
+#game.desk-3d .wheel-spin, #game.desk-3d .sockets { position: absolute; inset: 0; }
+#game.desk-3d .slot.socket { pointer-events: auto; }
+
+/* -- 보유 구슬 (낮게 눕혀 보아 주머니와 겹치면 구슬이 먼저 눌린다) -- */
+#game.desk-3d .hand .card {
+  position: absolute; z-index: 2; left: var(--hx, -99px); top: var(--hy, -99px); width: var(--hd, 40px) !important; height: var(--hd, 40px) !important; margin: 0; padding: 0; border-radius: 50%; pointer-events: auto;
+  transform: translate(-50%, -50%) !important; filter: none !important; opacity: 1 !important; background: none; box-shadow: none; outline: none; animation: none;
+}
+#game.desk-3d .hand .card > *, #game.desk-3d .hand .card::before, #game.desk-3d .hand .card::after { display: none !important; }
+#game.desk-3d .hand .card:nth-child(1) { left: var(--h0x); top: var(--h0y); }
+#game.desk-3d .hand .card:nth-child(2) { left: var(--h1x); top: var(--h1y); }
+#game.desk-3d .hand .card:nth-child(3) { left: var(--h2x); top: var(--h2y); }
+#game.desk-3d .hand .card:nth-child(4) { left: var(--h3x); top: var(--h3y); }
+#game.desk-3d .hand .card:nth-child(5) { left: var(--h4x); top: var(--h4y); }
+#game.desk-3d .hand .card:nth-child(6) { left: var(--h5x); top: var(--h5y); }
+
+/* -- 주머니 -- */
+#game.desk-3d .pouch-slot { position: absolute; left: var(--bx, -999px); top: var(--by, 0); width: var(--bdw, 10px); height: var(--bdh, 10px); pointer-events: none; }
+#game .pouch { position: relative; display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 46% 46% 40% 40%; background: none; box-shadow: none; cursor: pointer; pointer-events: auto; outline: none; }
+/* 남은 개수는 명패에 새겨져 있다. 누르면 속을 보여 주는 단추만 얹는다 */
+.pouch-n { position: absolute; left: var(--sx, 0); top: var(--sy, 0); width: var(--sw, 0); height: var(--sh, 0); overflow: hidden; opacity: 0; cursor: help; }

@@ -58,7 +58,7 @@ import {
   scanCount,
 } from './cards.js';
 import { createPouch } from './pouch.js';
-import { createWheel3D, WHEEL_ASPECT } from './wheel3d.js';
+import { createDesk } from './desk3d.js';
 import { createSeat, SEAT } from './socket.js';
 import { STAGES } from './trial.js';
 import { createCoach, todoHTML, clearHTML } from './coach.js';
@@ -376,11 +376,13 @@ ${HOME_HTML(isMuted() ? ICONS.soundOff() : ICONS.soundOn())}
     <aside class="sidebar side side-r">
       <section class="panel log-panel coach-panel" id="coach"></section>
       <section class="panel log-panel" id="logPanel">
-        <div class="panel-head"><span class="label">전투 기록</span></div>
+        <div class="panel-head"><span class="label">전투 기록</span><button class="log-fold" type="button" data-log-toggle title="전투 기록 닫기 (L)" aria-label="전투 기록 닫기">${ICONS.chevron()}</button></div>
         <ol class="log" id="log"></ol>
       </section>
+      <button class="log-tab" id="logTab" type="button" data-log-toggle title="전투 기록 열기 (L)">${ICONS.back()}<span>전투 기록</span></button>
     </aside>
   </main>
+  <div class="no3d hidden" id="no3d" role="alert"><b>3D 화면을 켤 수 없습니다</b><p>이 게임은 그래픽 카드로 3D 테이블을 그립니다. 브라우저 설정의 시스템 메뉴에서 '그래픽 가속 사용'을 켜고 다시 시도해 주세요.</p><button class="btn primary" type="button">다시 시도</button></div>
 </section>
 
 <div id="curtain" class="overlay curtain hidden"><div class="curtain-inner"><span class="curtain-bar"></span><h2></h2><p></p><span class="btn primary">준비 완료</span></div></div>
@@ -409,7 +411,6 @@ ${HOME_HTML(isMuted() ? ICONS.soundOff() : ICONS.soundOn())}
     <div class="set-vol"><span><b>효과음</b><small>구슬, 이동, 처형 등의 소리</small></span><input type="range" id="setSfxVol" min="0" max="100" step="1" /><output id="setSfxVal"></output></div>
     <label class="set-row"><span><b>능력 발동 연출</b><small>나와 상대가 구슬을 쓸 때 카메라가 판으로 날아가 보여 주기</small></span><input type="checkbox" id="setCutin" /><i class="set-sw"></i></label>
     <label class="set-row"><span><b>턴 시작 표시</b><small>내 턴 / 상대 턴 큰 글씨</small></span><input type="checkbox" id="setBanner" /><i class="set-sw"></i></label>
-        <label class="set-row"><span><b>3D 판</b><small>느린 기기에서는 끄면 가벼운 평면 판으로 바뀝니다</small></span><input type="checkbox" id="setBoard3d" /><i class="set-sw"></i></label>
     <section class="set-code hidden" id="setCode">
       <span><b>복구 코드</b><small>다른 컴퓨터에서 이 코드를 넣으면 이름, 티어, 전적이 이어집니다. 남에게 보여 주지 마세요.</small></span>
       <div class="code-line"><output id="myCode"></output><button class="btn" data-code-show>코드 보기</button></div>
@@ -466,11 +467,13 @@ export function createUI(root, ctl) {
     tagLayer: $('#tagLayer'),
     hint: $('#hint'),
     log: $('#log'),
+    logTab: $('#logTab'),
     turnLabel: $('#turnLabel'),
     turnSub: $('#turnSub'),
     hudMode: $('#hudMode'),
     sideL: $('#sideL'),
     turnPanel: $('#turnPanel'),
+    no3d: $('#no3d'),
     hudClock: $('#hudClock'),
     turnClock: $('#turnClock'),
     cutin: $('#cutin'),
@@ -542,9 +545,6 @@ export function createUI(root, ctl) {
   const cellEl = (r, c) => cellEls[r * N + c];
   const unitEls = new Map();
 
-  const W3_WIDE = 1.16; // 3D 원판 상자의 폭 / --wsize
-  // 보드 옆 원판 지름 = 보드 한 변 x WHEEL_RATIO
-  const WHEEL_RATIO = 0.62;
   const fit = () => {
     placeTray();
     fitCell();
@@ -556,7 +556,6 @@ export function createUI(root, ctl) {
       const w = window.innerWidth - 18 - 5 - 34 - 12; // 행 라벨 + 간격 + 보드 테두리 + 여백
       const cell = Math.max(22, Math.floor(w / (N + 0.5)));
       el.game.style.setProperty('--cell', `${cell}px`);
-      el.game.style.setProperty('--wsize', `${Math.round(Math.min(window.innerWidth * 0.62, 300))}px`);
       return;
     }
     // 가운데 열: 안내 줄 + 보드 + 아래 행동 바. 보드 프레임(약 20px x 2) + 좌표 라벨(18px + 간격)만큼 뺀다
@@ -565,18 +564,9 @@ export function createUI(root, ctl) {
     // 육각 칸 폭 = --cell, 보드 = (N + 0.5) 폭 x BOARD_H/100 높이
     const cell = Math.max(26, Math.floor(Math.min(h / (BOARD_H / 100), w / (N + 0.5))));
     el.game.style.setProperty('--cell', `${cell}px`);
-    // 왼쪽 열: 머리말 / 원판 / 보유 구슬 / 구슬 주머니
-    const sw = el.sideL.clientWidth - 64;
-    // 원판은 나머지 칸의 실제 높이를 빼고 남는 만큼
-    const used = ['.dock-head', '.hand-slot', '.pouch-slot'].reduce((n, q) => n + ((el.dock.querySelector(q) || {}).offsetHeight || 0), 0);
-    const sh = (el.sideL.clientHeight - (used || 330) - 56) / 1.08;
-    let wsize = Math.max(120, Math.min(sw, sh, 380));
-    // 3D 원판: 비스듬히 내려다보므로 폭이 넓고 낮다. 그림이 상자 둘레의 빛까지 담는다
-    if (w3) wsize = Math.max(130, Math.min((el.sideL.clientWidth - 28) / W3_WIDE, ((el.sideL.clientHeight - (used || 330) - 40) * WHEEL_ASPECT) / W3_WIDE, 400));
-    el.game.style.setProperty('--wsize', `${Math.round(wsize)}px`);
   };
 
-  // -- 3D 판 (cpp/ 의 C++ 엔진). 쓸 수 없는 기기에서는 b3 가 null 이고 아래 2D 판이 그대로 보인다 --
+  // -- 3D 테이블 (cpp/ 의 C++ 엔진). 게임 화면을 처음 열 때 켠다. 켜지기 전에는 b3 가 null 이다 --
   let forge = null; // 금속 / 유리 렌더러 (홈, 능력 카드, 동전). 없으면 기존 CSS 모습
   const forgeReady = loadForge().then(async (f) => {
     const reveal = await playIntro(f); // 시작 로고. 끝나면 어둠 뒤에서 홈을 그린 다음 걷는다
@@ -588,10 +578,11 @@ export function createUI(root, ctl) {
     return f;
   });
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const pouch = createPouch({ sound: sfx, forge: () => forge, calm });
+  const pouch = createPouch({ sound: sfx, forge: () => forge, calm, desk: () => desk });
   const socketFx = createSeat({ sound: sfx, forge: () => forge, calm });
   let b3 = null;
-  let w3 = null; // 3D 원판 (wheel3d.js). 없으면 그림 원판이 그대로 보인다
+  let desk = null; // 테이블 위의 원판, 보유 구슬 받침, 주머니 (desk3d.js)
+  let w3 = null; // 그 가운데 원판
   /** 지금 하고 있는 단계 (단계 모드가 아니면 null) */
   const run = () => (S_()?.trial ? ctl.trial() : null);
   /** 단계의 안내와 다른 행동이면 까닭을 알리고 true */
@@ -600,94 +591,67 @@ export function createUI(root, ctl) {
     if (why) toast(why, 'warn'), sfx('error');
     return !!why;
   };
-  const coach = createCoach({ root, game: el.game, board: el.board, b3: () => b3, cell: cellEl, run, calm });
+  const coach = createCoach({ root, game: el.game, board: el.board, b3: () => b3, run, calm });
   let b3Starting = false;
-  const cam = createBoardCam({ area: el.arena.parentElement, board: el.board, box: el.boardCam, icons: ICONS, b3: () => b3 });
+  const cam = createBoardCam({ area: el.game, board: el.board, box: el.boardCam, icons: ICONS, b3: () => b3 });
+  /** 그래픽 장치가 잠깐 막힌 것이면 몇 번 더 시도하고, 끝내 안 되면 까닭을 알린다 */
   async function start3D() {
-    if (b3 || b3Starting || !prefOn('board3d')) return;
+    if (b3 || b3Starting) return;
     b3Starting = true;
-    try {
-      const b = await createBoard3D(el.board, {
-        phone: window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900,
-        hall: el.game.querySelector('.v-room'),
-        envUrl: GAME_BG_URL,
-        orbsUrl: ORB_URL,
-        visible: () => !el.game.classList.contains('hidden'),
-        onMove: placeUnitTags,
-        onView() {
-          el.plane.style.transform = b3 ? b3.planeTransform(parseFloat(el.game.style.getPropertyValue('--cell')) || 60) : '';
-          place3DTags();
-        },
-        onLost: stop3D,
-      });
-      if (!prefOn('board3d')) b?.destroy();
-      else b3 = b;
-    } catch (err) {
-      console.warn('3D 판을 켤 수 없어 2D 판을 씁니다', err);
-      el.game.querySelector('.board3d-canvas')?.remove();
+    el.no3d.classList.add('hidden');
+    for (let i = 0; i < 4 && !b3; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 600 * i));
+      try {
+        b3 = await createBoard3D(el.board, {
+          phone: window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900,
+          hall: el.game.querySelector('.v-room'),
+          envUrl: GAME_BG_URL,
+          orbsUrl: ORB_URL,
+          visible: () => !el.game.classList.contains('hidden'),
+          onMove: placeUnitTags,
+          onView() {
+            el.plane.style.transform = b3 ? b3.planeTransform(parseFloat(el.game.style.getPropertyValue('--cell')) || 60) : '';
+            place3DTags();
+          },
+          onLost: lost3D,
+        });
+        if (b3) desk = createDesk(b3, { game: el.game, slots: () => el.dock.querySelectorAll('.slot[data-slot]'), cards: () => el.tray.querySelectorAll('.card'), calm, onPlace: placeDesk });
+      } catch (err) {
+        console.warn('3D 테이블을 켜지 못했습니다', err);
+        b3?.destroy();
+        b3 = desk = null;
+        el.game.querySelector('.board3d-canvas')?.remove();
+      }
     }
     b3Starting = false;
     if (import.meta.env.DEV) window.__b3 = b3;
-    if (!b3) return;
-    el.game.classList.add('board-3d');
+    if (!b3) return el.no3d.classList.remove('hidden');
+    w3 = desk.wheel;
+    if (import.meta.env.DEV) Object.assign(window, { __w3: w3, __desk: desk });
+    el.game.classList.add('board-3d', 'desk-3d');
+    deskAt = '';
+    pouch.refresh();
     fit();
     cam.apply(true);
     render();
-  }
-  // -- 3D 원판 --
-  let w3Starting = false;
-  async function startWheel() {
-    const host = el.dock.querySelector('.wheel');
-    if (w3 || w3Starting || !host || !prefOn('board3d')) return;
-    w3Starting = true;
-    let w = null;
-    try {
-      w = await createWheel3D(host, {
-        orbsUrl: ORB_URL,
-        slots: () => el.dock.querySelectorAll('.slot[data-slot]'),
-        visible: () => !el.game.classList.contains('hidden'),
-        onPlace: placeSlots,
-        onLost: stopWheel,
-      });
-      await w?.ready;
-    } catch (err) {
-      console.warn('3D 원판을 켤 수 없어 그림 원판을 씁니다', err);
-      el.dock.querySelector('.wheel3d-canvas')?.remove();
-    }
-    w3Starting = false;
-    if (w && !prefOn('board3d')) return w.destroy();
-    w3 = w;
-    if (import.meta.env.DEV) window.__w3 = w3;
-    if (!w3) return;
-    mountWheel();
     syncWheel(true);
-    fit();
   }
-  function mountWheel() {
-    const host = el.dock.querySelector('.wheel');
-    if (!w3 || !host) return;
-    host.classList.add('on3d');
-    if (w3.canvas.parentElement !== host) w3.mount(host);
-  }
-  function stopWheel() {
-    w3?.destroy();
-    w3 = null;
-    const host = el.dock.querySelector('.wheel');
-    host?.classList.remove('on3d');
-    host?.querySelectorAll('.socket').forEach((b) => ['left', 'top', 'width', 'height'].forEach((k) => b.style.removeProperty(k)));
-    slotAt = '';
-    fit();
-  }
-  /** 누르는 칸을 3D 로 그려진 구슬 자리에 붙인다 (원판이 도는 동안에도 따라간다) */
-  let slotAt = '';
-  function placeSlots(p) {
-    const key = p.holes.map((h) => `${h.x.toFixed(1)},${h.y.toFixed(1)},${h.r.toFixed(1)}`).join('|') + w3?.hole(0);
-    if (!w3 || key === slotAt) return;
-    slotAt = key;
+  // -- 테이블 위 물건들 (원판, 보유 구슬, 주머니) --
+  /** 누르는 단추들을 3D 로 그려진 자리에 붙인다 (시점을 옮기거나 원판이 도는 동안에도 따라간다) */
+  let deskAt = '';
+  function placeDesk({ wheel, hand, bag }) {
+    const { box, sign } = bag;
+    const key = [...wheel.holes, ...hand].map((h) => `${h.x.toFixed(1)},${h.y.toFixed(1)}`).join('|') + `|${box.x.toFixed(1)},${box.y.toFixed(1)},${box.w.toFixed(1)},${sign.y.toFixed(1)}|${w3?.hole(0)}`;
+    if (!w3 || key === deskAt) return;
+    deskAt = key;
+    const px = (v) => `${v.toFixed(1)}px`;
     el.dock.querySelectorAll('.slot[data-slot]').forEach((b, i) => {
-      const { x, y, r } = p.holes[w3.hole(i)];
-      Object.assign(b.style, { left: `${x.toFixed(1)}px`, top: `${y.toFixed(1)}px`, width: `${(r * 2.16).toFixed(1)}px`, height: `${(r * 2.16).toFixed(1)}px` });
+      const { x, y, r } = wheel.holes[w3.hole(i)];
+      Object.assign(b.style, { left: px(x), top: px(y), width: px(r * 2.16), height: px(r * 2.16) });
     });
+    const v = { '--hd': px(hand[2].r * 2.3), '--bx': px(box.x), '--by': px(box.y), '--bdw': px(box.w), '--bdh': px(box.h), '--sx': px(sign.x - box.x), '--sy': px(sign.y - box.y), '--sw': px(sign.w), '--sh': px(sign.h) };
+    hand.forEach((h, i) => Object.assign(v, { [`--h${i}x`]: px(h.x), [`--h${i}y`]: px(h.y) }));
+    setVars(el.dock, v);
   }
   /** 원판의 지금 모습을 3D 원판에 옮긴다. snap = 움직임 없이 바로 */
   function syncWheel(snap = false, hold = 0) {
@@ -703,12 +667,24 @@ export function createUI(root, ctl) {
     w3.orbs(list, snap || calm() ? 0 : 1, !snap);
     w3.lit(play && !!s.armed);
     w3.hub(String(play || s.phase === 'over' ? s.turn : wheelCount(s)), play || s.phase === 'over' ? '턴' : `/ ${CONFIG.WHEEL_SLOTS}`);
-    slotAt = '';
+    deskAt = '';
   }
+  /** 그래픽 장치가 끊겼다 (절전, 드라이버 갱신 등): 치우고 다시 켠다. 자꾸 끊기면 멈추고 알린다 */
+  const losses = [];
+  function lost3D() {
+    losses.push(performance.now());
+    stop3D();
+    if (losses.filter((t) => performance.now() - t < 60000).length > 4) return el.no3d.classList.remove('hidden');
+    start3D();
+  }
+  el.no3d.addEventListener('click', (e) => e.target.closest('button') && ((losses.length = 0), start3D()));
   function stop3D() {
+    pouch.finish();
+    socketFx.finish();
+    desk?.destroy();
     b3?.destroy();
-    b3 = null;
-    el.game.classList.remove('board-3d');
+    b3 = desk = w3 = null;
+    el.game.classList.remove('board-3d', 'desk-3d');
     el.tagLayer.innerHTML = el.tagLayer.dataset.html = '';
     el.plane.style.transform = '';
     unitEls.forEach((d) => {
@@ -719,12 +695,13 @@ export function createUI(root, ctl) {
     render();
     unitEls.forEach((d) => d.getAnimations().forEach((a) => a.finish())); // 왼쪽 위에서 미끄러져 나오지 않고 바로 제자리에
   }
-  /** 판 상자 크기: 기울어진 판이 가운데 열에 꼭 들어가게 */
+  const DESK_LEFT = 0.955; // 판 가운데에서 구슬 받침의 왼쪽 끝까지 / 판 상자의 폭
+  /** 판 상자 크기: 기울어진 판이 가운데 열에, 왼쪽의 원판과 받침이 창 안에 꼭 들어가게 */
   function fit3D() {
     const a = b3.aspect();
     const w = (MOBILE() ? window.innerWidth : el.stage.clientWidth) - 12;
     const h = MOBILE() ? 1e4 : el.stage.clientHeight - el.hint.offsetHeight - el.turnPanel.offsetHeight - 40;
-    const bw = Math.max(240, Math.floor(Math.min(w, h / a)));
+    const bw = Math.max(240, Math.floor(Math.min(w, h / a, (window.innerWidth / 2 - 26) / DESK_LEFT)));
     const set = (k, v) => el.game.style.setProperty(k, v);
     set('--bw', `${bw}px`);
     set('--bh', `${Math.round(bw * a)}px`);
@@ -799,12 +776,10 @@ export function createUI(root, ctl) {
     }
   }
 
-  /** 보유 구슬 자리: PC는 원판 왼쪽 세로 줄, 휴대폰은 화면 아래 줄 */
+  /** 보유 구슬 단추들은 테이블 위 단추들의 층에 둔다 */
   function placeTray() {
     const slot = el.dock.querySelector('.hand-slot');
-    if (!MOBILE() && slot) {
-      if (el.tray.parentNode !== slot) slot.appendChild(el.tray);
-    } else if (el.tray.parentNode !== el.sideL) el.sideL.appendChild(el.tray);
+    if (slot && el.tray.parentNode !== slot) slot.appendChild(el.tray);
   }
   new ResizeObserver(fit).observe(el.stage);
   new ResizeObserver(fit).observe(el.sideL);
@@ -1387,7 +1362,7 @@ export function createUI(root, ctl) {
     el.dock.innerHTML = `
       <div class="dock-head"><b>공용 원판</b><small></small></div>
       <div class="dock-row">
-      <div class="wheel shared big">
+      <div class="wheel shared big on3d">
         <div class="wheel-spin">
           <div class="wheel-frame"><div class="rivets">${rivets}</div></div>
           <div class="sockets">${sockets}</div>
@@ -1407,14 +1382,9 @@ export function createUI(root, ctl) {
       <div class="pouch-slot"></div>`;
     ui.tokens = new Map();
     ui.seating = new Set();
-    if (w3) mountWheel();
-    else startWheel();
+    deskAt = '';
     pouch.mount(el.dock.querySelector('.pouch-slot'));
     placeTray();
-    // 보유 구슬 / 주머니 칸 높이가 바뀌면 원판 크기를 다시 맞춘다
-    const ro = new ResizeObserver(() => fit());
-    ro.observe(el.dock.querySelector('.pouch-slot'));
-    ro.observe(el.dock.querySelector('.hand-slot'));
   }
 
   /** 가장 가까운 같은 방향 각도로 (회전이 원을 반대로 도는 일이 없도록) */
@@ -1569,7 +1539,29 @@ export function createUI(root, ctl) {
     el.log.innerHTML = recordHTML(s, { me: meOf(s), vw, seen: ui.logSeen, fmt: fmtText });
     ui.logSeen = last;
     el.log.scrollTop = el.log.scrollHeight;
+    markLog();
   }
+  // -- 전투 기록 열고 닫기 (이 기기에 저장). 닫혀 있는 동안 새 기록이 생기면 표찰이 빛난다 --
+  let logOpen = localStorage.getItem('fs-log') !== '0';
+  let logRead = 0; // 닫을 때까지 본 기록의 수
+  const markLog = () => {
+    const n = S_()?.log.length || 0;
+    if (logOpen) logRead = n;
+    el.logTab.classList.toggle('fresh', n > logRead);
+  };
+  function openLog(open) {
+    logOpen = open;
+    localStorage.setItem('fs-log', open ? '1' : '0');
+    el.game.classList.toggle('log-closed', !open);
+    hideOrbInfo();
+    markLog();
+    sfx('select');
+  }
+  el.game.classList.toggle('log-closed', !logOpen);
+  el.game.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-log-toggle]');
+    if (b) openLog(!logOpen), b.blur();
+  });
   const nameOf = (s, p) => whoName(s, meOf(s), p);
   // -- 이펙트 ---------------------------------
   function playFx(evs) {
@@ -2655,7 +2647,7 @@ export function createUI(root, ctl) {
   initMusic(); // 배경음: 첫 입력 때 시작
 
   // -- 설정 (이 기기에 저장) ----------------------
-  const PREF = { cutin: 'fs-cutin', banner: 'fs-banner', board3d: 'fs-3d' };
+  const PREF = { cutin: 'fs-cutin', banner: 'fs-banner' };
   const prefOn = (k) => localStorage.getItem(PREF[k]) !== '0';
   const setPref = (k, on) => localStorage.setItem(PREF[k], on ? '1' : '0');
   /** 소리 버튼 그림을 모든 곳에서 맞춘다 (홈 / 게임 / 설정 창) */
@@ -2671,7 +2663,6 @@ export function createUI(root, ctl) {
     el.settings.querySelector('#setSound').checked = !isMuted();
     el.settings.querySelector('#setCutin').checked = prefOn('cutin');
     el.settings.querySelector('#setBanner').checked = prefOn('banner');
-    el.settings.querySelector('#setBoard3d').checked = prefOn('board3d');
     syncVol();
     hideCode();
     el.settings.classList.remove('hidden');
@@ -2773,14 +2764,6 @@ export function createUI(root, ctl) {
     }
     if (t.id === 'setCutin') setPref('cutin', t.checked);
     if (t.id === 'setBanner') setPref('banner', t.checked);
-    if (t.id === 'setBoard3d') {
-      setPref('board3d', t.checked);
-      if (t.checked) start3D(), startWheel();
-      else {
-        if (b3) stop3D();
-        if (w3) stopWheel();
-      }
-    }
   });
   el.settings.addEventListener('click', (e) => {
     if (e.target === el.settings) el.settings.classList.add('hidden');
@@ -2829,9 +2812,9 @@ export function createUI(root, ctl) {
     let x = r.left + r.width / 2 - w / 2;
     let y = r.top - h - 10;
     if (y < 8) y = r.bottom + 10;
-    // 보유 구슬의 설명은 끼울 원판을 가리지 않게 판자 옆에 띄운다
-    const side = anchor.matches('[data-card]') && anchor.closest('.side')?.getBoundingClientRect();
-    if (side && side.right + w + 20 < innerWidth) (x = side.right + 12), (y = r.top + r.height / 2 - h / 2);
+    // 보유 구슬의 설명은 끼울 원판을 가리지 않게 받침 옆에 띄운다
+    const end = anchor.matches('[data-card]') && desk?.places()?.hand.at(-1);
+    if (end && end.x + end.r * 2.1 + w + 20 < innerWidth) (x = end.x + end.r * 2.1), (y = r.top + r.height / 2 - h / 2);
     x = Math.max(8, Math.min(innerWidth - w - 8, x));
     y = Math.max(8, Math.min(innerHeight - h - 8, y));
     el.orbInfo.style.left = `${x}px`;
@@ -2875,7 +2858,7 @@ export function createUI(root, ctl) {
   const guide = bindGuide(el.rules, () => {
     el.rules.classList.add('hidden');
     openCodex();
-  }, () => !prefOn('board3d'));
+  });
   el.rules.addEventListener('click', (e) => {
     if (e.target === el.rules) el.rules.classList.add('hidden');
   });
@@ -2901,12 +2884,13 @@ export function createUI(root, ctl) {
       ui.memoMode = false;
       return cancelSelection();
     }
-    const k = e.key.toLowerCase();
-    if (e.target.closest?.('input, textarea')) return;
+    if (e.target.closest?.('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : e.key.toLowerCase(); // 한글 입력 상태에서도 되도록 글쇠 자리로 본다
     if (!el.game.classList.contains('hidden') && !root.querySelector('.overlay:not(.hidden)')) {
       if (k === '+' || k === '=') return cam.press('in');
       if (k === '-') return cam.press('out');
       if (k === '0') return cam.press('home');
+      if (k === 'l' && el.logTab.offsetParent) return openLog(!logOpen);
     }
     if (k === 'm' && isPlayer(V_().viewer)) {
       ui.memoMode = !ui.memoMode;
@@ -2970,6 +2954,7 @@ export function createUI(root, ctl) {
   let bannerTimer = 0;
   async function turnBanner(p) {
     await cutinIdle(); // 능력 컷인이 먼저 끝나야 한다
+    while (pouch.busy()) await new Promise((r) => setTimeout(r, 50)); // 뽑은 구슬이 받침에 놓이는 것까지 보고
     const s = S_();
     if (!s || s.phase !== 'play') return;
     if (!prefOn('banner')) return new Promise((r) => setTimeout(r, 450)); // 표시를 끄면 잠깐만 멈춘다
@@ -3419,6 +3404,7 @@ export function createUI(root, ctl) {
     pouch.finish();
     socketFx.finish();
     ui = freshUI();
+    logRead = 0;
     b3?.reset();
     unitEls.forEach((d) => d.remove());
     unitEls.clear();

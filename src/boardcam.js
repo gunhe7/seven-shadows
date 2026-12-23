@@ -1,9 +1,10 @@
 // 판 시점: 마우스 휠 = 확대, 끌기 = 옮기기(확대했을 때), 오른쪽 버튼으로 끌기 = 기울이기 / 돌리기, 옆의 버튼.
-// 실제 카메라는 3D 엔진이 움직인다. 이 파일은 사람이 고른 값만 정한다. 평면(2D) 판에서는 쓰지 않는다.
+// 실제 카메라는 3D 엔진이 움직인다. 이 파일은 사람이 고른 값만 정한다.
 const HOME = { el: 52, az: 0, zoom: 1, px: 0, py: 0 };
-const EL = [27, 82]; // 기울기 (도): 눕힌 시점 ~ 거의 바로 위
+const EL = [15, 82]; // 기울기 (도): 방 안에 앉아 보는 높이 ~ 거의 바로 위
 const AZ = 40;
-const ZOOM = 2.8;
+const ZOOM = [0.6, 2.8]; // 물러나 방을 둘러보기 ~ 가까이
+const LEFT = 0.68; // 원판이 판에서 왼쪽으로 떨어진 거리 / 판 상자의 폭. 확대했을 때 여기까지 옮겨 볼 수 있다
 const KEY = 'fs-view';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -30,10 +31,10 @@ export function createBoardCam({ area, board, box, icons, b3 }) {
   const pct = box.querySelector('.cam-pct b');
 
   function apply(snap = false) {
-    v.zoom = clamp(v.zoom, 1, ZOOM);
-    if (v.zoom < 1.02) v.zoom = 1;
-    const room = (v.zoom - 1) / 2;
-    v.px = clamp(v.px, -room, room);
+    v.zoom = clamp(v.zoom, ...ZOOM);
+    if (Math.abs(v.zoom - 1) < 0.012) v.zoom = 1;
+    const room = Math.max(0, (v.zoom - 1) / 2);
+    v.px = clamp(v.px, -room, Math.max(room, LEFT * v.zoom * clamp((v.zoom - 1) / 0.3, 0, 1)));
     v.py = clamp(v.py, -room, room);
     pct.textContent = `${Math.round(v.zoom * 100)}%`;
     board.classList.toggle('zoomed', v.zoom > 1);
@@ -49,7 +50,7 @@ export function createBoardCam({ area, board, box, icons, b3 }) {
   };
   /** 화면의 그 자리(마우스)가 움직이지 않게 확대한다. x, y 를 안 주면 가운데 기준 */
   function zoomTo(z, x, y) {
-    const next = clamp(z, 1, ZOOM);
+    const next = clamp(z, ...ZOOM);
     const r = board.getBoundingClientRect();
     const u = x === undefined ? 0 : (x - r.left) / r.width - 0.5;
     const w = y === undefined ? 0 : (y - r.top) / r.height - 0.5;
@@ -68,7 +69,7 @@ export function createBoardCam({ area, board, box, icons, b3 }) {
   area.addEventListener(
     'wheel',
     (e) => {
-      if (!b3() || e.ctrlKey) return;
+      if (!b3() || e.ctrlKey || e.target.closest('.side-r')) return; // 오른쪽 기록은 스스로 굴러간다
       e.preventDefault();
       const step = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
       zoomTo(v.zoom * Math.exp(-clamp(step, -240, 240) * 0.0017), e.clientX, e.clientY);
@@ -80,7 +81,7 @@ export function createBoardCam({ area, board, box, icons, b3 }) {
   let drag = null;
   let dragged = 0;
   area.addEventListener('pointerdown', (e) => {
-    if (!b3() || e.pointerType === 'touch' || e.target.closest('button')) return;
+    if (!b3() || e.pointerType === 'touch' || e.target.closest('button, .side-r, .turn-panel, .hud')) return;
     const kind = e.button === 2 ? 'tilt' : v.zoom > 1 && (e.button === 0 || e.button === 1) ? 'pan' : '';
     if (kind) drag = { kind, id: e.pointerId, x: e.clientX, y: e.clientY, from: { ...v }, on: false };
   });
