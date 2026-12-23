@@ -81,7 +81,7 @@ export const CARD_DEFS = Object.freeze({
   },
   smoke: {
     name: '연막',
-    desc: '내 유닛 1기의 노출을 해제하고, 3턴 동안(상대 턴 2번이 끝날 때까지) 상대의 모든 정보 구슬에 분신처럼 보이게 합니다. 대상은 비공개입니다.',
+    desc: '내 유닛 1기를 3턴 동안 숨깁니다(노출도 해제). 상대가 그 유닛을 스캔해도 분신으로 보여 본체인지 알아차리지 못합니다. 어느 말에 썼는지는 비밀입니다.',
     steps: ['연막을 씌울 내 유닛 선택'],
   },
   tracker: {
@@ -360,13 +360,15 @@ export function resolveCard(s, p, type, params, api) {
   if (err) return fail(err);
   const opp = opponent(p);
   const result = infoResult(s, p, type, params, s.real[opp], true);
+  // 연막이 결과를 바꿨으면 연막의 주인에게만 알려 준다. 구슬을 쓴 쪽에는 아무 표시도 남지 않는다
+  const veiled = result === infoResult(s, p, type, params, s.real[opp]) ? [] : aliveUnits(s, opp).filter((u) => s.real[opp].includes(u.id) && isSmoked(s, u)).map((u) => u.id);
   const pub = publicPart(s, type, params);
   s.scans.push({ player: p, ...pub, turn: s.turn });
   const name = CARD_DEFS[type].name;
   api.emit(
     { type: 'scan', card: type, player: p, params: { ...params }, ...pub, result },
     `${playerName(p)} ${name}${pub.label ? ` - ${pub.label}` : ''}`,
-    [{ player: p, text: infoText(type, result), kind: type === 'compare' || type === 'sonar' ? 'card' : result ? 'hit' : 'miss' }],
+    [{ player: p, text: infoText(type, result), kind: type === 'compare' || type === 'sonar' ? 'card' : result ? 'hit' : 'miss' }, ...(veiled.length ? [{ player: opp, text: veiled.join(', '), kind: 'veil' }] : [])],
   );
   return OK;
 }

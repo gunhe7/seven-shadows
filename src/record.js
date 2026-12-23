@@ -35,8 +35,8 @@ const unit = (id, pair) => `<b class="rec-unit">${id}</b>${pair ? josa(id, pair)
 const cell = (t, pair) => `<b class="rec-cell">${String(t).replace(/[[\]]/g, '')}</b>${pair ? josa(t, pair) : ''}`;
 const list = (ids, pair) => ids.map((id, i) => unit(id, i === ids.length - 1 ? pair : '')).join(', ');
 const path = (from, to) => `<span class="rec-path">${cell(from)}${ICONS.arrow()}${cell(to)}</span>`;
-/** 결과 표. kind: yes = 찾았다 / no = 없다 / info = 알려 준 것 / hid = 나는 볼 수 없다 */
-const RES_ICON = { yes: 'crown', no: 'close', info: 'eye', hid: 'lock' };
+/** 결과 표. kind: yes = 찾았다 / no = 없다 / info = 알려 준 것 / hid = 나는 볼 수 없다 / veil = 내 연막에 상대가 속았다 */
+const RES_ICON = { yes: 'crown', no: 'close', info: 'eye', hid: 'lock', veil: 'smoke' };
 const result = (kind, text, note = '') => `<div class="rec-res ${kind}">${ICONS[RES_ICON[kind]]()}<b>${text}</b>${note ? `<small>${note}</small>` : ''}</div>`;
 
 /** 정보 구슬로 무엇을 했는지 한 문장 (foe = 살핌을 당한 쪽의 "내" / "컴퓨터의" / "상대의") */
@@ -64,6 +64,7 @@ function looked(t, d, foe) {
 /** 나에게만 보이는 결과를 쉬운 말로: [종류, 큰 글자, 작은 글자] */
 function secret(e, p) {
   const t = p.text;
+  if (p.kind === 'veil') return ['veil', '연막에 속았습니다', `${t}${josa(t, '이/가')} 분신으로 보임`];
   if (e.type === 'swap') {
     const said = p.kind === 'real' ? '진짜로 바꿨습니다' : '바꾸는 척만 했습니다';
     return [p.kind === 'real' ? 'yes' : 'no', said, t.startsWith('표식') ? '추적 표식이 알려 줌' : ''];
@@ -155,7 +156,7 @@ export function recordHTML(s, { me, vw, seen = Infinity, fmt = (t) => t }) {
       case 'card': {
         const text = {
           shockwave: () => `${W} ${F} 말 ${unit(d.unit, '을/를')} 날려 보냈습니다. ${d.from ? path(d.from, d.dest) : ''}`,
-          smoke: () => `${W} 자기 말 하나를 숨겼습니다. <b>${d.until}턴</b>이 끝날 때까지 어떤 구슬로 봐도 분신으로 보입니다.`,
+          smoke: () => `${W} 자기 말 하나를 숨겼습니다. <b>${d.until}턴</b>이 끝날 때까지 스캔해도 분신으로 보여 본체인지 알 수 없습니다.`,
           tracker: () => `${W} ${F} 말 하나에 몰래 표식을 붙였습니다. <b>${d.until}턴</b>이 끝날 때까지 그 말이 치환되면 진짜로 바꿨는지 압니다.`,
           barrier: () => `${W} ${cell(coordLabel(d.r, d.c))}${d.r2 !== undefined ? `, ${cell(coordLabel(d.r2, d.c2))}` : ''} 칸을 막았습니다. <b>${d.until}턴</b>이 끝날 때까지 아무도 들어갈 수 없습니다.`,
         }[e.card];

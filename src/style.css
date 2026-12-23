@@ -1253,7 +1253,7 @@ body { background: var(--bg-0); }
 .wheel.big .wheel-spin .wtoken { transition: left 0.6s var(--ease), top 0.6s var(--ease), scale 0.3s var(--ease); }
 .wheel.big .wheel-spin .wtoken.now { scale: 1; }
 .wheel.big .wheel-spin .wtoken .gem { filter: none; }
-.wheel.big .wheel-spin .wtoken.live .gem { animation: orbGlow 1.4s ease-in-out infinite; }
+.wheel.big .wheel-spin .wtoken.live .gem { animation: orbGlow 1.4s ease-in-out var(--hold, 0s) infinite; }
 /* 받을 사람 색 고리 없음 */
 .wheel.big .socket.to-p0, .wheel.big .socket.to-p1 { box-shadow: none; }
 .wbadge, .wbadge.to-p0, .wbadge.to-p1 { background: var(--ink); color: #ffe7a6; box-shadow: 0 0 0 2px #f2c461; }

@@ -27,6 +27,16 @@ export function createCoach({ root, game, board, b3, cell, run, calm }) {
   const visible = (n) => !!n && n.getClientRects().length > 0;
   const q = (sel) => [...game.querySelectorAll(sel)].find(visible) || null;
 
+  /** 구슬의 대상을 고르는 동안 다음에 누를 곳. p = 본보기 대상, d = 지금까지 고른 것 */
+  function nextPick(p, d, u) {
+    if (p.axis) return u.lineAxis === p.axis ? { cell: [p.index, 4] } : { node: q(`[data-axis=${p.axis}]`) };
+    if (p.ids) return { unit: p.ids.find((id) => !(d.ids || []).includes(id)) };
+    if (p.a) return { unit: d.a === p.a ? p.b : p.a };
+    if (p.r2 !== undefined) return { cell: String(d.cell || '') === String([p.r, p.c]) ? [p.r2, p.c2] : [p.r, p.c] };
+    if (p.r !== undefined && (!p.unit || d.unit === p.unit)) return { cell: [p.r, p.c] };
+    return { unit: p.target || p.unit };
+  }
+
   /** 다음에 누를 곳 */
   function aim(s, u, open) {
     const st = run()?.now();
@@ -43,7 +53,7 @@ export function createCoach({ root, game, board, b3, cell, run, calm }) {
     }
     switch (w.type) {
       case 'move':
-        return { to: u.selected === w.unit ? { cell: moveHint(s, w) } : { unit: w.unit } };
+        return { to: u.selected === w.unit ? { cell: moveHint(s, st) } : { unit: w.unit } };
       case 'end':
         return { to: { node: q('[data-act=end]') } };
       case 'draw':
@@ -60,12 +70,7 @@ export function createCoach({ root, game, board, b3, cell, run, calm }) {
         return { to: u.tool === 'execute' ? { unit: u.selected ? w.target : w.attacker } : { node: q('[data-act=execute]') } };
       case 'activate': {
         if (u.tool !== 'card' || !u.card) return { to: { node: q('[data-act=use]') } };
-        const d = u.card.data;
-        const p = w.params || {};
-        if (p.axis) return { to: u.lineAxis === p.axis ? { cell: [p.index, 4] } : { node: q(`[data-axis=${p.axis}]`) } };
-        if (p.target || p.unit) return { to: { unit: p.target || p.unit } };
-        if (Array.isArray(st.hint)) return { to: { unit: st.hint.find((id) => !(d.ids || []).includes(id)) } };
-        return { to: { unit: d.a === 'A1' ? 'A2' : 'A1' } };
+        return { to: nextPick(st.hint || w.params, u.card.data, u) };
       }
     }
     return null;
@@ -168,15 +173,16 @@ export function createCoach({ root, game, board, b3, cell, run, calm }) {
       return `${head}<div class="co-tip"><b>${title}</b><p>${text}</p></div>${buttons}`;
     }
     const st = r.now();
+    const watch = st && s.current !== 0; // 상대가 두는 동안에는 다음 설명을 미리 보이지 않는다
     const rows = stage.steps
       .map((x, i) => ({ ...x, i, end: stage.steps.findIndex((y, k) => k > i && !y.same) }))
       .filter((x) => !x.same)
       .map((x) => {
         const end = x.end < 0 ? stage.steps.length : x.end;
-        const state = r.step >= end ? 'done' : r.step >= x.i ? 'on' : '';
+        const state = r.step >= end ? 'done' : r.step >= x.i && !watch ? 'on' : '';
         return `<li class="${state}"><i></i><span>${x.label}</span></li>`;
       });
-    return `${head}<ol class="co-steps">${rows.join('')}</ol><p class="co-why ${st ? '' : 'end'}">${st ? st.why : '잘했습니다!'}</p>${buttons}`;
+    return `${head}<ol class="co-steps">${rows.join('')}</ol><p class="co-why ${st ? '' : 'end'}">${watch ? '상대 차례입니다. 상대가 어떻게 두는지 눈여겨보세요.' : st ? st.why : '잘했습니다!'}</p>${buttons}`;
   }
 
   return {

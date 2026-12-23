@@ -74,6 +74,12 @@ function truth(s, ev, vw) {
   return p ? p.kind === 'real' : null;
 }
 
+/** 상대의 정보 구슬이 내 연막에 속았으면 숨은 본체의 이름, 아니면 ''. 연막의 주인만 안다 */
+function veil(s, ev, vw) {
+  if (ev.type !== 'scan' || ev.player === vw) return '';
+  return s.log.find((e) => e.id === ev.id)?.privates?.find((x) => x.player === vw && x.kind === 'veil')?.text || '';
+}
+
 /** 엔진에 넘길 정보. 보여 줄 수 없는 경우 null */
 export function sceneSpec(s, ev, vw, team) {
   const kind = ORB_ORDER.indexOf(ev.card);
@@ -82,7 +88,9 @@ export function sceneSpec(s, ev, vw, team) {
   if (!(who.units || []).length && !(who.cells || []).length) return null;
   const known = ev.type === 'scan' && ev.player === vw && ev.result !== undefined;
   const real = truth(s, ev, vw);
-  return { kind, team, res: known ? Number(ev.result) || 0 : -1, real: real === null ? -1 : real ? 1 : 0, ...who };
+  // 연막에 속은 결과는 언제나 '본체 없음' 쪽이다 (거리와 비교는 값이 여럿이라 그대로 둔다)
+  const fooled = !['sonar', 'compare'].includes(ev.card) && veil(s, ev, vw);
+  return { kind, team, res: known ? Number(ev.result) || 0 : fooled ? 0 : -1, real: real === null ? -1 : real ? 1 : 0, ...who };
 }
 
 /** 결과가 드러나는 순간의 자막: { main, sub, tone } (tone = good 찾음 / cold 없음 / plain) */
@@ -91,6 +99,8 @@ export function sceneText(s, ev, vw, foe, josa) {
   const list = (ids) => ids.join(', ');
   if (ev.type === 'scan') {
     const place = ev.kind === 'units' ? list(ev.ids) : ev.label;
+    const hid = veil(s, ev, vw);
+    if (hid) return { main: `${foe}에게는 ${hid}${josa(hid, '이/가')} 분신으로 보입니다`, sub: '연막이 본체를 숨겼습니다. 스캔해도 본체인지 알아차리지 못합니다', tone: 'good' };
     if (!mine) return { main: `${place}${ev.card === 'sonar' ? '' : ' 탐지'}`, sub: `결과는 ${foe}만 압니다`, tone: 'plain' };
     const good = ev.card === 'compare' ? null : !!ev.result;
     return { main: infoText(ev.card, ev.result), sub: place, tone: good === null ? 'plain' : good ? 'good' : 'cold' };
@@ -108,7 +118,7 @@ export function sceneText(s, ev, vw, foe, josa) {
     case 'smoke': {
       const own = mine && s.units.find((u) => u.owner === vw && u.alive && u.smokeUntil === ev.until);
       return own
-        ? { main: `${own.id}${josa(own.id, '이/가')} 분신처럼 보입니다`, sub: `${ev.until}턴이 끝날 때까지`, tone: 'plain' }
+        ? { main: `${own.id}${josa(own.id, '을/를')} 연막에 숨겼습니다`, sub: `${ev.until}턴이 끝날 때까지 ${foe}${josa(foe, '이/가')} 스캔해도 분신으로 보입니다`, tone: 'plain' }
         : { main: '말 하나가 안개에 숨었습니다', sub: `어떤 말인지는 ${foe}만 압니다`, tone: 'plain' };
     }
     case 'tracker': {

@@ -59,7 +59,7 @@ const ART = {
     shot('guide-miss.webp', note('분신이었다', '말만 사라지고 턴 끝'), 'bad'),
   trick: () =>
     shot('guide-swap.webp', arrows(640, 800, [430, 205, 320, 110, 216, 192], [214, 592, 320, 684, 420, 604]) + note('치환', '본체를 옆 말과 바꾸거나, 바꾸는 척만', orb('swap'))) +
-    shot('guide-veil.webp', note('연막', '상대 정보 구슬에 분신처럼 보인다', orb('smoke'))),
+    shot('guide-veil.webp', note('연막', '스캔해도 본체인지 모른다', orb('smoke'))),
 };
 
 const PAGES = [
@@ -130,7 +130,7 @@ const PAGES = [
     lead: '상대의 추리를 무너뜨려라',
     lines: [
       ['swapArrows', '<b>치환</b>은 진짜로 바꾸든 바꾸는 척만 하든 상대에게 똑같이 보입니다.'],
-      ['smoke', `<b>연막</b>은 ${CONFIG.SMOKE_TURNS}턴 동안 내 말 하나를 정보 구슬에 <b>분신처럼</b> 보이게 합니다.`],
+      ['smoke', `<b>연막</b>은 ${CONFIG.SMOKE_TURNS}턴 동안 내 말 하나를 숨깁니다. 상대가 스캔해도 <b>분신으로</b> 보여 본체인지 알아차리지 못합니다.`],
       ['openBook', '구슬은 모두 13가지입니다. <button class="link-btn" data-guide-codex>구슬 도감 보기</button>'],
     ],
   },

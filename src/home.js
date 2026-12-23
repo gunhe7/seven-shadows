@@ -1,6 +1,7 @@
 // 홈 화면: 위쪽 메뉴 띠 / 가운데 배경과 모드 카드 / 오른쪽 프로필 기둥, 그리고 경쟁전 화면.
 // 금속 판과 큰 글씨는 forge.js 가 그린다: fp = 판을 그릴 자리, ft = 돋을새김으로 바꿀 글자.
-import { ICONS, asset, SHADOW_URLS } from './icons.js';
+import { ICONS, asset, orbStyle, SHADOW_URLS } from './icons.js';
+import { CARD_DEFS } from './cards.js';
 import { TIERS, PLACEMENTS, NAME_MAX, TRIALS, rankOf, profile, setName, unlocked } from './rank.js';
 import { STAGES } from './trial.js';
 import { gems } from './coach.js';
@@ -31,7 +32,7 @@ export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 
 // -- 모드 카드 ------------------------------
 const MODES = [
-  { mode: 'trial', art: asset('card-trial.webp'), tag: '처음이라면', tint: '#9a7a1c', x: '5%', name: '단계 모드', text: '여섯 단계를 직접 해 보며 규칙을 익힙니다.' },
+  { mode: 'trial', art: asset('card-trial.webp'), tag: '처음이라면', tint: '#9a7a1c', x: '5%', name: '단계 모드', text: '구슬 13가지를 직접 써 보며 규칙을 익힙니다.' },
   { mode: 'ranked', art: asset('card-ranked.webp'), tag: '티어', tint: '#a8551a', x: '50%', name: '경쟁전', text: '이기면 진행도가 오르고, 티어가 올라갑니다.' },
   { mode: 'match', art: asset('card-match.webp'), tag: '실시간', tint: '#5b3bb8', x: '46%', name: '빠른 대전', text: '지금 접속한 사람과 바로 겨룹니다.' },
   { mode: 'ai', art: asset('card-ai.webp'), tag: '연습', tint: '#9c2430', x: '82%', name: '컴퓨터와 대전', text: '추리하는 컴퓨터를 상대로 연습합니다.' },
@@ -50,7 +51,7 @@ const stageCard = (st, i, done) => {
   const state = i < done ? 'done' : i === done ? 'next' : 'locked';
   return /* html */ `
 <button class="mode-card fp st-card ${state}" data-trial="${i + 1}">
-  <span class="mc-art"><i style="background-image:url('${asset(st.art)}')"></i>${state === 'done' ? `<span class="st-mark">${ICON.check}</span>` : state === 'locked' ? '<span class="mc-lock"><i class="seal"></i></span>' : ''}</span>
+  <span class="mc-art"><i style="background-image:url('${asset(st.art)}')"></i>${state === 'done' ? `<span class="st-mark">${ICON.check}</span>` : state === 'locked' ? '<span class="mc-lock"><i class="seal"></i></span>' : ''}${st.orbs ? `<span class="st-orbs">${st.orbs.map((t) => `<i class="st-orb" style="${orbStyle(t)}" title="${CARD_DEFS[t].name}"></i>`).join('')}</span>` : ''}</span>
   <span class="mode-tag">${i + 1}단계</span>
   <b class="ft">${st.name}</b><small class="ft">${st.brief}</small>
 </button>`;
@@ -58,7 +59,7 @@ const stageCard = (st, i, done) => {
 /** 단계 목록 */
 const trialHTML = (p) => /* html */ `
 <h2 class="section-title ft">단계 모드</h2>
-<div class="tr-top">${gems(p.trial)}<p>${p.trial >= TRIALS ? '모든 단계를 마쳤습니다. 언제든 다시 해 볼 수 있습니다.' : `여섯 단계를 모두 깨면 <b>경쟁전</b>과 <b>빠른 대전</b>이 열립니다.`}</p></div>
+<div class="tr-top">${gems(p.trial)}<p>${p.trial >= TRIALS ? '모든 단계를 마쳤습니다. 언제든 다시 해 볼 수 있습니다.' : `여덟 단계를 모두 깨면 <b>경쟁전</b>과 <b>빠른 대전</b>이 열립니다.`}</p></div>
 <div class="lb-stages">${STAGES.map((st, i) => stageCard(st, i, p.trial)).join('')}</div>`;
 
 /** 배경: 직접 만든 달의 성소 (tools/bake-scene.html). hall.js 가 그 위에 움직이는 그림을 덮는다 */

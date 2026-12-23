@@ -104,6 +104,19 @@ const SCENES = {
     units: [[4, 3, BLUE, REAL], [4, 4, BLUE, A]], marks: [[4, 3], [4, 4]].map(([r, c]) => ({ r, c, kind: MARK.preview, team: BLUE })),
     run: (b) => [3, 4].forEach((c) => b.burst(4, c, 2, BLUE)), wait: 0.42, pts: {},
   },
+  // 단서 모으기: 분신으로 밝혀진 말에는 X, 하나 남은 말에는 느낌표. 내 말에서 퍼지는 음파
+  'trial-clue': {
+    size: [720, 420], eye: [-0.25, 3.1, 5.6], at: [-0.25, 0.42, 0.1], fov: 31, bg: [0.5, 0.34, 1.5],
+    units: [[4, 3, RED, memo(1)], [4, 4, RED, memo(3)], [4, 5, RED, memo(1)], [3, 3, RED, memo(1)], [3, 4, RED, memo(1)]],
+    marks: [[4, 3], [4, 4], [4, 5], [3, 3], [3, 4]].map(([r, c]) => ({ r, c, kind: MARK.scan, team: BLUE })),
+    run: (b) => b.burst(4, 4, 1, BLUE), wait: 0.45, pts: {},
+  },
+  // 판 흔들기: 장애물 뒤의 본체와 충격파에 밀려나는 상대 말
+  'trial-quake': {
+    size: [720, 420], eye: [-0.62, 2.8, 5.9], at: [-0.62, 0.36, 0.05], fov: 33, bg: [0.42, 0.33, 1.5],
+    units: [[4, 2, BLUE, REAL], [4, 5, RED, A]], barriers: [{ r: 4, c: 3 }, { r: 3, c: 3 }],
+    run: (b) => b.burst(4, 5, 2, BLUE), wait: 0.4, pts: {},
+  },
   'trial-orb': { size: [720, 420], eye: [0.25, 4.1, 5.9], at: [0.25, -0.12, 0.15], fov: 30, bg: [0.42, 0.3, 1.5], units: [], after: orbTrail, pts: {} },
   // 내 턴: 구슬 뽑기 / 원판에 놓기 (구슬과 원판은 게임에서 쓰는 그림)
   pouch: { size: [480, 920], eye: [0.25, 4.1, 5.9], at: [0.25, -0.12, 0.15], fov: 41, bg: [0.42, 0.3, 1.5], units: [], after: drawOrb, pts: {} },
@@ -250,6 +263,7 @@ window.bake = async (name) => {
   b.labels(s.units.map(([, , t]) => `${t ? 'B' : 'A'}${++mine[t]}`));
   s.units.forEach(([r, c, t, f], i) => b.unit(i, r, c, t, f));
   b.marks(s.marks || []);
+  b.barriers(s.barriers || []);
   await new Promise((r) => setTimeout(r, 60));
   let t = 10;
   const pass = (sec) => {

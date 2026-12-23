@@ -517,6 +517,7 @@ export function createUI(root, ctl) {
       setupStep: 'place', // 세팅: 'place' 말 배치 -> 'real' 본체 지정
       setupClock: {}, // 세팅 단계별 마감 시각 ('0|place' -> ms). 한 번 정하면 되돌아가도 다시 늘지 않는다
       memos: [{}, {}],
+    noted: null, // 단계 모드가 마지막으로 적어 둔 메모
       logKey: '',
     logSeen: undefined, // 마지막으로 보여 준 기록 (그 뒤의 것만 새로 나타나는 움직임을 준다)
       trayKey: '',
@@ -844,6 +845,7 @@ export function createUI(root, ctl) {
       const { type, data } = ui.card;
       if (data.unit) h.sel.add(data.unit);
       if (data.a) h.sel.add(data.a);
+      const pick = (...names) => !run() || run().picks(...names); // 단계 모드: 안내한 곳만 빛난다
       switch (type) {
         case 'scan':
           (data.ids || []).forEach((id) => h.sel.add(id));
@@ -854,12 +856,12 @@ export function createUI(root, ctl) {
           else mine.filter((u) => swapPartners(s, u.id).length).forEach((u) => h.own.add(u.id));
           break;
         case 'remoteSwap':
-          mine.filter((u) => u.id !== data.a).forEach((u) => h.own.add(u.id));
+          mine.filter((u) => u.id !== data.a && pick(u.id)).forEach((u) => h.own.add(u.id));
           break;
         case 'shockwave':
           if (data.unit) {
             // 2단계: 보낼 빈칸
-            for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (isFree(s, r, c)) h.cells.add(key(r, c));
+            for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (isFree(s, r, c) && (!run() || run().ok({ type: 'activate', params: { unit: data.unit, r, c } }))) h.cells.add(key(r, c));
           } else {
             const ids = new Set(shockTargets(s, me));
             theirs.filter((u) => ids.has(u.id)).forEach((u) => h.enemy.add(u.id));
@@ -872,8 +874,8 @@ export function createUI(root, ctl) {
           if (data.cell) {
             // 2단계: 첫 칸(선택 표시) + 맞닿은 빈칸들
             h.cells.add(key(...data.cell));
-            barrierSeconds(s, ...data.cell).forEach(([r, c]) => h.cells.add(key(r, c)));
-          } else for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (canPlaceBarrier(s, r, c)) h.cells.add(key(r, c));
+            barrierSeconds(s, ...data.cell).forEach(([r, c]) => pick(key(r, c)) && h.cells.add(key(r, c)));
+          } else for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (pick(key(r, c)) && canPlaceBarrier(s, r, c)) h.cells.add(key(r, c));
           break;
         case 'sonar':
         case 'smoke':
@@ -897,6 +899,9 @@ export function createUI(root, ctl) {
     const interact = canInteract();
     if (carry?.on && !canCarry()) dropCarry(); // 끄는 사이 배치 시간이 끝났다
     const placing = s.phase === 'setup' && ui.setupStep === 'place' && !V_().locked;
+    // 단계 모드: 결과를 보고 온 내 차례에 알아낸 것을 메모로 적어 둔다
+    const notes = interact && run()?.now()?.memo;
+    if (notes && ui.noted !== notes) Object.assign(ui.memos[0], (ui.noted = notes));
     if (!interact) {
       if (!placing) ui.selected = null;
       ui.card = null;
@@ -1345,7 +1350,9 @@ export function createUI(root, ctl) {
     const spin = wheel.querySelector('.wheel-spin');
     // 구슬을 끼우며 차례가 넘어가면, 자물쇠가 잠긴 뒤에 원판이 돈다
     const fresh = s.wheel.filter((x) => x && !ui.tokens.has(x.card.uid)).length;
-    spin.style.transitionDelay = fresh === 1 && socketFx.ready() && !calm() ? `${SEAT.lock + 60}ms` : '';
+    const hold = fresh === 1 && socketFx.ready() && !calm() ? `${SEAT.lock + 60}ms` : '';
+    spin.style.transitionDelay = hold;
+    spin.style.setProperty('--hold', hold || '0s'); // 12시로 갈 구슬도 원판이 돌기 시작한 뒤에 빛난다
     spin.style.setProperty('--spin', `${spinCount(s) * STEP_DEG}deg`);
 
     // 칸(소켓): 클릭/드롭 대상, 받는 플레이어 색
@@ -1505,7 +1512,7 @@ export function createUI(root, ctl) {
     const me = meOf(s);
     const fin = sceneReady() && evs.some((e) => e.type === 'gameOver') ? finaleSpec(s, evs, me, seat, s.mode === 'ai' ? '컴퓨터' : '상대') : null;
     if (fin) cutin({ fin, spec: fin.spec });
-    for (const ev of evs) {
+    for (const [n, ev] of evs.entries()) {
       if (fin && ['execute', 'gameOver'].includes(ev.type)) continue; // 마지막 처형은 장면이 보여 준다
       // 구슬 능력: 3D 판에서는 누가 쓰든 카메라가 날아가는 장면으로, 상대가 쓰면 그 앞에 큰 카드를 먼저
       const skill = prefOn('cutin') && isSkill(ev);
@@ -1575,8 +1582,10 @@ export function createUI(root, ctl) {
           spun = true;
           break;
         case 'load':
-        case 'place':
-          seatOrb(ev, vw);
+        case 'place': {
+          // 끼우자마자 차례가 넘어가면 판은 이미 한 칸 돌아 있다: 끼운 구슬이 지금 몇 번 칸에 있는지
+          const slot = (ev.slot + evs.slice(n).filter((e) => e.type === 'rotate').length) % CONFIG.WHEEL_SLOTS;
+          seatOrb(ev, vw, slot);
           if (vw !== ev.player)
             toast(
               ev.replaced
@@ -1585,11 +1594,12 @@ export function createUI(root, ctl) {
               ev.replaced ? 'warn' : '',
             );
           else if (ev.replaced) {
-            const from = el.dock.querySelector(`[data-slot="${ev.slot}"]`);
+            const from = el.dock.querySelector(`[data-slot="${slot}"]`);
             if (pouch.put({ type: ev.replaced, from })) el.dock.querySelectorAll('.wtoken.leaving').forEach((n) => n.remove());
             toast(`주머니로 돌아감 - ${CARD_DEFS[ev.replaced].name}`, 'good');
           }
           break;
+        }
         case 'swap':
           linkFx(ev.a, ev.b, `link p${ev.player}`);
           burst3D(ev.a, 2, ev.player);
@@ -1628,14 +1638,18 @@ export function createUI(root, ctl) {
     const b = node.getBoundingClientRect();
     return { x: b.left + b.width / 2, y: b.top + b.height / 2, r: r || b.width / 2 };
   };
-  /** 구슬이 날아와 원판 칸에 꽂힌다. 꽂힐 때까지 그 칸의 구슬은 감춰 둔다 */
-  function seatOrb(ev, vw) {
+  /** 구슬이 날아와 원판 칸에 꽂힌다. 꽂힐 때까지 그 구슬은 감춰 둔다. at = 구슬이 지금 있는 칸 (원판이 돌면 장면도 따라 돈다) */
+  function seatOrb(ev, vw, at) {
     const mine = vw === ev.player;
     const from = (mine && ui.from) || midOf(mine ? el.tray : el.plates[ev.player], 22);
     ui.from = null;
-    const slot = () => el.dock.querySelector(`[data-slot="${ev.slot}"]`);
-    const token = ui.tokens.get(S_().wheel[ev.slot]?.card.uid)?.node;
+    const uid = S_().wheel[at]?.card.uid;
+    const token = ui.tokens.get(uid)?.node;
     if (!token) return;
+    const slot = () => {
+      const i = S_()?.wheel.findIndex((x) => x?.card.uid === uid) ?? -1;
+      return i < 0 ? null : el.dock.querySelector(`[data-slot="${i}"]`);
+    };
     const shown = socketFx.play({ type: ev.card, from, slot, wheel: () => el.dock.querySelector('.wheel'), swap: !!ev.replaced, land: () => token.classList.remove('seating') });
     if (!shown) return;
     token.classList.remove('entering');
@@ -1963,6 +1977,10 @@ export function createUI(root, ctl) {
 
   function cardClick(s, r, c, u) {
     const { type, data } = ui.card;
+    if (run() && !run().picks(u?.id, key(r, c))) {
+      const st = run().now();
+      return void (toast(`안내한 곳을 골라 보세요: ${st.todo.replace(/<[^>]+>/g, '')}`, 'warn'), sfx('error'));
+    }
     const me = s.current;
     const own = u && u.owner === me;
     switch (type) {
