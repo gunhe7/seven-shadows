@@ -1100,7 +1100,7 @@ export function createUI(root, ctl) {
       // 본체 자리 2칸(왕관) + 작은 금 확정 버튼
       const slots = Array.from({ length: CONFIG.REALS }, (_, i) => {
         const id = ui.setupPicks[i];
-        return `<span class="real-slot ${id ? 'on' : ''}"><i>${ICONS.crown()}</i><b>${id || '?'}</b></span>`;
+        return `<span class="real-slot ${id ? 'on' : ''}"><b>${id || '?'}</b></span>`;
       }).join('');
       el.actions.innerHTML = `<div class="real-pick">
           <div class="real-slots">${slots}</div>
@@ -1144,6 +1144,7 @@ export function createUI(root, ctl) {
     // 비용 배지: AP 보석 n개, 0이면 '무료'
     const cost = (n) =>
       n ? `<span class="gb-cost">${'<i class="gb-gem"></i>'.repeat(n)}</span>` : '<span class="gb-cost free">무료</span>';
+    const art3d = (kind) => `<i class="gb-3d ${kind}"></i>`;
     // 큼직한 게임 버튼 (색 / 아이콘 / 이름 / 짧은 상태 / 비용)
     const tile = (attr, color, icon, label, sub, n, enabled, active = false) =>
       `<button class="gbtn ${color} ${active ? 'active' : ''}" ${attr} ${enabled ? '' : 'disabled'}>
@@ -1176,10 +1177,10 @@ export function createUI(root, ctl) {
     el.actions.innerHTML =
       hero +
       `<div class="gb-grid">` +
-      tile('data-act="execute"', 'red', ICONS.execute(), '처형', execSub, 0, opts.length > 0, interact && ui.tool === 'execute') +
-      tile('data-act="draw"', 'blue', ICONS.draw(), '구슬 뽑기', s.ap < CONFIG.DRAW_AP ? `AP ${CONFIG.DRAW_AP} 필요` : drawSub, CONFIG.DRAW_AP, interact && canDraw(s)) +
+      tile('data-act="execute"', 'red', art3d('blade'), '처형', execSub, 0, opts.length > 0, interact && ui.tool === 'execute') +
+      tile('data-act="draw"', 'blue', art3d('orb'), '구슬 뽑기', s.ap < CONFIG.DRAW_AP ? `AP ${CONFIG.DRAW_AP} 필요` : drawSub, CONFIG.DRAW_AP, interact && canDraw(s)) +
       `</div>` +
-      tile('data-act="memo"', 'slate', ICONS.memo(), '메모', '상대 말 표시', null, isPlayer(V_().viewer), ui.memoMode) +
+      tile('data-act="memo"', 'slate', art3d('memo-mark'), '메모', '상대 말 표시', null, isPlayer(V_().viewer), ui.memoMode) +
       `<p class="gb-tip"><span>내 말을 누르고 옆 칸을 누르면 1칸 이동 (1 AP)</span> <span>보유 구슬을 원판 칸에 끌어다 놓기 (${CONFIG.LOAD_AP} AP)</span></p>` +
       `<button class="btn primary block" data-act="end" ${interact ? '' : 'disabled'}>턴 종료</button>`;
   }

@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- 게임 안 버튼 판과 제목(public/assets/ui-*.webp)을 굽는 도구. 게임에는 들어가지 않는다.
+<!-- 게임 위쪽의 판, 둥근 단추, 액자, 제목(public/assets/ui-*.webp)을 굽는 도구. 게임에는 들어가지 않는다. 버튼 판은 bake-scene.html 의 bakeKit 이 굽는다.
      개발 서버에서 /tools/bake-ui.html 을 열면 C++ 렌더러가 그린 판이 보이고, window.baked[이름] 캔버스를 저장해 쓴다.
      판은 테두리를 늘리지 않는 9조각 그림(border-image)이라 어떤 크기의 버튼에도 맞는다 (src/forge.css). -->
 <html lang="ko">
@@ -25,15 +25,6 @@ function save(name, w, h, build) {
   window.baked[name] = c;
 }
 const box = (w, h) => ({ left: 0, top: 0, width: w, height: h });
-const P = { u: 0.62, cut: [11, 11], shadow: 0, pad: 0 };
-const W = 240;
-const H = 84;
-save('ui-stone', W, H, ({ plate }) => plate(box(W, H), { ...P, fill: FILL.obsidian, seed: 0.35 }));
-save('ui-stone-hot', W, H, ({ plate }) => plate(box(W, H), { ...P, fill: FILL.obsidian, seed: 0.35, hot: 0.55, hotT: 0.55 }));
-save('ui-amber', W, H, ({ plate }) => plate(box(W, H), { ...P, fill: FILL.amber, beads: 1, seed: 0.35 }));
-save('ui-red', W, H, ({ plate }) => plate(box(W, H), { ...P, fill: FILL.enamel, beads: 1, seed: 0.4, tint: [0.36, 0.008, 0.02], hot2: [1, 0.5, 0.4] }));
-save('ui-violet', W, H, ({ plate }) => plate(box(W, H), { ...P, fill: FILL.enamel, beads: 1, seed: 0.4, tint: [0.1, 0.024, 0.36] }));
-save('ui-gold', W, H, ({ plate }) => plate(box(W, H), { ...P, fill: FILL.gold, seed: 0.6 }));
 save('ui-round', 60, 60, ({ plate }) => plate({ left: 1, top: 1, width: 58, height: 58 }, { u: 0.68, fill: FILL.obsidian, beads: 1, cut: 'round', seed: 0.2, shadow: 0, pad: 0.5 }));
 save('ui-frame', 200, 200, ({ plate }) => plate(box(200, 200), { u: 0.82, cut: [15, 15], beads: 1, shadow: 0, pad: 0, fill: FILL.night, seed: 0.3 })); // 게임 방법 그림의 액자 (가운데는 쓰지 않는다)
 {

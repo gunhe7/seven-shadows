@@ -60,7 +60,11 @@
 .mc-art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg, rgba(6, 4, 16, 0.85), transparent 34%), linear-gradient(180deg, rgba(6, 4, 16, 0.35), transparent 25%); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.8), inset 0 0 18px rgba(0, 0, 0, 0.7); }
 .v-home .mode-card:hover .mc-art i, .v-home .mode-card:focus-visible .mc-art i { scale: 1.08; filter: brightness(1.18); }
 .v-home .mode-card b { flex: none; font-family: var(--serif); font-weight: 800; font-size: clamp(16px, 1.3vw, 22px); line-height: 1; padding: clamp(9px, 1.35vh, 14px) 0 clamp(13px, 1.9vh, 19px); color: #ffe9c0; }
-.v-home .mode-card .mode-tag { position: absolute; left: 24px; top: 23px; justify-self: auto; font-size: 12px; font-weight: 800; padding: 4px 11px; border: 0; line-height: 1.2; color: #fff; text-shadow: 0 1px 2px #000; clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 6px 100%, 0 50%); background: linear-gradient(180deg, color-mix(in srgb, var(--tag) 80%, #fff), var(--tag) 45%, color-mix(in srgb, var(--tag) 60%, #000)); }
+.v-home .mode-card .mode-tag { --h: clamp(32px, 2.2vw, 40px); position: absolute; left: 17px; top: 17px; justify-self: auto; font: 800 clamp(12px, 0.85vw, 15px) / 1 var(--serif); color: #fff6dd; text-shadow: 0 1px 1px #000, 0 0 5px rgba(0, 0, 0, 0.85); }
+.mode-card[data-mode='ranked'] { --tag3: url('/assets/kit-tag-tier.webp'); }
+.mode-card[data-mode='match'] { --tag3: url('/assets/kit-tag-live.webp'); }
+.mode-card[data-mode='ai'] { --tag3: url('/assets/kit-tag-red.webp'); }
+.mode-card[data-mode='online'] { --tag3: url('/assets/kit-tag-blue.webp'); }
 .mc-rank { position: absolute; left: 50%; top: 50%; height: 104%; aspect-ratio: 1; transform: translate(-50%, -52%); }
 .mc-rank .rk { width: 100%; height: 100%; filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.85)); }
 
@@ -110,13 +114,20 @@
 .rk-bar { position: relative; display: block; height: 10px; border-radius: 6px; background: #0a0714; box-shadow: 0 0 0 1px #7b5f36, 0 0 0 2px #140c06, inset 0 2px 3px #000; overflow: hidden; --t: #9b7bff; }
 .rk-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px; background: linear-gradient(180deg, color-mix(in srgb, var(--t) 45%, #fff), var(--t) 45%, color-mix(in srgb, var(--t) 55%, #000)); box-shadow: 0 0 10px var(--t); transition: width 0.8s cubic-bezier(0.3, 0.7, 0.2, 1); }
 .rk-bar.t0 { --t: #d98a4e; } .rk-bar.t1 { --t: #b8c6dc; } .rk-bar.t2 { --t: #f0b63a; } .rk-bar.t3 { --t: #46d9c4; } .rk-bar.t4 { --t: #5b8dff; } .rk-bar.t5 { --t: #a95cff; } .rk-bar.t6 { --t: #ff4a44; } .rk-bar.t7 { --t: #ffd98a; }
-/* 배치 경기 칸: 돌을 파낸 육각 홈(음각). 치른 판은 그 자리에 보석이 박힌다 (그림: tools/bake-portrait.html 의 ui-hex) */
-.rk-slots { display: flex; gap: 4px; }
-.rk-slots i { --w: 25px; width: var(--w); height: calc(var(--w) * 1.0833); display: grid; place-items: center; font: 800 calc(var(--w) * 0.4) / 1 var(--serif); font-style: normal; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; background: url('/assets/ui-hex-s.webp') 0 0 / 500% 100% no-repeat; }
-.rk-me .rk-slots i, .rr-prog .rk-slots i { background-image: url('/assets/ui-hex.webp'); }
-.rk-slots .w { background-position-x: 25%; filter: drop-shadow(0 0 5px rgba(80, 150, 255, 0.6)); }
-.rk-slots .l { background-position-x: 50%; filter: drop-shadow(0 0 5px rgba(255, 70, 80, 0.5)); }
-.rk-slots .d { background-position-x: 75%; }
+/* 배치 경기 칸: 돌을 파낸 육각 홈(음각). 치른 판은 그 자리에 보석이 박힌다 (그림: tools/bake-scene.html 의 kit-hex) */
+.rk-slots { display: flex; justify-content: center; gap: 3px; }
+/* 홈 오른쪽 카드: 배치 중에는 홈 5개를 아래 줄에 크게 */
+.lb-rank:has(.rk-slots) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; }
+.lb-rank:has(.rk-slots) > span { display: contents; }
+.lb-rank:has(.rk-slots) .rk { grid-row: 1 / 3; }
+.lb-rank:has(.rk-slots) b { grid-area: 1 / 2; align-self: end; margin-bottom: 5px; }
+.lb-rank:has(.rk-slots) small { grid-area: 2 / 2; align-self: start; }
+.lb-rank:has(.rk-slots) .rk-slots { grid-area: 3 / 1 / 4 / 3; margin-top: 8px; }
+.rk-slots i { --w: 38px; width: var(--w); flex: 0 1 auto; min-width: 0; aspect-ratio: 52 / 58; display: grid; place-items: center; font: 800 calc(var(--w) * 0.4) / 1 var(--serif); font-style: normal; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; background: url('/assets/kit-hex-s.webp') 0 0 / 600% 100% no-repeat; }
+.rk-me .rk-slots i, .rr-prog .rk-slots i { background-image: url('/assets/kit-hex.webp'); }
+.rk-slots .w { background-position-x: 20%; filter: drop-shadow(0 0 5px rgba(80, 150, 255, 0.6)); }
+.rk-slots .l { background-position-x: 40%; filter: drop-shadow(0 0 5px rgba(255, 70, 80, 0.5)); }
+.rk-slots .d { background-position-x: 60%; }
 
 /* -- 경쟁전 화면 -- */
 .lb-ranked { display: grid; grid-template-columns: minmax(270px, 0.86fr) minmax(0, 1.6fr); gap: clamp(16px, 1.6vw, 30px); padding-top: var(--pad); }
@@ -164,8 +175,8 @@
 .forge-on .v-home button.fp, .forge-on .v-home button.fp:hover { transform: none !important; transition: none; }
 .v-home button:focus-visible { outline: 1px solid rgba(255, 226, 160, 0.6); outline-offset: 3px; }
 /* forge 가 없을 때: 미리 구운 금속 판으로 */
-html:not(.forge-on) .v-home .mode-card, html:not(.forge-on) .lb-panel, html:not(.forge-on) .lb-side, html:not(.forge-on) .lb-top { border: 1px solid transparent; border-image: url('/assets/ui-stone.webp') 36 fill / 18px / 0 stretch; }
-html:not(.forge-on) .lb-play { border: 1px solid transparent; border-image: url('/assets/ui-violet.webp') 36 fill / 18px / 0 stretch; }
+html:not(.forge-on) .v-home .mode-card, html:not(.forge-on) .lb-panel, html:not(.forge-on) .lb-side, html:not(.forge-on) .lb-top { border: 1px solid transparent; border-image: url('/assets/kit-stone.webp') 34 34 42 34 fill / 17px 17px 21px 17px / 0 stretch; }
+html:not(.forge-on) .lb-play { border: 1px solid transparent; border-image: url('/assets/kit-violet.webp') 34 34 42 34 fill / 17px 17px 21px 17px / 0 stretch; }
 html:not(.forge-on) .lb-tab.on::after { content: ''; position: absolute; left: 18%; right: 18%; bottom: 12px; height: 2px; background: linear-gradient(90deg, transparent, #ffd98a, transparent); }
 
 /* -- 매칭 창: 상대 소개 -- */

@@ -1,67 +1,69 @@
 /* ======================================================================
    게임 화면의 좌우: 프로필(명판) + 전투 기록 + 행동력(AP) 보석
-   그림은 tools/bake-portrait.html 이 굽는다 (hero-*, ui-nameplate, ui-pips, ui-hex)
+   그림은 tools/bake-scene.html 의 bakeKit 이 굽는다 (kit-hero-*, kit-plate-*, kit-pips, kit-hex)
    ====================================================================== */
 
 /* -- 편 색에 맞는 그림 자리. 온라인에서 내가 P2 면 swap-colors 로 두 색이 바뀐다 -- */
-.p0, .swap-colors .p1 { --hero: url('/assets/hero-blue.webp'); --soul: 0%; --blade: 60%; }
-.p1, .swap-colors .p0 { --hero: url('/assets/hero-red.webp'); --soul: 20%; --blade: 80%; }
+.p0, .swap-colors .p1 { --hero: url('/assets/kit-hero-blue.webp'); --plate: url('/assets/kit-plate-blue.webp'); --tag3: url('/assets/kit-tag-blue.webp'); --soul: 0%; --blade: 60%; }
+.p1, .swap-colors .p0 { --hero: url('/assets/kit-hero-red.webp'); --plate: url('/assets/kit-plate-red.webp'); --tag3: url('/assets/kit-tag-red.webp'); --soul: 20%; --blade: 80%; }
 
 /* -- 프로필: 금테 돌 명판 위에 3D 초상화 액자 -- */
 #game .team-plate {
   --face: 116px;
-  position: relative; min-width: 0; display: grid; grid-template-columns: var(--face) minmax(0, 1fr); align-items: center; column-gap: 12px; padding: 9px 20px 9px 8px; text-align: left; isolation: isolate;
-  border: 0 solid transparent; border-image: url('/assets/ui-nameplate.webp') 68 fill / 34px / 0 stretch;
+  position: relative; min-width: 0; display: grid; grid-template-columns: var(--face) minmax(0, 1fr); align-items: center; column-gap: 12px; padding: 13px 23px 16px 10px; text-align: left; isolation: isolate;
+  border: 0 solid transparent; border-image: var(--plate) 44 44 52 44 fill / 22px 22px 26px 22px / 0 stretch;
   filter: brightness(0.86) drop-shadow(0 6px 9px rgba(0, 0, 0, 0.6)); transition: filter 0.3s;
 }
 /* 내 명판은 언제나 왼쪽, 상대는 오른쪽 (온라인에서 내가 P2 면 swap-colors). 오른쪽 것은 좌우를 뒤집는다 */
 #game .team-plate { grid-column: 1; grid-row: 1; }
-:is(#game:not(.swap-colors) .p1, #game.swap-colors .p0).team-plate { grid-column: 3; grid-template-columns: minmax(0, 1fr) var(--face); padding: 9px 8px 9px 20px; }
+:is(#game:not(.swap-colors) .p1, #game.swap-colors .p0).team-plate { grid-column: 3; grid-template-columns: minmax(0, 1fr) var(--face); padding: 13px 10px 16px 23px; }
 :is(#game:not(.swap-colors) .p1, #game.swap-colors .p0).team-plate .pf-face { order: 2; }
 /* 초상화 쪽에서 번지는 편 색 빛 */
 #game .team-plate::before {
-  content: ''; position: absolute; z-index: -1; inset: 8px; pointer-events: none; clip-path: polygon(11px 0, calc(100% - 11px) 0, 100% 11px, 100% calc(100% - 11px), calc(100% - 11px) 100%, 11px 100%, 0 calc(100% - 11px), 0 11px);
-  background: radial-gradient(75% 150% at 14% 50%, color-mix(in srgb, var(--pc) 62%, transparent), transparent 78%), linear-gradient(180deg, rgba(255, 240, 210, 0.07), transparent 30%);
+  content: ''; position: absolute; z-index: -1; inset: 11px 11px 15px; pointer-events: none; clip-path: polygon(11px 0, calc(100% - 11px) 0, 100% 11px, 100% calc(100% - 11px), calc(100% - 11px) 100%, 11px 100%, 0 calc(100% - 11px), 0 11px);
+  background: radial-gradient(60% 150% at 16% 50%, color-mix(in srgb, var(--pc) 42%, transparent), transparent 78%), linear-gradient(90deg, transparent 24%, rgba(6, 3, 18, 0.5) 60%);
 }
-:is(#game:not(.swap-colors) .p1, #game.swap-colors .p0).team-plate::before { background: radial-gradient(75% 150% at 86% 50%, color-mix(in srgb, var(--pc) 62%, transparent), transparent 78%), linear-gradient(180deg, rgba(255, 240, 210, 0.07), transparent 30%); }
+:is(#game:not(.swap-colors) .p1, #game.swap-colors .p0).team-plate::before { background: radial-gradient(60% 150% at 84% 50%, color-mix(in srgb, var(--pc) 42%, transparent), transparent 78%), linear-gradient(270deg, transparent 24%, rgba(6, 3, 18, 0.5) 60%); }
 #game .team-plate.active { filter: brightness(1.1) drop-shadow(0 6px 9px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 11px color-mix(in srgb, var(--pc) 75%, transparent)); }
 
-.pf-face { position: relative; aspect-ratio: 148 / 160; margin: -13px 0 -9px; background: var(--hero) center / contain no-repeat; }
-#game .team-plate.active .pf-face::after { content: ''; position: absolute; inset: 24% 26% 40%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--pc) 70%, white), transparent); mix-blend-mode: screen; opacity: 0; animation: pfGaze 2.6s ease-in-out infinite; }
+.pf-face { position: relative; aspect-ratio: 344 / 352; margin: -14px -2px -10px; background: var(--hero) center / contain no-repeat; filter: drop-shadow(0 4px 5px rgba(0, 0, 0, 0.65)); }
+#game .team-plate.active .pf-face::after { content: ''; position: absolute; inset: 38% 26% 34%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--pc) 70%, white), transparent); mix-blend-mode: screen; opacity: 0; animation: pfGaze 2.6s ease-in-out infinite; }
 @keyframes pfGaze { 50% { opacity: 0.42; } }
 .pf-face small {
-  position: absolute; left: 50%; bottom: 1%; transform: translateX(-50%); padding: 1px 11px 2px; font: 800 13px / 1.25 'Cinzel', serif; letter-spacing: 0.04em; color: #2b1503; text-shadow: 0 1px 0 rgba(255, 240, 200, 0.7);
-  background: linear-gradient(180deg, #fff0c0, #e6bb5f 48%, #a8742a); clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 7px 100%, 0 50%);
+  position: absolute; left: 50%; top: 88%; transform: translate(-50%, -52%); font: 800 calc(var(--face) * 0.118) / 1 'Cinzel', serif; letter-spacing: 0.04em; color: #2b1503; text-shadow: 0 1px 0 rgba(255, 240, 200, 0.7);
 }
-.pf-body { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.pf-name { display: flex; align-items: center; gap: 7px; min-width: 0; padding-bottom: 4px; margin-bottom: 1px; border-bottom: 1px solid rgba(224, 184, 104, 0.32); }
-.pf-name b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 20px / 1.3 var(--serif); letter-spacing: -0.02em; color: transparent; background: linear-gradient(180deg, #fffaf0 10%, #f3dba4 48%, #c08c3c 92%); -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 1px 1px #000); }
-.pf-name em { flex: none; margin-left: auto; padding: 1px 9px 2px; font: 800 12px / 1.4 var(--serif); font-style: normal; color: #ffe9bd; background: linear-gradient(180deg, color-mix(in srgb, var(--pc) 58%, #0b0716), color-mix(in srgb, var(--pc) 22%, #0b0716)); box-shadow: 0 0 0 1px #0a0612, 0 0 0 2px rgba(224, 184, 104, 0.75); border-radius: 3px; }
+.pf-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pf-name { display: flex; align-items: center; gap: 7px; min-width: 0; padding-bottom: 2px; margin-bottom: 1px; border-bottom: 1px solid rgba(224, 184, 104, 0.32); }
+.pf-name b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 19px / 1.3 var(--serif); letter-spacing: -0.02em; color: transparent; background: linear-gradient(180deg, #fffaf0 10%, #f3dba4 48%, #c08c3c 92%); -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 1px 1px #000); }
+#game .pf-name em { --h: 27px; flex: none; margin-left: auto; font: 800 12px / 1 var(--serif); font-style: normal; color: #fff3d2; text-shadow: 0 1px 1px #000, 0 0 3px rgba(0, 0, 0, 0.8); }
 .pf-me { flex: none; font-size: 11px; font-weight: 800; color: color-mix(in srgb, var(--pc) 45%, white); }
-.pf-row { display: flex; align-items: center; justify-content: space-between; min-height: 27px; font-size: 13px; font-weight: 700; color: #dcd0ea; white-space: nowrap; }
+.pf-row { display: flex; align-items: center; justify-content: space-between; min-height: 26px; font-size: 13px; font-weight: 700; color: #dcd0ea; white-space: nowrap; }
 .pf-pips { display: flex; gap: 1px; }
-.pf-pip { width: 27px; height: 27px; background: url('/assets/ui-pips.webp') var(--soul) 0 / 600% 100% no-repeat; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--pc) 75%, transparent)); transition: filter 0.4s; }
-.pf-pip.soul { width: 31px; height: 31px; margin: -2px 1px; }
+.pf-pip { width: 30px; height: 30px; margin: -1px -1px; background: url('/assets/kit-pips.webp') var(--soul) 0 / 600% 100% no-repeat; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--pc) 75%, transparent)); transition: filter 0.4s; }
+.pf-pip.soul { width: 33px; height: 33px; margin: -3px 0; }
 .pf-pip.blade { background-position-x: var(--blade); }
 .pf-pip.off { filter: none; background-position-x: 40%; }
 .pf-pip.blade.off { background-position-x: 100%; }
 .pf-stats { display: flex; justify-content: space-between; gap: 6px; padding-top: 4px; border-top: 1px solid rgba(224, 184, 104, 0.2); font-size: 12px; font-weight: 600; color: #b7abc9; white-space: nowrap; }
 .pf-stats b { font: 800 14.5px / 1 'Cinzel', serif; color: #f6e3b4; margin-left: 2px; }
 @media (max-width: 1500px) {
-  #game .team-plate { --face: 100px; column-gap: 9px; padding-right: 17px; }
-  :is(#game:not(.swap-colors) .p1, #game.swap-colors .p0).team-plate { padding: 9px 8px 9px 17px; }
+  #game .team-plate { --face: 100px; column-gap: 9px; padding-right: 19px; }
+  :is(#game:not(.swap-colors) .p1, #game.swap-colors .p0).team-plate { padding: 11px 10px 15px 19px; }
   .pf-name b { font-size: 17px; }
   .pf-row { font-size: 12px; min-height: 24px; }
-  .pf-pip { width: 23px; height: 23px; }
-  .pf-pip.soul { width: 27px; height: 27px; }
+  .pf-pip { width: 26px; height: 26px; }
+  .pf-pip.soul { width: 29px; height: 29px; }
   .pf-stats { font-size: 11px; }
   .pf-stats b { font-size: 13px; }
 }
 @media (max-height: 820px) {
-  #game .team-plate { --face: 88px; }
-  .pf-row { min-height: 22px; }
-  .pf-pip { width: 21px; height: 21px; }
-  .pf-pip.soul { width: 25px; height: 25px; }
+  #game .team-plate { --face: 84px; padding-block: 9px 12px !important; }
+  .pf-body { gap: 0; }
+  .pf-row { min-height: 21px; }
+  .pf-stats { padding-top: 2px; }
+  #game .pf-name em { --h: 24px; font-size: 11.5px; }
+  .pf-pip { width: 24px; height: 24px; }
+  .pf-pip.soul { width: 27px; height: 27px; }
 }
 @media (max-height: 720px) { .pf-stats { display: none; } }
 /* 낮은 화면: 버튼 안 글자가 잘리지 않게 이름만 남긴다 */
@@ -69,26 +71,24 @@
 @media (max-height: 820px) {
   #game .turn-panel .gbtn:not(.hero) small, #game .turn-panel .gbtn.hero .gb-hero-text small { display: none; }
   #game .gb-hero-text b { font-size: 15px; letter-spacing: -0.03em; }
-  .gb-gem { width: 15px; height: 16.25px; }
+  .gb-gem { width: 18px; height: 20px; }
 }
 
-/* -- 행동력(AP) 보석: 남은 것은 별을 새긴 금테 호박, 쓴 것은 빈 홈 -- */
-.ap-gem, .gb-gem { display: block; background: url('/assets/ui-hex-s.webp') 0 0 / 500% 100% no-repeat; }
-.ap-gem { width: 30px; height: 32.5px; margin: -5px 0; }
-.ap-gem.on, .gb-gem { background-position-x: 100%; }
+/* -- 행동력(AP) 보석: 남은 것은 금테에 물린 깎은 호박, 쓴 것은 빈 쇠 홈. 그림 6칸: 빈 홈, 승, 패, 치른 판, 행동력, 쓴 행동력 -- */
+.ap-gem, .gb-gem { display: block; background: url('/assets/kit-hex.webp') 100% 0 / 600% 100% no-repeat; }
+.ap-gem { width: 38px; height: 42.4px; margin: -9px -2px -10px; }
+.ap-gem.on, .gb-gem { background-position-x: 80%; }
 .ap-gem.on { filter: drop-shadow(0 0 6px rgba(255, 178, 60, 0.75)); animation: apGlow 2.4s ease-in-out infinite; }
 .ap-gem.on + .ap-gem.on { animation-delay: 0.35s; }
 @keyframes apGlow { 50% { filter: drop-shadow(0 0 10px rgba(255, 200, 96, 1)) brightness(1.14); } }
 #game .ap { gap: 5px; }
 #game .ap .ap-label { margin-right: 3px; font: 800 15px / 1 'Cinzel', serif; letter-spacing: 0.06em; color: transparent; background: linear-gradient(180deg, #fff6dc, #e9bd62 55%, #9c6a22); -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 1px 1px #000); }
-.pip {
-  display: inline-flex; align-items: center; height: 26px; margin-left: 5px; padding: 0 15px; font: 800 12.5px / 1 var(--serif); color: #8d8399; text-shadow: 0 1px 0 #000;
-  border: 0 solid transparent; border-image: url('/assets/ui-tab.webp') 0 40 fill / 0 11px / 0 stretch;
-}
-.pip.on { color: #ffe3a0; filter: brightness(1.35) drop-shadow(0 0 6px rgba(255, 190, 80, 0.6)); }
+#game .pip { --h: 30px; --tag3: url('/assets/kit-tag-dark.webp'); margin-left: 5px; font: 800 12.5px / 1 var(--serif); color: #9a90a8; text-shadow: 0 1px 0 #000; }
+#game .pip.on { --tag3: url('/assets/kit-tag-tier.webp'); color: #fff1cc; text-shadow: 0 1px 1px #000, 0 0 4px rgba(0, 0, 0, 0.8); filter: brightness(1.12) drop-shadow(0 0 6px rgba(255, 190, 80, 0.6)); }
 /* 버튼의 비용: 같은 보석을 작게 */
-#game .gb-cost:not(.free) { gap: 0; padding: 2px 4px; border-radius: 9px; background: linear-gradient(180deg, #07040f, #1d1236); box-shadow: inset 0 1px 3px #000, 0 0 0 1px #0a0612, 0 0 0 2px #b98a3e, 0 0 0 3px #2a1808, 0 2px 6px rgba(0, 0, 0, 0.6); }
-.gb-gem { width: 19px; height: 20.6px; }
+#game .turn-panel .gb-cost { --h: 27px; --tag3: url('/assets/kit-tag-dark.webp'); gap: 0; }
+#game .turn-panel .gb-cost.free { --h: 29px; --tag3: url('/assets/kit-tag-gold.webp'); font: 800 12px / 1 var(--serif); color: #2b1503 !important; text-shadow: 0 1px 0 rgba(255, 240, 200, 0.7); background: none !important; box-shadow: none; border-radius: 0; }
+.gb-gem { width: 22px; height: 24.5px; margin: -1px -1px -2px; }
 
 /* -- 전투 기록: 오른쪽 칸 전부를 쓴다. 차례마다 묶고, 큰 구슬 + 쉬운 한 문장 + 결과 -- */
 #game .log-panel { flex: 1 1 auto; min-height: 0; padding-bottom: 12px !important; }
@@ -103,7 +103,7 @@
 .rec-turn { position: relative; display: flex; align-items: center; gap: 9px; margin: 15px 0 7px; height: 32px; font: 800 14.5px / 1 var(--serif); color: #fff3d4; }
 .rec-turn::before { content: ''; position: absolute; z-index: 0; inset: 3px 0 3px 16px; background: linear-gradient(90deg, color-mix(in srgb, var(--pc) 72%, #0b0716), color-mix(in srgb, var(--pc) 26%, transparent) 62%, transparent); border-block: 1px solid; border-image: linear-gradient(90deg, #e9bd62, transparent 85%) 1; }
 .rec-turn > * { position: relative; }
-.rec-turn i { width: 31px; height: 33.6px; display: grid; place-items: center; font: 800 14px / 1 'Cinzel', serif; font-style: normal; color: #ffe9b8; text-shadow: 0 1px 2px #000; background: url('/assets/ui-hex-s.webp') 0 0 / 500% 100% no-repeat; }
+.rec-turn i { width: 34px; height: 38px; display: grid; place-items: center; font: 800 14px / 1 'Cinzel', serif; font-style: normal; color: #ffe9b8; text-shadow: 0 1px 2px #000; background: url('/assets/kit-hex.webp') 0 0 / 600% 100% no-repeat; }
 .rec-turn b { text-shadow: 0 1px 2px #000; }
 
 .rec {
@@ -180,7 +180,7 @@
   .rec h4 { font-size: 15.5px; }
   .log p { font-size: 13px; }
 }
-@media (prefers-reduced-motion: reduce) { .rec.new, .rec.ready .rec-orb, .ap-gem.on, #game .team-plate.active .pf-face::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .rec.new, .rec.ready .rec-orb, .ap-gem.on, #game .team-plate.active .pf-face::after, .real-slot.on { animation: none; } }
 
 /* 게임이 끝나면 안내 띠는 자리만 남긴다 */
 #game .hint.bare { visibility: hidden; }

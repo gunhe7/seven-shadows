@@ -77,9 +77,12 @@ node tools/simulate.mjs 300     # 헤드리스 AI vs AI 회귀/밸런스 테스�
 ## 그림 에셋
 - `public/assets/wheel-obsidian.webp` - 공용 원판 (7칸 고리 + 가운데 버튼). `tools/bake-wheel.html`이 돌/금 재질로 구운 그림이고, 구멍 자리는 처음 그림(`wheel.webp`)과 같다. 칸 위치는 CSS의 `--rad`(크기의 27.75%)로 그림 고리에 맞춤.
 - `public/assets/orbs-glass.webp` - 구슬 13종 (1920 x 1152, 5 x 3칸). `tools/bake-orbs.html`이 C++ 렌더러로 굽는다. 화면의 작은 구슬은 두 번에 나눠 곱게 줄인 `orbs-glass-s.webp`(한 칸 128px)를 쓰고, 큰 그림은 발동 카드와 주머니 장면에 쓴다. 순서는 `src/orbart.js`의 `ORB_ORDER`. (예전 그림 `orbs.webp`는 이제 쓰지 않는다)
-- `public/assets/ui-*.webp` - 게임 안 버튼 판과 제목. `tools/bake-ui.html`이 C++ 렌더러로 굽고, `src/forge.css`가 9조각 테두리 그림으로 쓴다. 위쪽 차례판(`ui-crest*`: 내 차례 금색 / 상대 차례 빨강 / 준비 보라), 이름표(`ui-tab`), 안내 띠(`ui-band`), 시간 막대(`ui-bar`)는 양 끝이 뾰족해 좌우만 나누는 3조각이다.
+- `public/assets/ui-*.webp` - 게임 위쪽의 판과 제목. `tools/bake-ui.html`이 C++ 렌더러로 굽는다. 위쪽 차례판(`ui-crest*`: 내 차례 금색 / 상대 차례 빨강 / 준비 보라), 이름표(`ui-tab`), 안내 띠(`ui-band`), 시간 막대(`ui-bar`)는 양 끝이 뾰족해 좌우만 나누는 3조각이다.
 - `public/assets/ui-reveal-blue / -red.webp` - 게임이 끝났을 때 본체 위에 뜨는 왕관 명패 (`tools/bake-ui.html`).
-- `public/assets/hero-blue / -red.webp`, `ui-nameplate.webp`, `ui-pips.webp`, `ui-hex.webp`(작게 쓰는 것은 `ui-hex-s.webp`) - 게임 화면 좌우 프로필의 초상화 액자와 명판, 본체 / 처형 기회 표시, 육각 홈(음각)과 행동력(AP) 보석. `tools/bake-portrait.html`이 3D 엔진의 말 얼굴과 금속 렌더러로 굽는다. 쓰는 곳은 `src/record.css`(게임)와 `src/home.css`(배치 경기 칸).
+- `public/assets/kit-*.webp` - 두께가 있는 화면 부품. `tools/bake-scene.html`의 `bakeKit`이 `tools/scene/kit.glsl`을 빛 추적으로 굽는다 (`await bakeKit('plates' | 'hex' | 'small' | 'hero')`). 앞에서 비스듬히 내려다본 모습이라 아래쪽에 옆면이 보인다.
+  - 버튼 판 `kit-stone(-hot) / amber / red / violet / gold`, 프로필 명판 `kit-plate-*`: 9조각 테두리 그림. 아래 조각이 옆면 두께만큼 더 크다 (34 34 42 34).
+  - 뾰족한 이름표 `kit-tag-*`: 좌우만 나누는 3조각. 높이는 `src/forge.css`의 `--h`로 정한다 (P1, 선공 / 후공, 무료, 발동, 홈의 모드 이름).
+  - `kit-hex`(작게 쓰는 것은 `kit-hex-s`) 6칸: 빈 홈, 이긴 판, 진 판, 치른 판, 행동력, 쓴 행동력. `kit-token` 본체 증표, `kit-pips` 본체 / 처형 기회, `kit-icons` 버튼 그림, `kit-hero-*` 초상화.
 - `public/assets/pouch.webp`, `pouch-front.webp` - 구슬 주머니. 입구가 열리는 16장면(480 x 330, 4 x 4칸)과, 구슬이 입구 안쪽에서 나오도록 앞에 덮는 앞자락. `tools/bake-scene.html`의 `bakePouch`가 `tools/scene/pouch.glsl`을 빛 추적으로 굽는다. 구슬 그림을 바꾸면 주머니 속 구슬도 다시 굽는다.
 - `public/assets/guide-*.webp` - 게임 방법의 장면 그림. `tools/bake-guide.html`이 게임과 같은 3D 엔진의 카메라를 옮겨 가며 찍는다. 배치와 글은 `src/guide.js`, 모양은 `src/guide.css`. 말이나 판의 모양을 바꾸면 다시 굽는다.
 - 그 밖의 아이콘은 모두 코드 안의 SVG.
@@ -169,8 +172,7 @@ tools/
   simulate.mjs  AI vs AI 시뮬레이터 (후보군 불변식, 구슬 수 보존 검사 포함)
   test-rank.mjs 경쟁전 규칙 시험
   test-cloud.mjs + fake-firebase.mjs  서버 규칙과 저장 시험
-  bake-portrait.html  프로필 초상화, 명판, 육각 홈, 행동력 보석을 굽는 도구
-  bake-scene.html + scene/  홈 배경, 모드 그림, 티어 휘장, 구슬 주머니를 굽는 도구
+  bake-scene.html + scene/  홈 배경, 모드 그림, 티어 휘장, 구슬 주머니, 버튼과 프로필 같은 화면 부품을 굽는 도구
 ```
 
 ## 정보 공개 원칙

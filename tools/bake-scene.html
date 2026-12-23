@@ -16,6 +16,7 @@ import hood from './scene/hood.glsl?raw';
 import hall from './scene/hall.glsl?raw';
 import rank from './scene/rank.glsl?raw';
 import pouch from './scene/pouch.glsl?raw';
+import kit from './scene/kit.glsl?raw';
 
 const cv = document.createElement('canvas');
 const gl = cv.getContext('webgl2', { antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
@@ -75,6 +76,7 @@ const scenes = {
   pouch: () => program(HEAD({ STEPS: 230, BOUNCES: 5, CLEAR: 'true', CLAMP: '9.', INFO: 'false', MASK: 0 }) + core + pouch),
   pouchMask: () => program(HEAD({ STEPS: 230, BOUNCES: 1, CLEAR: 'true', CLAMP: '9.', INFO: 'true', MASK: 1 }) + core + pouch),
 };
+for (let i = 0; i < 4; i++) scenes['kit' + i] = () => program(HEAD({ STEPS: i === 3 ? 170 : 130, BOUNCES: 6, CLEAR: 'true', CLAMP: '9.', INFO: 'false', PART: i, [i === 3 ? 'UPRIGHT' : 'ORTHO']: 1 }) + core + (i === 3 ? hood : '') + kit);
 const SHOTS = {
   home: { scene: 'hall', w: 2560, h: 1410, eye: [0, 1.75, 0], at: [0, 1.75, 10], fov: 0.78, shift: [0, 0.128], lens: [0.012, 11], bloom: 0.5, exp: 1.15 },
   // 게임에서 쓰는 조각들: 원판을 뺀 회랑, 원판만, 깊이 / 면 방향 / 재질 색
@@ -100,6 +102,49 @@ POUCH.forEach((p, i) => {
   SHOTS['pouch' + i] = { ...s, scene: 'pouch' };
   SHOTS['mask' + i] = { ...s, scene: 'pouchMask', part: 2, raw: true, denoise: 0 };
 });
+// 화면 부품 (scene/kit.glsl). 크기는 화면 px 의 2 배로 굽는다. TILT = 내려다보는 기울기
+const TILT = 0.42;
+const ONE = 50; // 장면의 1.0 = 화면 50px
+const view = (dist) => [0, -Math.sin(TILT) * dist, Math.cos(TILT) * dist];
+const flat = (w, h, o) => ({ w: w * 2, h: h * 2, eye: view(9), at: [0, 0, 0], fov: w / 2 / ONE, shift: [0, 0], lens: [0, 7], bloom: 0, exp: 1.1, clear: true, denoise: 26, ...o });
+/** 판: 화면에서 w x h 를 꽉 채운다. 옆면이 보이는 만큼 앞면은 짧다 */
+const slab = (w, h, D, k, base, o = {}) => {
+  const [s, c] = [Math.sin(TILT), Math.cos(TILT)];
+  const up = 0.09 * k * s; // 위 테가 솟은 만큼
+  const hy = (h / ONE - (D + 0.055 * k) * s - up * 0.4) / 2 / c;
+  const { cut = [0.22, 0.22], orn = 0.72, puff = 0.07, hot = 0, tint = [0, 0, 0], glow = [0, 0, 0] } = o;
+  const mid = (hy * c + 0.09 * k * (s + 0.2) - (hy * c + (D + 0.055 * k) * s)) / 2; // 그림 한가운데가 오는 자리
+  const y = mid / c;
+  return flat(w, h, { scene: 'kit0', eye: [0, view(9)[1] + y, view(9)[2]], at: [0, y, 0], p: [w / 2 / ONE - 0.012, hy, cut[0], cut[1] === 0 ? hy : cut[1], D, k, base, orn, puff, hot, 0, 0], tint, hot: glow });
+};
+const AMBER = [[0.86, 0.4, 0.035], [1, 0.62, 0.14]];
+const RUBY = [[0.62, 0.012, 0.03], [1, 0.3, 0.2]];
+const SAPH = [[0.02, 0.12, 0.72], [0.35, 0.68, 1]];
+const VIOL = [[0.2, 0.05, 0.62], [0.72, 0.5, 1]];
+const both = ([tint, glow]) => ({ tint, glow });
+Object.assign(SHOTS, {
+  'kit-stone': slab(200, 92, 0.16, 0.62, 0, { glow: [0.5, 0.25, 1], hot: 0 }),
+  'kit-stone-hot': slab(200, 92, 0.16, 0.62, 0, { glow: [0.5, 0.25, 1], hot: 0.5 }),
+  'kit-amber': slab(200, 92, 0.16, 0.62, 3, { ...both(AMBER), tint: [0.3, 0.085, 0.006] }),
+  'kit-red': slab(200, 92, 0.16, 0.62, 1, { ...both(RUBY), tint: [0.19, 0.004, 0.01] }),
+  'kit-violet': slab(200, 92, 0.16, 0.62, 1, { ...both(VIOL), tint: [0.07, 0.012, 0.25] }),
+  'kit-gold': slab(200, 92, 0.16, 0.62, 2, { ...both(VIOL), puff: 0.09 }),
+  'kit-plate-blue': slab(300, 132, 0.18, 0.8, 0, { ...both(SAPH), tint: [0.03, 0.1, 0.46], orn: 1 }),
+  'kit-plate-red': slab(300, 132, 0.18, 0.8, 0, { ...both(RUBY), tint: [0.4, 0.022, 0.05], orn: 1 }),
+});
+const TAG = { cut: [0.24, 0], orn: 0, puff: 0.11 };
+for (const [n, base, c] of [['tier', 1, [[0.46, 0.15, 0.02], AMBER[1]]], ['live', 1, [[0.16, 0.05, 0.56], VIOL[1]]], ['red', 1, [[0.44, 0.014, 0.03], RUBY[1]]], ['blue', 1, [[0.02, 0.1, 0.5], SAPH[1]]], ['gold', 2, AMBER], ['dark', 0, [[0, 0, 0], [0, 0, 0]]]]) SHOTS['kit-tag-' + n] = slab(110, 40, 0.11, 0.42, base, { ...TAG, ...both(c) });
+// 육각: 칸 52 x 58 (빈 홈, 파랑, 빨강, 금, 행동력, 쓴 행동력), 증표 72 x 82
+const hexShot = (kind, c = VIOL, w = 52, h = 58, R = 0.45, y = -0.1) => flat(w, h, { scene: 'kit1', eye: [0, view(9)[1] + y, view(9)[2]], at: [0, y, 0], p: [kind, R, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], tint: c[0], hot: c[1], bloom: 0.1 });
+[[0], [1, SAPH], [1, RUBY], [1, [[0.8, 0.5, 0.1], [1, 0.85, 0.45]]], [2, [[0.95, 0.2, 0.012], [1, 0.42, 0.05]]], [3]].forEach((a, i) => (SHOTS['kit-hex' + i] = hexShot(...a)));
+SHOTS['kit-token0'] = hexShot(4, VIOL, 72, 82, 0.655, -0.06);
+SHOTS['kit-token1'] = hexShot(5, AMBER, 72, 82, 0.655, -0.06);
+const small = (kind, off, c, w = 52, o = {}) => flat(w, w, { scene: 'kit2', eye: [0, view(9)[1] + (o.y || 0), view(9)[2]], at: [0, o.y || 0, 0], p: [kind, off, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], tint: c[0], hot: c[1], bloom: 0.12, ...o });
+[[0, 0, SAPH], [0, 0, RUBY], [0, 1, VIOL], [1, 0, SAPH], [1, 0, RUBY], [1, 1, VIOL]].forEach((a, i) => (SHOTS['kit-pip' + i] = small(...a, 52, a[0] ? { fov: 0.46, y: 0.03 } : { fov: 0.53, y: 0.045 })));
+SHOTS['kit-icon0'] = small(2, 0, RUBY, 56, { fov: 0.5 });
+SHOTS['kit-icon1'] = small(3, 0, SAPH, 56, { fov: 0.46 });
+SHOTS['kit-icon2'] = small(4, 0, [[0.16, 0.04, 0.5], VIOL[1]], 56, { fov: 0.44 });
+[SAPH, RUBY].forEach((c, i) => (SHOTS['kit-hero' + i] = { scene: 'kit3', w: 344, h: 352, eye: [0, -1.1, 10], at: [0, 0.10, 0], fov: 0.166, shift: [0, 0], lens: [0, 10], bloom: 0.2, exp: 1.12, clear: true, p: [i ? -1 : 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], tint: i ? [0.5, 0.012, 0.025] : [0.02, 0.085, 0.5], hot: i ? [1, 0.34, 0.14] : [0.45, 0.75, 1] }));
 let orbsTex = null;
 async function orbs() {
   if (orbsTex) return orbsTex;
@@ -113,7 +158,9 @@ async function orbs() {
 }
 
 const LIGHT = { hall: [0.52, 15, 78, 9, 5, 1.8, 0.0022, 0.95], rank: [1, 1, 1, 1, 1, 1, 0, 1], pouch: [1, 1, 1, 1, 1, 1, 0, 1], pouchMask: [1, 1, 1, 1, 1, 1, 0, 1] };
-const tick = () => new Promise((r) => setTimeout(r, 0));
+for (let i = 0; i < 4; i++) LIGHT['kit' + i] = LIGHT.pouch;
+// 창이 가려져도 느려지지 않는 쉼표 (setTimeout 은 가려진 창에서 1초로 늦춰진다)
+const tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => (c.port1.close(), r()); c.port2.postMessage(0); });
 /** 장면 name 을 픽셀마다 spp 줄씩 그려 window.shot 에 남긴다. k = 크기 배율 (미리보기는 작게) */
 window.bake = async (name, spp = 64, k = 1, over = {}) => {
   const s = { ...SHOTS[name], ...over };
@@ -138,6 +185,7 @@ window.bake = async (name, spp = 64, k = 1, over = {}) => {
   gl.uniform1i(u('uPart'), s.part || 0);
   if (s.tier !== undefined) gl.uniform1i(u('uTier'), s.tier);
   if (s.p) gl.uniform1fv(u('uP'), s.p);
+  if (s.tint) gl.uniform3f(u('uTint'), ...s.tint), gl.uniform3f(u('uHot'), ...s.hot);
   if (s.orbs) {
     const t = await orbs();
     gl.useProgram(p);
@@ -236,6 +284,63 @@ window.bakePouch = async (spp = 96, k = 1, from = 0, to = POUCH.length) => {
     o.style.display = 'none';
   }
   return `pouch ${from}-${to} ${spp}spp ${((performance.now() - t0) / 1000).toFixed(1)}s`;
+};
+const canvas = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+/** 작게 쓰는 그림은 여러 번에 나눠 곱게 줄인다 */
+const shrink = (src, w, h) => {
+  let c = src;
+  while (c.width > w) {
+    const n = canvas(Math.max(w, Math.ceil(c.width / 2)), Math.max(h, Math.ceil(c.height / 2)));
+    const g = n.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(c, 0, 0, n.width, n.height);
+    c = n;
+  }
+  return c;
+};
+// 게임에 넣는 화면 부품 그림. 이름: [굽는 장면들, 한 칸의 크기(생략하면 구운 그대로)]
+const KIT = {
+  plates: Object.fromEntries(['stone', 'stone-hot', 'amber', 'red', 'violet', 'gold', 'plate-blue', 'plate-red', 'tag-tier', 'tag-live', 'tag-red', 'tag-blue', 'tag-gold', 'tag-dark'].map((n) => ['kit-' + n, [['kit-' + n]]])),
+  hex: { 'kit-hex': [[0, 1, 2, 3, 4, 5].map((i) => 'kit-hex' + i)], 'kit-hex-s': [[0, 1, 2, 3, 4, 5].map((i) => 'kit-hex' + i), [52, 58]], 'kit-token': [['kit-token0', 'kit-token1']] },
+  small: { 'kit-pips': [[0, 1, 2, 3, 4, 5].map((i) => 'kit-pip' + i), [64, 64]], 'kit-icons': [[0, 1, 2].map((i) => 'kit-icon' + i), [88, 88]] },
+  hero: { 'kit-hero-blue': [['kit-hero0']], 'kit-hero-red': [['kit-hero1']] },
+};
+/** 묶음(group)을 굽는다. 끝나면 이름과 같은 id 의 캔버스들이 화면에 남는다 */
+window.bakeKit = async (group, spp = 200) => {
+  const t0 = performance.now();
+  const done = {};
+  const out = [];
+  for (const [name, [shots, cell]] of Object.entries(KIT[group])) {
+    for (const s of shots) done[s] ||= (await window.bake(s, spp), window.shot);
+    const [w, h] = cell || [done[shots[0]].width, done[shots[0]].height];
+    const c = Object.assign(canvas(w * shots.length, h), { id: name });
+    shots.forEach((s, i) => c.getContext('2d').drawImage(shrink(done[s], w, h), i * w, 0));
+    c.style.cssText = 'margin:8px';
+    out.push(c);
+  }
+  document.body.style.background = '#1c1236';
+  document.body.replaceChildren(...out);
+  return `${group} ${spp}spp ${((performance.now() - t0) / 1000).toFixed(1)}s ${out.map((c) => c.id).join()}`;
+};
+/** 여러 장을 굽고 한 화면에 늘어놓는다 (확인용): window.board */
+window.kitBoard = async (names, spp = 48, k = 1, zoom = 1, width = 1500) => {
+  const t0 = performance.now();
+  const b = Object.assign(document.createElement('canvas'), { id: 'board', width, height: 1100 });
+  const g = b.getContext('2d');
+  g.fillStyle = '#1c1236';
+  g.fillRect(0, 0, b.width, b.height);
+  let [x, y, line] = [14, 14, 0];
+  for (const n of names) {
+    await window.bake(n, spp, k);
+    const [w, h] = [window.shot.width * zoom / k, window.shot.height * zoom / k];
+    if (x + w > width) (x = 14), (y += line + 14), (line = 0);
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(window.shot, x, y, w, h);
+    x += w + 14;
+    line = Math.max(line, h);
+  }
+  document.body.replaceChildren(b);
+  return `board ${names.length} ${((performance.now() - t0) / 1000).toFixed(1)}s h ${y + line} err ${gl.getError()}`;
 };
 /** 오래 걸리는 굽기: 끝나면 window.res 에 결과가 남는다 */
 window.go = (...a) => {

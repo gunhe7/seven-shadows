@@ -159,7 +159,14 @@ void main() {
   // 픽셀 안에서 삼각 분포로 흩뿌려 계단을 없앤다
   vec2 j = vec2(r.x + r.y, r.z + r.w) - 1.;
   vec2 q = ((gl_FragCoord.xy + j * .85) / uRes * 2. - 1.) * vec2(1., uRes.y / uRes.x) + uShift;
+#ifdef ORTHO
+  { // 나란한 눈길: 늘여 쓰는 그림이라 자리마다 기울기가 같아야 한다. uFov = 화면 절반 폭
+    vec3 f = normalize(uAt - uEye), rt = normalize(cross(f, vec3(0, 1, 0))), up = cross(rt, f); o = trace(uEye + (rt * q.x + up * q.y) * uFov, f); return; }
+#endif
   vec3 f = normalize(uAt - uEye), rt = normalize(cross(vec3(0, 1, 0), f)), up = cross(f, rt);
+#ifdef UPRIGHT
+  rt = -rt; up = cross(rt, f); // 앞에서 뒤를 볼 때 좌우가 뒤집히지 않게
+#endif
   vec3 d = f + rt * q.x * uFov + up * q.y * uFov;
   vec2 k = sqrt(l.x) * uLens.x * vec2(cos(6.2832 * l.y), sin(6.2832 * l.y));
   vec3 off = rt * k.x + up * k.y;
