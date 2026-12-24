@@ -2516,8 +2516,14 @@ export function createUI(root, ctl) {
     if (bag) return e.preventDefault(), void (e.dataTransfer.dropEffect = 'move');
     if (slot === null && ui.drag) {
       const over = e.target.closest('.slot[data-slot]');
-      const type = over && tooMany(S_(), Number(over.dataset.slot));
-      if (type && ui.warned !== ui.drag) explainMany(type), (ui.warned = ui.drag); // 한 번 끄는 동안 한 번만
+      const s = S_();
+      const type = over && tooMany(s, Number(over.dataset.slot));
+      const poor = over && canInteract() && s.phase === 'play' && s.ap < CONFIG.LOAD_AP; // 한 개 뽑고 나면 AP가 모자란다
+      if ((type || poor) && ui.warned !== ui.drag) {
+        ui.warned = ui.drag; // 한 번 끄는 동안 한 번만
+        if (type) explainMany(type);
+        else toast(`원판에 놓으려면 행동력(AP)이 ${CONFIG.LOAD_AP} 필요합니다. 지금은 ${s.ap} 남았습니다`, 'warn'), sfx('error');
+      }
     }
     if (slot === null || !ui.drag) return;
     e.preventDefault();

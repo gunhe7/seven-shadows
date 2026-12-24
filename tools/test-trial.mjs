@@ -232,6 +232,17 @@ test('4단계: 가득 찬 보유 구슬에서 하나를 버리면 스캔을 뽑�
     assert.ok(R.applyAction(s, { type: 'toss', uid: s.cards[0].hand[i].uid }).ok), run.advance(s); // 무엇을 버려도 된다
     assert.ok(R.applyAction(s, { type: 'draw' }).ok), run.advance(s);
     assert.equal(s.cards[0].hand.at(-1).type, 'scan');
+    // 뽑기는 AP 1, 끼우기는 AP 2: 뽑은 차례에는 끼울 수 없고, 남은 AP로 말을 옮긴 뒤 다음 차례에 끼운다
+    const load = { type: 'load', uid: s.cards[0].hand.at(-1).uid, slot: 5 };
+    const foe = () => {
+      while (s.current === 1) assert.ok(R.applyAction(s, run.foe(null, s)).ok);
+    };
+    assert.deepEqual([s.current, s.ap, R.canLoad(s)], [0, 1, false]);
+    assert.equal(R.applyAction(s, load).ok, false);
+    assert.ok(R.applyAction(s, follow(s, run.now())).ok), run.advance(s), foe();
+    assert.equal(s.ap, 2);
+    assert.ok(R.applyAction(s, load).ok), run.advance(s), foe();
+    assert.equal(s.armed.type, 'scan');
   }
 });
 

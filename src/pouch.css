@@ -11,7 +11,7 @@
 
 /* 구슬 뽑기 / 되돌려 넣기 장면 */
 .pouch-fx { position: fixed; z-index: 58; pointer-events: none; }
-#game .hand .card.arriving { pointer-events: none; }
+#game .hand .card.arriving { pointer-events: none !important; }
 /* 상대가 뽑은, 무엇인지 모르는 구슬 */
 .foe-orb {
   position: fixed; z-index: 58; width: 52px; height: 52px; border-radius: 50%; pointer-events: none; opacity: 0;

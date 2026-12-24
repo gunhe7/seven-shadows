@@ -16,7 +16,7 @@ export const CONFIG = Object.freeze({
   // 매 턴 행동력 2: 말 1칸 이동 = 1 AP, 구슬 뽑기 = DRAW_AP, 원판에 구슬 놓기(교체) = LOAD_AP.
   // 처형: 내 차례에 한 번, EXECUTE_RANGE 칸 이내의 상대 말 하나에게 (AP 없음). 게임 전체에서 EXECUTE_CHANCES 번.
   AP_PER_TURN: 2,
-  DRAW_AP: 2, // 구슬 1개 뽑기
+  DRAW_AP: 1, // 구슬 1개 뽑기
   LOAD_AP: 2, // 보유 구슬을 원판 칸에 놓기 (빠진 구슬은 내 덱으로)
   EXECUTE_CHANCES: 4, // 각자 처형 기회 (적중/빗나감 모두 1번씩 씀). 남은 기회 < 상대 남은 본체 수가 되면 패배
   EXECUTE_RANGE: 1, // 내 말에서 이 거리 이내의 상대 말을 처형 (1 = 맞닿은 말만)

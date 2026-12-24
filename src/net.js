@@ -3,7 +3,7 @@
 // 참가자(guest) = P2 는 행동을 방장에게 보내고, 자기에게 보여도 되는 부분만 지운 상태를 받는다.
 import Peer from 'peerjs';
 
-const PREFIX = 'seven-shadows-v4-'; // 끝 숫자: 주고받는 방식이나 규칙이 달라지면 올린다 (옛 버전과는 만나지 않는다)
+const PREFIX = 'seven-shadows-v5-'; // 끝 숫자: 주고받는 방식이나 규칙이 달라지면 올린다 (옛 버전과는 만나지 않는다)
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 헷갈리는 0/O, 1/I 제외
 export const makeCode = () => Array.from({ length: 5 }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join('');
 export const cleanCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
