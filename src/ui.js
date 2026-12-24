@@ -3230,7 +3230,7 @@ export function createUI(root, ctl) {
     el.matching.querySelector('#matchVs').innerHTML = vsHTML(me, foe);
     el.matching.classList.add('vs');
     matchStatus('곧 시작합니다', 'good');
-    sfx('win');
+    sfx('meet');
   }
   /** 찾기를 그만두고 표시를 지운다 */
   function stopMatching() {
@@ -3267,8 +3267,13 @@ export function createUI(root, ctl) {
     start3D();
     let flew = false;
     if (gate) {
-      me.hush = portalSound(fly / 1000);
-      me.skip = () => gate.skip();
+      const sound = portalSound(fly / 1000);
+      const from = performance.now();
+      me.hush = sound.hush;
+      me.skip = () => {
+        gate.skip();
+        if (performance.now() - from < fly * 0.9) sound.skip(); // 이미 문턱이면 소리는 그대로 이어진다
+      };
       flew = await within(gate.enter(fly), fly + 700);
       if (gone()) return;
     }
