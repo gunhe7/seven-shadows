@@ -65,6 +65,31 @@
   .cn-result span { font-size: 15px; }
 }
 
+/* -- 본체 처형 장면: 화면을 가로지르는 칼자국, 깨져 꺼지는 본체 표시 -- */
+.cn-orb.blade { width: 56px; background: url('/assets/kit-icons.webp') 0 50% / 300% auto no-repeat; border-radius: 0; filter: drop-shadow(0 2px 3px #000) drop-shadow(0 0 12px var(--team)); }
+.slay { --tone: 255, 190, 84; }
+.slay.lose { --tone: 226, 26, 34; }
+.slay.hit .fin-tone { animation: slTone 1.1s ease-out both; }
+.slay.beat .fin-tone { animation: slTone 1.7s ease-out both; }
+@keyframes slTone { from { opacity: 1; } to { opacity: 0.45; } }
+.slay .board3d-canvas { transition: filter 0.5s ease-out; }
+.slay.hit:not(.beat) .board3d-canvas { filter: saturate(0.5) contrast(1.1); transition-duration: 0.08s; }
+/* 화면을 비스듬히 가르는 빛줄기 */
+.sl-cut { position: absolute; z-index: 2; left: 50%; top: 45%; width: 190vmax; height: 26px; margin: -13px 0 0 -95vmax; rotate: -24deg; scale: 0 1; opacity: 0; pointer-events: none; mix-blend-mode: screen; clip-path: polygon(0 50%, 50% 0, 100% 50%, 50% 100%);
+  background: linear-gradient(180deg, transparent, rgba(var(--tone), 0.55) 34%, #fffdf2 47% 53%, rgba(var(--tone), 0.55) 66%, transparent); }
+.slay.hit .sl-cut { animation: slCut 0.52s cubic-bezier(0.1, 0.8, 0.25, 1) both; }
+@keyframes slCut { 0% { opacity: 1; scale: 0 0.6; } 28% { opacity: 1; scale: 1 1; } 100% { opacity: 0; scale: 1 0.06; } }
+.sl-souls { display: flex; gap: 10px; margin-bottom: 2px; }
+.sl-souls .pf-pip { width: 54px; height: 54px; margin: 0; filter: drop-shadow(0 2px 3px #000) drop-shadow(0 0 9px var(--pc)); }
+.sl-souls .pf-pip.lost { position: relative; background-position-x: 40%; filter: drop-shadow(0 2px 3px #000); }
+.sl-souls .pf-pip.lost::before, .sl-souls .pf-pip.lost::after { content: ''; position: absolute; inset: 0; background: inherit; background-position-x: var(--soul); opacity: 0; }
+.sl-souls .pf-pip.lost::before { clip-path: polygon(0 0, 62% 0, 38% 52%, 56% 100%, 0 100%); }
+.sl-souls .pf-pip.lost::after { clip-path: polygon(62% 0, 100% 0, 100% 100%, 56% 100%, 38% 52%); }
+.cine.beat .sl-souls .lost::before { animation: slHalfL 0.95s cubic-bezier(0.4, 0, 0.8, 0.5) 0.45s both; }
+.cine.beat .sl-souls .lost::after { animation: slHalfR 0.95s cubic-bezier(0.4, 0, 0.8, 0.5) 0.45s both; }
+@keyframes slHalfL { 0% { opacity: 1; filter: brightness(1); } 14% { opacity: 1; filter: brightness(3); translate: -2px 0; } 100% { opacity: 0; translate: -20px 46px; rotate: -58deg; } }
+@keyframes slHalfR { 0% { opacity: 1; filter: brightness(1); } 14% { opacity: 1; filter: brightness(3); translate: 2px 0; } 100% { opacity: 0; translate: 22px 40px; rotate: 64deg; } }
+
 /* -- 마지막 장면: 본체가 드러나고 큰 글씨가 승패를 알린다 -- */
 .fin { --tone: 255, 190, 84; }
 .fin.lose { --tone: 214, 28, 34; }

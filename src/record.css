@@ -81,6 +81,12 @@
 .ap-gem.on { filter: drop-shadow(0 0 6px rgba(255, 178, 60, 0.75)); animation: apGlow 2.4s ease-in-out infinite; }
 .ap-gem.on + .ap-gem.on { animation-delay: 0.35s; }
 @keyframes apGlow { 50% { filter: drop-shadow(0 0 10px rgba(255, 200, 96, 1)) brightness(1.14); } }
+/* 차례가 오면 보석에 불이 붙는다 */
+.ap-gem.fill { animation: apFill 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.2) calc(0.12s + var(--k, 0) * 0.11s) backwards; }
+@keyframes apFill { from { background-position-x: 100%; filter: brightness(1) drop-shadow(0 0 0 transparent); scale: 0.86; } 1% { background-position-x: 80%; } 30% { filter: brightness(2.3) drop-shadow(0 0 16px rgba(255, 214, 120, 1)); scale: 1.12; } }
+/* 깨지는 보석과 날아가는 기운을 그리는 막 (ap.js) */
+.ap-fx { position: fixed; z-index: 57; pointer-events: none; }
+.ap-tail { display: contents; }
 #game .ap { gap: 5px; }
 #game .ap .ap-label { margin-right: 3px; font: 800 15px / 1 'Cinzel', serif; letter-spacing: 0.06em; color: transparent; background: linear-gradient(180deg, #fff6dc, #e9bd62 55%, #9c6a22); -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 1px 1px #000); }
 #game .pip { --h: 30px; --tag3: url('/assets/kit-tag-dark.webp'); margin-left: 5px; font: 800 12.5px / 1 var(--serif); color: #9a90a8; text-shadow: 0 1px 0 #000; }
@@ -184,7 +190,7 @@
   .rec h4 { font-size: 15.5px; }
   .log p { font-size: 13px; }
 }
-@media (prefers-reduced-motion: reduce) { .rec.new, .rec.ready .rec-orb, .ap-gem.on, #game .team-plate.active .pf-face::after, .real-slot.on { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .rec.new, .rec.ready .rec-orb, .ap-gem.on, .ap-gem.fill, #game .team-plate.active .pf-face::after, .real-slot.on { animation: none; } }
 
 /* 게임이 끝나면 안내 띠는 자리만 남긴다 */
 #game .hint.bare { visibility: hidden; }

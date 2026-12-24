@@ -12,12 +12,15 @@ export const CARD_MS = 1900;
 export const isSkill = (ev) => ['scan', 'card', 'swap'].includes(ev.type) && !!CARD_DEFS[ev.card];
 /** 함정을 처형했다: 처형한 사람의 본체가 함께 사라지는 장면이 나온다 */
 export const isSprung = (ev) => ev.type === 'execute' && ev.role === 'trap';
+/** 본체를 처형했고 아직 남은 본체가 있다: 스쳐 지나가며 베는 장면이 나온다 (마지막 본체는 마지막 장면이 보여 준다) */
+export const isSlain = (ev) => ev.type === 'execute' && ev.hit && ev.left > 0;
 /** 3D 장면이 나오는 이벤트 (이만큼 턴 시간을 돌려준다) */
-export const hasScene = (ev) => isSkill(ev) || isSprung(ev);
+export const hasScene = (ev) => isSkill(ev) || isSprung(ev) || isSlain(ev);
 
-// cpp/cine.hpp 의 C_FINALE, C_SPRUNG
+// cpp/cine.hpp 의 C_FINALE, C_SPRUNG, C_SLAY
 const FINALE = ORB_ORDER.length;
 const SPRUNG = FINALE + 1;
+const SLAY = FINALE + 2;
 const pos = (r, c) => [c + 0.5 * (r & 1), r * 0.8660254];
 const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const at = (u) => pos(u.r, u.c);
@@ -124,6 +127,15 @@ export function sprungSpec(s, ev, team) {
 export function sprungText(ev, vw, foe, josa) {
   if (ev.player === vw) return { main: '함정이었습니다!', sub: `내 본체 ${ev.lost}${josa(ev.lost, '이/가')} 함께 사라졌습니다`, tone: 'trap' };
   return { main: `${foe}${josa(foe, '이/가')} 함정에 걸렸습니다!`, sub: `${foe}의 본체 ${ev.lost}${josa(ev.lost, '이/가')} 함께 사라졌습니다`, tone: 'good' };
+}
+/** 본체 하나가 쓰러지는 장면: 처형된 본체, 처형한 말. 벤 사람에게는 금빛, 잃은 사람에게는 핏빛 */
+export function slaySpec(s, ev, vw, team) {
+  const units = [ev.target, ev.attacker].map((id) => s.units.findIndex((u) => u.id === id));
+  return units.some((i) => i < 0) ? null : { kind: SLAY, team, res: ev.player === vw ? 1 : 0, units };
+}
+export function slayText(ev, vw, foe, josa) {
+  if (ev.player === vw) return { main: '본체를 찾아냈습니다!', sub: `${ev.target}${josa(ev.target, '은/는')} 본체였습니다. 남은 상대 본체 ${ev.left}기`, tone: 'good' };
+  return { main: '내 본체가 쓰러졌습니다', sub: `${foe}${josa(foe, '이/가')} ${ev.target}${josa(ev.target, '을/를')} 처형했습니다. 남은 내 본체 ${ev.left}기`, tone: 'trap' };
 }
 
 /** 결과가 드러나는 순간의 자막: { main, sub, tone } (tone = good 찾음 / cold 없음 / plain) */

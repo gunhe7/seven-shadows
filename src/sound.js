@@ -250,6 +250,8 @@ function seatSound(c) {
   noise(c, { dur: 0.42, vol: 0.03, freq: 1500, to: 5200, q: 3, at: LOCK_AT.lock + 0.03, attack: 0.16, pan, panTo: 0, rev: 0.5 });
   bell(c, N.A5, { dur: 0.9, vol: 0.018, at: LOCK_AT.lock + 0.2, pan, rev: 0.6 });
 }
+/** 행동력 보석이 깨지는 시각. src/ap.js 의 AP 와 같다 */
+const AP_AT = { crack: 0.05, burst: 0.17, land: 0.64 };
 
 /** 북 / 충격: 급히 떨어지는 저음 + 잡음 터짐 */
 function boom(c, { at = 0, vol = 0.8, low = 38, dur = 0.7, rev = 0.3 } = {}) {
@@ -305,6 +307,14 @@ const SFX = {
       knock(c, 'clack', { at: 0.96 + t * t * 0.3 + t * 0.45 + Math.random() * 0.018, vol: (0.05 + Math.random() * 0.05) * (1 - t * 0.4), rate: 1.25 + Math.random() * 0.7, pan: (i % 2 ? 1 : -1) * t * 0.7, rev: 0.12 });
     }
     knock(c, 'bolt', { at: 1.95, vol: 0.3, rate: 0.9, rev: 0.3 });
+  },
+  // 행동력을 씀: 보석에 금이 가고 톡 깨진 뒤, 기운이 날아가 스민다. 이동이나 뽑기 소리와 겹치므로 작게
+  ap: (c) => {
+    knock(c, 'glass', { at: AP_AT.crack, vol: 0.05, rate: 2.1, pan: -0.15, rev: 0.1 });
+    knock(c, 'glass', { at: AP_AT.burst, vol: 0.15, rate: 1.45, pan: -0.15, rev: 0.22 });
+    noise(c, { dur: 0.09, vol: 0.06, type: 'highpass', freq: 4600, to: 2600, at: AP_AT.burst, attack: 0.001, pan: -0.15, rev: 0.25 });
+    [2350, 3120, 2740].forEach((f, i) => bell(c, f, { dur: 0.35, vol: 0.02, at: AP_AT.burst + 0.04 + i * 0.055, pan: -0.3 + i * 0.2, rev: 0.35 }));
+    bell(c, N.A5, { dur: 0.7, vol: 0.022, at: AP_AT.land, rev: 0.5 });
   },
   // 구슬을 원판에 끼움
   place: seatSound,
@@ -691,6 +701,41 @@ export function sprungSound(mine) {
     boom(c, { at: B, vol: 1, low: 28, dur: 1.3, rev: 0.6 });
     brass(c, mine ? [N.A2, N.D3, N.F3, N.Bb3] : [N.D4, N.Fs4, N.A4, N.D5], { dur: 1.3, vol: 0.075, at: B + 0.03, bright: mine ? 1500 : 3600, rev: 0.55 });
     for (const [i, t] of [0.72, 0.98, 1.14, 1.24].entries()) clink(c, { base: 1500 - i * 60, vol: 0.13 - i * 0.025, dur: 0.6, at: B + t, hit: 0.1 }); // 굴러떨어지는 금관
+  });
+}
+/** 본체 하나가 쓰러지는 장면: 웅크림 -> 스쳐 지나가는 칼 -> 고요 속에 번지는 금 -> 산산조각 -> 굴러가는 금관 (cpp/cine.hpp 의 K_HIT, CBEAT[C_SLAY]) */
+export function slaySound(won) {
+  const [H, B] = [1.02, 2.15];
+  return onLane((c) => {
+    noise(c, { dur: 0.8, vol: 0.18, freq: 180, to: 1200, q: 1.1, attack: 0.5, rev: 0.35 });
+    for (const t of [0.12, 0.56]) boom(c, { at: t, vol: 0.34, low: 44, dur: 0.28, rev: 0.2 }); // 심장 소리
+    clink(c, { base: 2350, vol: 0.07, dur: 0.9, at: H - 0.42, hit: 0.05, pan: 0.4 }); // 칼을 뽑는다
+    noise(c, { dur: 0.26, vol: 0.13, type: 'highpass', freq: 2600, to: 7200, at: H - 0.44, attack: 0.2, pan: 0.4, rev: 0.3 });
+    noise(c, { dur: 0.26, vol: 0.40, freq: 520, to: 5600, q: 1.6, at: H - 0.17, attack: 0.13, pan: 0.8, panTo: -0.8, rev: 0.25 });
+    // 베는 순간: 얇고 날카롭게
+    noise(c, { dur: 0.07, vol: 0.5, type: 'highpass', freq: 5200, to: 2400, at: H, attack: 0.001, rev: 0.4 });
+    noise(c, { dur: 0.16, vol: 0.22, type: 'highpass', freq: 6800, to: 3000, at: H + 0.08, attack: 0.002, pan: -0.4, rev: 0.5 });
+    boom(c, { at: H, vol: 0.62, low: 42, dur: 0.4, rev: 0.35 });
+    for (const [i, m] of [1, 1.52, 2.37].entries()) bell(c, 930 * m, { dur: 1.5, vol: 0.05, at: H + 0.01 + i * 0.012, rev: 0.7 });
+    // 고요: 낮은 떨림 위로 금이 번진다
+    tone(c, { freq: 52, to: 71, dur: B - H - 0.1, type: 'sine', vol: 0.3, at: H + 0.2, attack: 0.6, rev: 0.4 });
+    for (let i = 0; i < 9; i++) {
+      const at = H + 0.38 + i * 0.075;
+      knock(c, 'glass', { at, vol: 0.05 + i * 0.012, rate: 1.7 + ((i * 7) % 5) * 0.16, pan: i % 2 ? 0.45 : -0.45, rev: 0.25 });
+      if (i > 3) zap(c, at, 0.03 + i * 0.012, i % 2 ? 0.5 : -0.5);
+    }
+    riser(c, { dur: 0.6, vol: 0.24, at: B - 0.6, from: 220, to: 6400 });
+    // 산산조각
+    boom(c, { at: B, vol: 1, low: 28, dur: 1.4, rev: 0.6 });
+    noise(c, { dur: 0.55, vol: 0.34, type: 'highpass', freq: 2600, to: 900, at: B, attack: 0.001, rev: 0.45 });
+    noise(c, { dur: 1.5, vol: 0.15, type: 'highpass', freq: 5600, at: B, attack: 0.003, rev: 0.7 });
+    for (let i = 0; i < 16; i++) {
+      const u = i / 16;
+      knock(c, i % 3 ? 'glass' : 'clack', { at: B + 0.01 + u * u * 1.05, vol: (0.2 - 0.13 * u) * (0.6 + Math.random() * 0.5), rate: 0.8 + Math.random() * 1.1, pan: (i % 2 ? 1 : -1) * (0.2 + 0.7 * u), rev: 0.25 });
+    }
+    brass(c, won ? [N.D4, N.Fs4, N.A4, N.D5] : [N.A2, N.D3, N.F3, N.Bb3], { dur: 1.3, vol: 0.075, at: B + 0.02, bright: won ? 3800 : 1500, rev: 0.55 });
+    (won ? [N.D6, N.Fs4 * 4, N.A6] : [N.D5, N.F5, N.Bb4 * 2]).forEach((f, i) => bell(c, f, { dur: 1.5, vol: 0.05, at: B + 0.3 + i * 0.11, pan: (i - 1) * 0.35, rev: 0.65 })); // 솟아오르는 혼
+    for (const [i, t] of [0.92, 1.24, 1.44].entries()) clink(c, { base: 1500 - i * 60, vol: 0.13 - i * 0.03, dur: 0.6, at: B + t, hit: 0.1 }); // 굴러떨어지는 금관
   });
 }
 

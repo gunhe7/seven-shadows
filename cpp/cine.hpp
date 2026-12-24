@@ -5,13 +5,13 @@
 // 비밀 정보는 게임 쪽(ui.js)이 걸러서 넘긴다. res / real 이 -1 이면 '모른다'이고, 그때의 장면은 어느 경우든 똑같다.
 #pragma once
 
-enum { C_SCAN, C_LINE, C_ZONE, C_SONAR, C_COMPARE, C_CHAIN, C_PIN, C_SWAP, C_REMOTE, C_SHOCK, C_SMOKE, C_TRACK, C_BARRIER, C_TRAPS, C_GUISE, C_SHIELD, C_MARCH, C_FINALE, C_SPRUNG, C_KINDS };
+enum { C_SCAN, C_LINE, C_ZONE, C_SONAR, C_COMPARE, C_CHAIN, C_PIN, C_SWAP, C_REMOTE, C_SHOCK, C_SMOKE, C_TRACK, C_BARRIER, C_TRAPS, C_GUISE, C_SHIELD, C_MARCH, C_FINALE, C_SPRUNG, C_SLAY, C_KINDS };
 static const V3 CCOL[C_KINDS] = {{.22f, .62f, 1.f}, {.20f, .95f, .92f}, {.32f, 1.f, .36f}, {1.f, .62f, .14f}, {.42f, .52f, 1.f}, {.20f, 1.f, .72f}, {1.f, .24f, .14f},
                                  {.52f, .36f, 1.f}, {.86f, .36f, 1.f}, {1.f, .50f, .12f}, {.62f, .66f, .92f}, {.35f, 1.f, .62f}, {.50f, .26f, 1.f},
-                                 {.80f, 1.f, .16f}, {1.f, .46f, .76f}, {.46f, .86f, 1.f}, {1.f, .56f, .26f}, {1.f, .74f, .28f}, {1.f, .075f, .14f}};
+                                 {.80f, 1.f, .16f}, {1.f, .46f, .76f}, {.46f, .86f, 1.f}, {1.f, .56f, .26f}, {1.f, .74f, .28f}, {1.f, .075f, .14f}, {1.f, .74f, .28f}};
 constexpr float C_IN = .85f, C_ORB = .95f, C_OUT = .75f;
-static const float CBEAT[C_KINDS] = {2.25f, 2.45f, 2.20f, 2.50f, 2.15f, 2.15f, 2.35f, 2.45f, 2.80f, 2.15f, 1.95f, 1.45f, 1.60f, 2.15f, 2.15f, 1.85f, 2.20f, 2.2f, 2.45f};
-static const float CHOLD[C_KINDS] = {.85f, 1.05f, .85f, .85f, .90f, .85f, 1.05f, .65f, .60f, .70f, .90f, .90f, .75f, .95f, .95f, .85f, .60f, 3.8f, 1.05f}; // 결과를 보여 주는 시간
+static const float CBEAT[C_KINDS] = {2.25f, 2.45f, 2.20f, 2.50f, 2.15f, 2.15f, 2.35f, 2.45f, 2.80f, 2.15f, 1.95f, 1.45f, 1.60f, 2.15f, 2.15f, 1.85f, 2.20f, 2.2f, 2.45f, 2.15f};
+static const float CHOLD[C_KINDS] = {.85f, 1.05f, .85f, .85f, .90f, .85f, 1.05f, .65f, .60f, .70f, .90f, .90f, .75f, .95f, .95f, .85f, .60f, 3.8f, 1.05f, 1.55f}; // 결과를 보여 주는 시간
 
 struct Shot { V3 at; float dist, az, el; };
 /** 말 하나에 얹는 연기. gold / ghost 는 -1 이면 원래 값 그대로 */
@@ -106,16 +106,18 @@ static bool starring(int i) {
 }
 /** 장면이 보여 줄 때까지 서 있어야 하는, 방금 사라진 말인가 (함정 장면은 함정과 함께 사라질 본체, 마지막 장면은 처형된 본체) */
 static bool fallen(int i) {
+  if (cine.on && cine.kind == C_SLAY) return i == cine.id[0];
   if (cine.on && cine.kind == C_SPRUNG) return i == cine.id[0] || (cine.n > 2 && i == cine.id[2]);
   return cine.play && cine.kind == C_FINALE && cine.real == 1 && i == cine.id[0];
 }
 constexpr float S_HIT = .95f; // 함정 장면: 처형하는 칼이 닿는 순간
+constexpr float K_HIT = 1.02f, K_PAST = .92f; // 첫 본체 장면: 스쳐 지나가며 베는 순간, 베고 나서 멈춰 서는 자리 (맞은 말에서)
 /** 상대가 숨긴 대상(연막 / 추적 표식 / 위장): 누구인지 모르므로 진영 전체가 주인공이다 */
 static bool hidden() { return (cine.kind == C_SMOKE || cine.kind == C_TRACK || cine.kind == C_GUISE) && cine.n > 1; }
 /** 이 말이 바라볼 쪽 (y축 각도). 때리는 말은 맞는 말을, 주인공은 카메라를 본다. 누구인지 모르는 장면에서는 아무도 움직이지 않는다 */
 static float facing(int i) {
   float rest = ahead(units[i].team);
-  bool crowd = hidden(), hit = cine.kind == C_SHOCK || cine.kind == C_SPRUNG || (cine.kind == C_FINALE && cine.real == 1);
+  bool crowd = hidden(), hit = cine.kind == C_SHOCK || cine.kind == C_SPRUNG || cine.kind == C_SLAY || (cine.kind == C_FINALE && cine.real == 1);
   if (!cine.play || cine.t >= cine.end || crowd) return rest;
   for (int j = 0; j < cine.n; j++) {
     if (cine.id[j] != i) continue;
@@ -125,7 +127,7 @@ static float facing(int i) {
     }
     if (j != 1 || !hit) return 0;
     V3 d = (cine.kind == C_SHOCK && cine.res <= 0 ? flat(units[cine.id[0]].from) : who(0)) - who(1);
-    return cine.t > (cine.kind == C_SHOCK ? cine.beat : cine.kind == C_SPRUNG ? S_HIT + .45f : cine.hit + .45f) ? rest : atan2f(d.x, d.z);
+    return cine.t > (cine.kind == C_SHOCK ? cine.beat : cine.kind == C_SPRUNG ? S_HIT + .45f : cine.kind == C_SLAY ? cine.end : cine.hit + .45f) ? rest : atan2f(d.x, d.z);
   }
   return rest;
 }
@@ -134,6 +136,10 @@ static bool blocking(int i) {
   if (!cine.play || cine.k < .25f || starring(i)) return false;
   V3 c = flat(units[i].to) + up(.5f);
   if (len(c - eye) < 2.1f) return true;
+  if (cine.kind == C_SLAY && cine.n > 1 && cine.t > .3f) { // 스쳐 지나가 멈춰 설 자리와, 쓰러지는 본체의 앞을 비운다
+    V3 u = who(0), d = norm(u - who(1)), q = flat(units[i].to) - u;
+    if (len(q - d * K_PAST) < .74f || (cine.t > K_HIT && len(q) < 1.9f && dot(norm(q), norm(flat(eye - u))) > .25f)) return true;
+  }
   if (cine.kind == C_FINALE) { // 본체 둘레는 비운다: 앞과 옆에 선 말은 잠시 사라진다
     if (cine.t > cine.hit + .35f && len(c - eye) < 3.7f) return true;
     for (int j = 0; j < cine.stars; j++) {
@@ -215,10 +221,14 @@ EXPORT(cine_play) int cine_play() {
   cine.side = cine.mid.x > .3f ? -1.f : 1.f;
   cine.play = true;
   if (cine.kind == C_FINALE) armFinale();
+  if (cine.kind == C_SPRUNG || cine.kind == C_SLAY)
+    for (int j = 0; j < cine.n; j++) // 다른 장면을 기다리는 사이 이미 무너지던 말도 장면이 처음부터 보여 준다
+      if (fallen(cine.id[j])) units[cine.id[j]].gone = false, units[cine.id[j]].dis = 0;
   return 1;
 }
-/** 마지막 장면이 지나온 신호 수: 1 = 처형, 2 = 본체가 드러남, 3 = 두 번째 본체, 4 = 큰 글씨 */
+/** 마지막 장면이 지나온 신호 수: 1 = 처형, 2 = 본체가 드러남, 3 = 두 번째 본체, 4 = 큰 글씨. 첫 본체 장면: 1 = 베는 순간, 2 = 산산조각 */
 EXPORT(cine_cue) int cine_cue() {
+  if (cine.play && cine.kind == C_SLAY) return cine.t >= cine.beat ? 2 : cine.t >= K_HIT;
   if (!cine.play || cine.kind != C_FINALE) return 0;
   return cine.t >= cine.title ? 4 : cine.stars > 1 && cine.t >= cine.beat + F_NEXT ? 3 : cine.t >= cine.beat ? 2 : cine.t >= cine.hit;
 }
@@ -960,6 +970,106 @@ static void sceneSprung() {
   cine.lum = mixf(1, .58f, seg(H + .1f, H + .5f) * (1 - seg(cine.end - .1f, cine.end + .4f))) + .8f * fade + (t > B ? .9f * expf(-after * 6.f) : 0);
 }
 
+// ---------------------------------------------------------------- 첫 본체 장면: 스쳐 지나가며 베고, 잠깐의 고요 뒤에 등 뒤에서 산산조각 난다
+/** 구르고 튀는 돌 조각. 가장자리가 col 색으로 달아 있다 */
+static void shard(V3 p, V3 v, V3 col, float size, float life) {
+  if (Part* q = spawn()) *q = {p, v, col, size, 0, life, life, 1, rnd(0, 6), rnd(-8, 8), -5.6f, rnd(), 10};
+}
+/** 초승달 모양 칼자국. k = 그어진 정도(0..1) */
+static void slash(V3 p, float size, V3 c, float a, float rot, float k) { quad(p, size, c, a, 11, rot, k); }
+/** id = 쓰러진 본체, 처형한 말. res = 1 이면 벤 사람이 보는 화면(금빛), 0 이면 잃은 사람이 보는 화면(핏빛) */
+static void sceneSlay() {
+  float t = cine.t, H = K_HIT, B = cine.beat, after = fmaxf(0, t - B);
+  V3 u = who(0), a = cine.n > 1 ? who(1) : u + V3{0, 0, 1}, d = norm(u - a), n = {d.z, 0, -d.x}, gold = {1.f, .66f, .20f}, col = cine.res ? V3{1.f, .47f, .085f} : V3{1.f, .085f, .06f}, hot = mix3(col, {1.f, .92f, .74f}, .42f), mine = TEAM[cine.team & 1];
+  if (n.z < 0) n = n * -1;
+  auto log = [](float x, float y, float k) { return expf(mixf(logf(x), logf(y), k)); };
+  float in = ease(seg(H + .16f, B - .22f)), push = seg(H + .4f, cine.end), side = d.x * cine.side > .2f ? -cine.side : cine.side;
+  cine.shot = {mix3((a + u) * .5f + up(.50f), u + up(.70f), in), log(4.5f - .7f * seg(0, H), 4.6f - .7f * push, in), mixf(atan2f(n.x, n.z) * .8f, side * (.56f - .20f * push), in), mixf(.12f, .13f, in) + .16f * hump(in)};
+  // 1) 웅크렸다가 한순간에 스쳐 지나간다
+  float reach = len(u - a) + K_PAST, wind = ease(seg(.30f, H - .22f)), dash = 1 - powf(1 - seg(H - .12f, H + .08f), 3), rest = seg(H + .08f, H + .5f), ret = ease(seg(B + .62f, B + 1.22f));
+  float cutA = t - H, fade = cutA > 0 ? expf(-cutA * 5.f) : 0;
+  if (cine.n > 1) {
+    Act& w = act[cine.id[1]];
+    float go = t < H - .12f ? -.17f * wind : mixf(-.17f, reach, dash), lean = t < H - .12f ? -.20f * wind : .46f * (1 - rest) * dash + .10f * (1 - ret) * rest;
+    w.off = d * (go * (1 - ret)) + up(.52f * hump(ret)), w.leanX = d.z * lean, w.leanZ = -d.x * lean, w.glow = .9f * wind * (1 - rest) + .25f * (1 - ret), w.size = 1 - .05f * wind * (1 - dash);
+    V3 at = a + w.off;
+    if (wind > .1f && t < H - .1f) { // 발밑으로 모여드는 기운
+      decal(a + up(.013f), 1.15f, mine, 1.1f * wind, 14, wind, now * 1.6f);
+      if (rnd() < .8f) { V3 e = rotY({rnd(.7f, 1.2f), 0, 0}, rnd(0, 2 * PI)); spark(a + e + up(rnd(.05f, .9f)), e * -1.7f, mine, rnd(.02f, .045f), .45f, 0); }
+    }
+    float tail = seg(H - .12f, H - .04f) * (1 - seg(H + .10f, H + .55f));
+    for (int k = 0; k < 5 && tail > 0; k++) { // 스쳐 간 자취
+      float y = .16f + .23f * k, off = .10f * hashf(k * 5 + 3);
+      streak(a + n * off + up(y), at + n * off + up(y), k & 1 ? mine : mix3(mine, {1, 1, 1}, .55f), .085f - .012f * k, .75f * tail);
+    }
+    if (once(8, H - .12f)) dust(a, 16, .22f, .7f), wave(a, mine, .5f, 1.7f), cine.shake = .05f;
+    if (once(9, H + .07f)) dust(u + d * K_PAST, 14, .25f, .65f), wave(u + d * K_PAST, mine, .5f, 1.4f);
+    if (ret > 0 && ret < 1 && rnd() < .5f) smoke(at + up(.1f), {rnd(-.2f, .2f), rnd(.1f, .3f), rnd(-.2f, .2f)}, {.09f, .07f, .14f}, .12f, .35f, rnd(.4f, .7f), .4f);
+    if (once(12, B + 1.20f)) dust(a, 8, .25f, .5f), wave(a, mine, .5f, 1.1f);
+  }
+  // 2) 칼자국: 커다란 초승달 둘이 엇갈려 지나가고, 몸에는 가는 빛줄기만 남는다
+  V3 c = u + up(.62f), chest = u + up(.64f);
+  float turn = dot(d, camRight) < 0 ? 1.f : -1.f;
+  slash(c, 1.70f, col, 2.3f * expf(-fmaxf(0, cutA - .10f) * 7.f) * (cutA > -.03f), turn * .62f, seg(H - .03f, H + .11f));
+  slash(c, 1.45f, col, 2.1f * expf(-fmaxf(0, cutA - .19f) * 7.f) * (cutA > .07f), PI - turn * .70f, seg(H + .07f, H + .20f));
+  if (once(10, H)) cine.shake = .16f, wave(u, col * .45f, .5f, 2.1f), sparks(chest, {1.f, .56f, .18f}, 58, 3.2f, 2.4f, .05f);
+  float wound = seg(H + .10f, H + .24f) * (1 - seg(B, B + .06f)), swell = seg(H + .30f, B);
+  if (wound > 0) {
+    V3 w0 = chest + camRight * (turn * .30f) + camUp * .30f, w1 = chest - camRight * (turn * .30f) - camUp * .30f;
+    float beat = .75f + .25f * sinf(now * (12 + 30 * swell));
+    streak(w0, w1, col, .05f + .07f * swell, (.9f + 1.0f * swell) * wound * beat), streak(w0, w1, {1, 1, 1}, .018f + .02f * swell, 1.5f * wound);
+  }
+  // 3) 고요 속에서 금이 번지고, 머리 위에 금관이 드러난다
+  Act& q = act[cine.id[0]];
+  float gone = seg(B, B + .13f);
+  q.gold = seg(H + .34f, H + .62f), q.dis = 1.2f * gone, q.tag = 1 - seg(H, H + .2f), q.glow = 1.1f * fade + 1.7f * swell * swell, q.size = 1 + .05f * swell * swell;
+  q.leanX = -.20f * d.z * fade + .06f * swell * sinf(now * 61), q.leanZ = .20f * d.x * fade + .06f * swell * cosf(now * 53), q.off.y = .07f * ease(swell);
+  for (int k = 0; k < 13 && swell > 0 && t < B + .4f; k++) {
+    float a0 = H + .36f + k * .046f, g = seg(a0, a0 + .26f) * (1 - seg(B, B + .4f));
+    V3 e = norm(V3{hashf(k * 7 + 4), .15f + .85f * hashf(k * 7 + 5), hashf(k * 7 + 6)});
+    streak(chest + e * .10f, chest + e * (.42f + 1.1f * g + 2.4f * seg(B - .10f, B + .22f)), mix3(col, {1, 1, 1}, .10f), .055f + .03f * g, 1.0f * g);
+  }
+  if (swell > .3f && t < B && rnd() < .6f) bolt(u + rotY({rnd(.6f, 1.1f), .02f, 0}, rnd(0, 2 * PI)), chest + V3{rnd(-.15f, .15f), rnd(-.3f, .3f), rnd(-.1f, .15f)}, col, .018f, .8f * swell, (int)(rnd() * 90));
+  decal(u + up(.012f), 1.75f, col, .95f * seg(H + .30f, H + .7f) * (1 - seg(cine.end - .2f, cine.end + .4f)), 14, ease(seg(H + .30f, B - .1f)), now * -.5f);
+  for (int k = 0; k < 2; k++) {
+    float s = seg(H + .45f + k * .2f, B - .02f);
+    air(u + up(.12f + .5f * k), mixf(1.7f, .62f, ease(s)), col, 1.1f * hump(s), 13, 1, now * (k ? -2.4f : 2.4f));
+  }
+  float show = ease(seg(H + .36f, H + .80f));
+  if (t < B) {
+    if (show > 0) crownAt(u + up(mixf(2.3f, 1.36f, show) + q.off.y + .02f * swell * sinf(now * 45)), 1.06f * show, now * .8f), glow(u + up(1.42f), .55f, gold, .35f * show);
+  } else { // 금관은 튀어 올랐다가 떨어져 구른다
+    float s = after, land = .92f, g = 1.38f + 2.15f * s - 4.05f * s * s;
+    if (s > land) g = .10f + .20f * fabsf(sinf((s - land) * 8.5f)) * expf(-(s - land) * 5);
+    float way = fminf(s, 1.25f);
+    V3 o = u + camRight * (side * -.34f * way) + norm(flat(eye - u)) * (.52f * way);
+    crownAt({o.x, fmaxf(g, .10f), o.z}, 1.06f * (1 - ease(seg(cine.end, cine.end + .4f))), now * .1f + s * 5.f * (1 - .4f * fminf(s, 1.25f)), fminf(s * 1.35f, 1.22f), side * -.35f * way);
+    if (once(13, B + land)) sparks(o + up(.06f), gold, 18, 1.1f, 1.3f, .03f), wave({o.x, 0, o.z}, gold, .45f, 1.0f);
+  }
+  // 4) 산산조각: 돌 조각이 사방으로 튀고 빛기둥이 선다. 풀려난 혼이 솟아오른다
+  if (once(20, B)) {
+    cine.shake = .24f;
+    for (int k = 0; k < 74; k++) {
+      float an = rnd(0, 2 * PI), y = rnd(.08f, 1.15f), sp = rnd(.8f, 3.3f);
+      shard(u + V3{cosf(an) * rnd(.05f, .26f), y, sinf(an) * rnd(.05f, .26f)}, V3{cosf(an) * sp, rnd(.6f, 3.6f), sinf(an) * sp} + d * -.5f, k % 3 ? col : TEAM[1 - (cine.team & 1)], rnd(.028f, .115f), rnd(1.1f, 2.0f));
+    }
+    wave(u, hot * .40f, .45f, 1.8f), wave(u, col * .60f, .8f, 3.3f), wave(u, col * .22f, 1.3f, 5.0f);
+    sparks(chest, mix3(col, {1, 1, 1}, .12f), 96, 3.6f, 3.4f, .055f), dust(u, 24, .4f, .7f);
+  }
+  if (t > B) {
+    float flash = expf(-after * 7.f), hold = expf(-after * 1.6f);
+    V3 far = u - norm(flat(eye - u)) * .30f;
+    glow(chest, 2.6f, {1.f, .74f, .40f}, 1.15f * flash), glow(chest, 1.2f, col, .5f * hold);
+    streak(far, far + up(7.f), col, .85f, .80f * hold), streak(far, far + up(7.f), hot, .22f, .80f * hold);
+    float rise = ease(seg(B + .10f, B + 1.7f)), dim = seg(B + .10f, B + .4f) * (1 - seg(cine.end - .2f, cine.end + .4f));
+    V3 soul = u + up(.7f + 2.2f * rise) + camRight * (.13f * sinf(after * 5.f));
+    glow(soul, .42f, TEAM[1 - (cine.team & 1)], 1.1f * dim), glow(soul, .16f, {1, 1, 1}, 1.2f * dim);
+    if (dim > .1f) spark(soul + V3{rnd(-.05f, .05f), rnd(-.05f, .05f), 0}, {rnd(-.15f, .15f), rnd(-.5f, -.1f), rnd(-.1f, .1f)}, mix3(TEAM[1 - (cine.team & 1)], {1, 1, 1}, .35f), rnd(.03f, .06f), rnd(.5f, .9f), 0);
+    if (rnd() < .8f * hold) smoke(u + V3{rnd(-.3f, .3f), rnd(.05f, .5f), rnd(-.3f, .3f)}, {rnd(-.3f, .3f), rnd(.3f, .8f), rnd(-.3f, .3f)}, {.07f, .055f, .12f}, .2f, .5f, rnd(.8f, 1.5f), .5f);
+  }
+  cine.lum = mixf(1, .60f, seg(.25f, H - .2f)) - .16f * seg(H + .2f, H + .6f) * (1 - seg(B - .02f, B + .1f)) + (cine.res ? .22f : .08f) * seg(B, B + .3f) + 1.f * fade * (cutA < .5f) + (t > B ? .85f * expf(-after * 7.f) : 0);
+}
+
 /** 장면 한 걸음. stepUnits 보다 먼저 부른다 */
 static void stepCine(float dt) {
   for (Act& q : act) q = Act();
@@ -980,13 +1090,13 @@ static void stepCine(float dt) {
     }
     return;
   }
-  if (cine.kind == C_SPRUNG) {
-    sceneSprung();
+  if (cine.kind == C_SPRUNG || cine.kind == C_SLAY) {
+    cine.kind == C_SLAY ? sceneSlay() : sceneSprung();
     if (cine.cut && cine.peak > 0) cine.shot = was;
     if (cine.t >= cine.beat) cine.freed = true;
     if (cine.t >= cine.end + back) {
       units[cine.id[0]].gone = true;
-      if (cine.n > 2) units[cine.id[2]].gone = true;
+      if (cine.kind == C_SPRUNG && cine.n > 2) units[cine.id[2]].gone = true;
       cine = Cine();
     }
     return;

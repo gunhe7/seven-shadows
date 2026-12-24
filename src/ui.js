@@ -5,14 +5,14 @@ import { planCoin, animateCoin } from './coin.js';
 import { guideHTML, bindGuide } from './guide.js';
 import { createBoard3D, FLAG, MARK } from './board3d.js';
 import { createBoardCam } from './boardcam.js';
-import { isSkill, isSprung, sceneSpec, sceneText, sprungSpec, sprungText, finaleSpec, finaleTimes } from './cine.js';
+import { isSkill, isSprung, isSlain, sceneSpec, sceneText, sprungSpec, sprungText, slaySpec, slayText, finaleSpec, finaleTimes } from './cine.js';
 import { loadForge } from './forge.js';
 import { playIntro } from './intro.js';
 import * as Cloud from './cloud.js';
 import { HOME_HTML, bindHome, emblem, esc, vsHTML, resultHTML, playResult } from './home.js';
 import { rankOf, profile } from './rank.js';
 import { recordHTML, whoName, josa } from './record.js';
-import { sfx, skillSound, sprungSound, finaleSound, duckMusic, coinSound, isMuted, setMuted, initMusic, setMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
+import { sfx, skillSound, sprungSound, slaySound, finaleSound, duckMusic, coinSound, isMuted, setMuted, initMusic, setMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
 import {
   N,
   COL_LABELS,
@@ -69,6 +69,7 @@ import {
 import { createPouch } from './pouch.js';
 import { createDesk } from './desk3d.js';
 import { createSeat, SEAT } from './socket.js';
+import { createAp } from './ap.js';
 import { STAGES } from './trial.js';
 import { createCoach, todoHTML, clearHTML } from './coach.js';
 import { ICONS, CARD_ICON, CARD_TINT, orbStyle, ART_URL, ORB_URL, GAME_BG_URL, CELL_URLS, SHADOW_URLS } from './icons.js';
@@ -589,6 +590,7 @@ export function createUI(root, ctl) {
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const pouch = createPouch({ sound: sfx, forge: () => forge, calm, desk: () => desk });
   const socketFx = createSeat({ sound: sfx, forge: () => forge, calm });
+  const apBar = createAp(el.ap, { sound: sfx, calm });
   let b3 = null;
   let desk = null; // 테이블 위의 원판, 보유 구슬 받침, 주머니 (desk3d.js)
   let w3 = null; // 그 가운데 원판
@@ -1189,13 +1191,13 @@ export function createUI(root, ctl) {
   function renderTurnPanel(s, interact) {
     if (s.phase === 'setup' && s.mode === 'online' && s.real[s.setupPlayer].length) {
       el.turnWho.innerHTML = `<span class="who p${s.setupPlayer}">${playerName(s.setupPlayer)}</span>준비 완료`;
-      el.ap.innerHTML = '';
+      apBar.show(null);
       el.actions.innerHTML = `<p class="panel-note"><span class="thinking"><i></i><i></i><i></i></span>상대가 말 배치와 본체, 함정 지정을 마치기를 기다리는 중입니다.</p>`;
       return;
     }
     if (s.phase === 'setup') {
       el.turnWho.innerHTML = `<span class="who p${s.setupPlayer}">${playerName(s.setupPlayer)}</span>${ui.setupStep === 'trap' ? '함정 지정' : '본체 지정'}`;
-      el.ap.innerHTML = '';
+      apBar.show(null);
       if (ui.setupStep === 'place') {
         el.turnWho.innerHTML = `<span class="who p${s.setupPlayer}">${playerName(s.setupPlayer)}</span>말 배치`;
         const off = V_().locked ? 'disabled' : '';
@@ -1227,7 +1229,7 @@ export function createUI(root, ctl) {
     }
     if (s.phase === 'over') {
       el.turnWho.innerHTML = `<span class="who p${s.winner}">${playerName(s.winner)}</span>승리`;
-      el.ap.innerHTML = '';
+      apBar.show(null);
       el.actions.innerHTML = `<button class="btn primary block" data-act="restart">${ctl.match()?.kind === 'ranked' ? '새 상대 찾기' : '다시 하기'}</button><button class="btn block" data-act="menu">홈으로</button>`;
       return;
     }
@@ -1235,7 +1237,7 @@ export function createUI(root, ctl) {
     const me = s.current;
     if (s.phase === 'order') {
       el.turnWho.innerHTML = `<span class="who p${me}">${playerName(me)}</span>레드 - 배치 순서 선택`;
-      el.ap.innerHTML = '';
+      apBar.show(null);
       el.actions.innerHTML = interact
         ? `<p class="panel-note">동전 던지기에서 ${playerName(s.blue)}가 블루(선공)가 되었습니다. 레드인 당신이 공용 원판에 누가 먼저 구슬을 놓을지 정하세요.</p>
            <button class="btn primary block" data-order="${me}">내가 먼저 배치</button>
@@ -1245,15 +1247,13 @@ export function createUI(root, ctl) {
     }
     if (s.phase === 'placement') {
       el.turnWho.innerHTML = `<span class="who p${me}">${playerName(me)}</span>${aiTurn ? (s.mode === 'online' ? '상대 장착 중' : '컴퓨터 장착 중') : '구슬 장착'}`;
+      apBar.show(null);
       el.ap.innerHTML = `<span class="pip on p${me}">남은 ${s.cards[me].hand.length}개</span>`;
       el.actions.innerHTML = `<p class="panel-note">보유 구슬 ${CONFIG.HAND_START}개를 번갈아 1개씩 공용 원판에 놓습니다. 칸의 숫자는 12시에 도착하는 턴, 색은 그 턴에 구슬을 쓰게 될 플레이어입니다. 후공이 먼저 놓고, 배치가 끝나면 ${playerName(s.blue)}(선공)부터 시작합니다.</p>`;
       return;
     }
     el.turnWho.innerHTML = `<span class="who p${me}">${playerName(me)}</span>${aiTurn ? (s.mode === 'online' ? '상대 차례' : '컴퓨터 차례') : '차례'}`;
-    el.ap.innerHTML =
-      `<span class="ap-label">AP</span>` +
-      Array.from({ length: CONFIG.AP_PER_TURN }, (_, k) => `<span class="ap-gem ${k < s.ap ? 'on' : ''}"></span>`).join('') +
-      `<span class="pip ${s.armed ? 'on' : ''} p${me}">발동</span>`;
+    apBar.show({ key: `${s.turn}|${me}`, n: s.ap, max: CONFIG.AP_PER_TURN, tail: `<span class="pip ${s.armed ? 'on' : ''} p${me}">발동</span>` });
     const armed = s.armed && interact ? s.armed : null;
     const opts = interact ? executeOptions(s) : [];
     const noAp = s.ap <= 0;
@@ -1634,10 +1634,14 @@ export function createUI(root, ctl) {
     let spun = false;
     const seats = socketFx.ready() && evs.some((e) => ['load', 'place'].includes(e.type));
     const me = meOf(s);
-    const fin = sceneReady() && evs.some((e) => e.type === 'gameOver') ? finaleSpec(s, evs, me, seat, s.mode === 'ai' ? '컴퓨터' : '상대') : null;
-    if (fin) cutin({ fin, spec: fin.spec });
+    const foeName = s.mode === 'ai' ? '컴퓨터' : '상대';
+    const fin = sceneReady() && evs.some((e) => e.type === 'gameOver') ? finaleSpec(s, evs, me, seat, foeName) : null;
+    // 마지막 기회로 본체 하나를 쓰러뜨렸지만(또는 함정에 걸려) 기회가 떨어져 진 판: 그 처형을 먼저 보여 주고 마지막 장면으로 간다
+    const last = fin && !fin.kill && prefOn('cutin') ? evs.find((e) => isSlain(e) || isSprung(e)) : null;
+    if (fin && !last) cutin({ fin, spec: fin.spec });
+    spendAp(s, evs);
     for (const [n, ev] of evs.entries()) {
-      if (fin && ['execute', 'gameOver'].includes(ev.type)) continue; // 마지막 처형은 장면이 보여 준다
+      if (fin && ev !== last && ['execute', 'gameOver'].includes(ev.type)) continue; // 마지막 처형은 장면이 보여 준다
       // 구슬 능력: 3D 판에서는 누가 쓰든 카메라가 날아가는 장면으로, 상대가 쓰면 그 앞에 큰 카드를 먼저
       const skill = prefOn('cutin') && isSkill(ev);
       const foe = s.mode === 'hotseat' || ev.player !== vw;
@@ -1650,11 +1654,12 @@ export function createUI(root, ctl) {
         cutin(job);
         if (spec) continue; // 결과와 빛은 장면이 보여 준다
       }
-      // 함정을 처형했다: 이빨이 맞물리고, 처형한 사람의 본체가 함께 사라지는 장면
-      const sprung = isSprung(ev) && prefOn('cutin') && sceneReady() ? sprungSpec(s, ev, seat(ev.player)) : null;
-      if (sprung) {
-        cutin({ ev, spec: sprung, sprung: true, text: sprungText(ev, vw, s.mode === 'ai' ? '컴퓨터' : '상대', josa) });
-        pulse(el.plates[ev.player], 'gain', 900);
+      // 함정을 처형했다: 이빨이 맞물리고, 처형한 사람의 본체가 함께 사라지는 장면. 본체를 처형했다: 베고 지나간 등 뒤에서 산산조각 나는 장면
+      const strike = prefOn('cutin') && sceneReady() ? (isSprung(ev) ? 'sprung' : isSlain(ev) ? 'slain' : '') : '';
+      const shot = strike === 'sprung' ? sprungSpec(s, ev, seat(ev.player)) : strike ? slaySpec(s, ev, vw, seat(ev.player)) : null;
+      if (shot) {
+        const loser = strike === 'sprung' ? ev.player : 1 - ev.player; // 본체를 잃은 쪽
+        cutin({ ev, spec: shot, strike, text: (strike === 'sprung' ? sprungText : slayText)(ev, vw, foeName, josa), after: () => pulse(el.plates[loser], 'gain', 900) });
         continue;
       }
       if (ev.type === 'execute') sfx(ev.hit ? 'hit' : 'miss');
@@ -1765,7 +1770,36 @@ export function createUI(root, ctl) {
           break;
       }
     }
+    if (last) cutin({ fin, spec: fin.spec });
     if (spun) markSpun();
+  }
+
+  /** 이번 행동이 쓴 행동력만큼 보석이 깨지고, 기운이 쓴 곳(옮긴 말, 주머니, 원판 칸)으로 날아간다 */
+  const AP_COST = { move: 1, draw: CONFIG.DRAW_AP, load: CONFIG.LOAD_AP };
+  function spendAp(s, evs) {
+    const n = evs.findIndex((e) => AP_COST[e.type] && s.phase !== 'setup');
+    if (n < 0) return;
+    const ev = evs[n];
+    const later = evs.slice(n + 1);
+    apBar.spend(AP_COST[ev.type], later.some((e) => e.type === 'turnStart'), () => {
+      const box = (node, r) => {
+        const b = node?.getBoundingClientRect();
+        return b?.width ? { x: b.left + b.width / 2, y: b.top + b.height / 2, r: r || b.width / 2, flat: 1 } : null;
+      };
+      if (ev.type === 'move') {
+        const o = b3 && el.tagLayer.getBoundingClientRect();
+        if (!o) return null;
+        const [x, y] = b3.point(...ev.to, 0.05);
+        const [x2] = b3.point(ev.to[0], ev.to[1] + 1, 0.05);
+        const r = Math.abs(x2 - x) * 0.6;
+        // 확대해서 판 밖으로 나간 칸이면 날아갈 곳이 없다
+        const at = { x: o.left + x, y: o.top + y, r, flat: 0.72 };
+        return at.x > 0 && at.x < innerWidth && at.y > 0 && at.y < innerHeight ? at : null;
+      }
+      if (ev.type === 'draw') return ev.player === viewer() || s.mode === 'hotseat' ? box(el.dock.querySelector('.pouch')) : box(el.plates[ev.player], 34);
+      const slot = (ev.slot + later.filter((e) => e.type === 'rotate').length) % CONFIG.WHEEL_SLOTS;
+      return box(el.dock.querySelector(`[data-slot="${slot}"]`));
+    });
   }
 
   const midOf = (node, r) => {
@@ -3348,7 +3382,7 @@ export function createUI(root, ctl) {
     if (!cutinRunning) cutinRunning = runCutins();
   }
   /** 3D 스킬 장면: 캔버스가 화면을 덮고, 카메라가 판 위로 날아갔다가 돌아온다 */
-  async function playScene({ ev, spec, text, armed, sprung }) {
+  async function playScene({ ev, spec, text, armed, strike }) {
     if (!sceneReady()) {
       b3?.dropScene();
       sceneHeld = false;
@@ -3357,18 +3391,22 @@ export function createUI(root, ctl) {
     if (!armed) b3.armScene(spec);
     sceneHeld = true;
     const who = nameOf(S_(), ev.player);
-    const [orb, top, name] = sprung ? ['<span class="cn-orb trap"></span>', `${who}의 처형`, '함정 발동'] : [`<span class="cn-orb">${CARD_ICON[ev.card]}</span>`, `${who}의 구슬`, CARD_DEFS[ev.card].name];
-    el.cine.className = `cine t${teamSide(ev.player)}`;
+    const slain = strike === 'slain';
+    const [orb, top, name] = strike ? [`<span class="cn-orb ${slain ? 'blade' : 'trap'}"></span>`, `${who}의 처형`, slain ? '본체 처형' : '함정 발동'] : [`<span class="cn-orb">${CARD_ICON[ev.card]}</span>`, `${who}의 구슬`, CARD_DEFS[ev.card].name];
+    const won = slain && spec.res === 1;
+    // 남은 본체 표시: 하나가 깨져 꺼진다
+    const souls = slain ? `<span class="sl-souls" style="--soul:${teamSide(1 - ev.player) ? 20 : 0}%;--pc:${teamSide(1 - ev.player) ? '#ff4a5b' : '#4f8dff'}">${Array.from({ length: Math.max(CONFIG.REALS, ev.left + 1) }, (_, k) => `<i class="pf-pip soul ${k < ev.left ? '' : k === ev.left ? 'lost' : 'off'}"></i>`).join('')}</span>` : '';
+    el.cine.className = `cine t${teamSide(ev.player)}${slain ? ` slay ${won ? 'win' : 'lose'}` : ''}`;
     el.cine.innerHTML = `
-      <i class="cn-bar top"></i><i class="cn-bar bottom"></i>
-      <div class="cn-cap" style="${sprung ? '' : orbStyle(ev.card)}">
+      ${slain ? '<i class="fin-tone"></i><i class="sl-cut"></i>' : ''}<i class="cn-bar top"></i><i class="cn-bar bottom"></i>
+      <div class="cn-cap" style="${strike ? '' : orbStyle(ev.card)}">
         ${orb}
         <span class="cn-name"><small>${top}</small><b>${name}</b></span>
       </div>
-      ${text ? `<p class="cn-result ${text.tone}"><b>${text.main}</b><span>${text.sub}</span></p>` : ''}
+      ${text ? `<p class="cn-result ${text.tone}">${souls}<b>${text.main}</b><span>${text.sub}</span></p>` : ''}
       <span class="cn-skip">누르면 넘어갑니다</span>`;
-    const hush = sprung ? sprungSound(teamSide(ev.player) === 0) : skillSound(ev.card, spec.res, ev.moves?.length);
-    const done = b3.playScene(el.cine, { onBeat: () => el.cine.classList.add('beat'), onLeave: () => el.cine.classList.add('leave') });
+    const hush = slain ? slaySound(won) : strike ? sprungSound(teamSide(ev.player) === 0) : skillSound(ev.card, spec.res, ev.moves?.length);
+    const done = b3.playScene(el.cine, { onCue: slain ? (k) => k === 1 && el.cine.classList.add('hit') : null, onBeat: () => el.cine.classList.add('beat'), onLeave: () => el.cine.classList.add('leave') });
     cutinSkip = () => {
       cutinSkip = null;
       hush();
@@ -3479,8 +3517,9 @@ export function createUI(root, ctl) {
         await playFinale(job);
         continue;
       }
-      if (job.sprung) {
+      if (job.strike) {
         await playScene(job);
+        job.after?.();
         continue;
       }
       const { ev, spec, view } = job;
@@ -3532,6 +3571,7 @@ export function createUI(root, ctl) {
   function reset() {
     pouch.finish();
     socketFx.finish();
+    apBar.finish();
     ui = freshUI();
     logRead = 0;
     b3?.reset();

@@ -440,6 +440,16 @@ void main(){ vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.; vUv=q; float a=iS.
 static const char PART_FS[] = NOISE_FN R"(
 in vec2 vUv; flat in vec4 vC,vS; out vec4 o; uniform sampler2D uT; uniform float uTime;
 void main(){
+  if(vS.x>10.5){ // 칼자국: 바깥날이 날카롭고 안쪽으로 결이 흩어지는 초승달. vS.z = 그어진 정도
+    vec2 q=vUv+vec2(0.,1.10); float r=length(q), an=atan(q.x,q.y), h=mix(-.80,1.05,vS.z), w=.27*pow(max(cos(clamp(an*2.02,-1.57,1.57)),0.),.80), y=(1.35-r)/max(w,.004); if(y<-.2||y>1.2) discard;
+    float cut=smoothstep(h+.02,h-.10,an), n=vnoise(vec2(y*9.+3.,an*3.)), edge=smoothstep(-.03,.05,y), a=edge*exp(-y*3.4)*(1.-smoothstep(.7,1.1,y))*(.45+.85*n)*cut, core=edge*exp(-y*15.)*cut, head=exp(-pow((an-h+.06)*14.,2.))*edge*exp(-y*3.)*(1.-smoothstep(.9,1.,vS.z));
+    o=vec4((vC.rgb*a*1.5+mix(vC.rgb,vec3(1.),.75)*(core*2.4+head*1.6))*vC.a,0.); return; }
+  if(vS.x>9.5){ // 돌 조각: 구르며 번득이는 검은 돌, 깨진 가장자리는 달아 있다
+    float s=vS.z*37., spin=uTime*(4.+5.*fract(s*.37))+s*3., tw=cos(spin); vec2 p=vec2(vUv.x/max(abs(tw),.16),vUv.y); float d=-1.;
+    for(int i=0;i<5;i++){ float a=float(i)*1.2566+.8*(fract(s*.173*float(i+1))-.5), m=.42+.42*fract(s*.611*float(i+2)); d=max(d,dot(p,vec2(cos(a),sin(a)))-m); }
+    float e=fwidth(vUv.y)*1.6, al=1.-smoothstep(-e,e,d); if(al<.02) discard;
+    float cut=step(0.,p.x*(fract(s*.9)-.5)+p.y*.6+.1*(fract(s*1.7)-.5)), lit=.30+.70*pow(abs(sin(spin+cut*1.1)),3.), rim=smoothstep(-.20,-.02,d);
+    o=vec4((mix(vec3(.018,.014,.034),vec3(.115,.095,.18),lit*(.35+.65*cut))+vC.rgb*(rim*.95+.05)*(.4+.8*lit))*al*vC.a,al*vC.a); return; }
   if(vS.x>8.5){ // 함정 표시: 어두운 원판 위의 맞물린 이빨
     vec2 p=vUv; float r=length(p); if(r>1.) discard; float e=1.7*fwidth(r), an=atan(p.y,p.x);
     float gu=.045+.30*abs(fract(p.x*2.1+.5)-.5)*2., gd=.045+.30*abs(fract(p.x*2.1)-.5)*2., up=smoothstep(gu-e,gu+e,p.y), dn=smoothstep(gd-e,gd+e,-p.y), jaw=max(up,dn)*(1.-smoothstep(.60,.60+e,r));
