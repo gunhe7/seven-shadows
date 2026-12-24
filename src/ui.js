@@ -73,7 +73,7 @@ import { createSeat, SEAT } from './socket.js';
 import { createAp } from './ap.js';
 import { STAGES } from './trial.js';
 import { createCoach, todoHTML, clearHTML } from './coach.js';
-import { ICONS, CARD_ICON, CARD_TINT, orbStyle, ART_URL, ORB_URL, GAME_BG_URL, CELL_URLS, SHADOW_URLS } from './icons.js';
+import { ICONS, CARD_ICON, CARD_TINT, orbStyle, ORB_URL, GAME_BG_URL, CELL_URLS, SHADOW_URLS } from './icons.js';
 
 const MEMO = ['', 'X', '?', '!'];
 const MEMO_CLASS = ['', 'memo-x', 'memo-q', 'memo-e'];
@@ -275,66 +275,29 @@ const cardFace = (type, tail = '') => {
     <div class="cc-type">${INFO_TYPES.has(type) ? '정보 구슬' : '전술 구슬'}${tail}</div>
     <div class="cc-desc"><span>${d.desc}</span></div>`;
 };
-/** 구슬 도감 카드 목록 (홈 도감 화면 / 게임 안 도감 창 공용). 누르면 발동 장면처럼 크게 나온다 */
+/** 구슬 도감 카드 목록. 누르면 발동 장면처럼 크게 나온다 */
 const CODEX_CARDS = () =>
   Object.keys(CARD_DEFS)
     .map((t) => `<article class="cutin-card cx-card" data-codex="${t}" style="${orbStyle(t)}" tabindex="0" role="button" aria-label="${CARD_DEFS[t].name} 크게 보기">${cardFace(t, ` ${CONFIG.DECK[t]}개`)}</article>`)
     .join('');
 // -- 보랏빛 달밤 테마 (참고 그림 기반) --------------------------
-/** 8방향 별 (긴 가지 4 + 짧은 가지 4) 경로, 중심 (0,0) */
-function starPath(long, short, inner) {
-  const pts = [];
-  for (let k = 0; k < 16; k++) {
-    const a = (k * Math.PI) / 8 - Math.PI / 2;
-    const r = k % 4 === 0 ? long : k % 2 === 0 ? short : inner;
-    pts.push(`${(Math.cos(a) * r).toFixed(1)} ${(Math.sin(a) * r).toFixed(1)}`);
-  }
-  return `M${pts.join('L')}Z`;
-}
-const STAR_D = starPath(40, 15, 5);
-/** 제목 위 금빛 나침반 별 + 양쪽으로 뻗는 장식선 */
-/** 화면 배경: 사용자 그림(달 / 성 / 두건 인물 / 마법진) + 왼쪽 기둥과 깃발 + 안개 + 불티 */
-const VIOLET_SCENE = (kind) => /* html */ `
-<div class="v-scene v-${kind}" aria-hidden="true">
+/** 게임 화면의 배경: 제단 그림 + 안개 + 불티. 3D 가 켜지면 v-room 안의 방이 대신한다 */
+const GAME_SCENE = /* html */ `
+<div class="v-scene v-game" aria-hidden="true">
   <div class="v-sky"></div>
-  <div class="v-art" style="background-image:url('${kind === 'game' ? GAME_BG_URL : ART_URL}')"></div>
-  <svg class="v-left" viewBox="0 0 420 940" preserveAspectRatio="xMinYMid slice">
-    <defs>
-      <linearGradient id="vStone-${kind}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0a0814"/><stop offset=".6" stop-color="#1b1630"/><stop offset="1" stop-color="#0d0b18"/></linearGradient>
-      <linearGradient id="vBan-${kind}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2a1550"/><stop offset=".5" stop-color="#4b2a86"/><stop offset="1" stop-color="#26124a"/></linearGradient>
-      <linearGradient id="vGold-${kind}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6dc9a"/><stop offset="1" stop-color="#9a6a2a"/></linearGradient>
-    </defs>
-    <path d="M0 0H150Q130 120 132 260V940H0Z" fill="url(#vStone-${kind})"/>
-    <path d="M70 280H130V940H70Z" fill="#0f0c1c"/>
-    <g stroke="#2c2546" stroke-width="2" fill="none">${Array.from({ length: 11 }, (_, i) => `<path d="M70 ${330 + i * 56}H132"/>`).join('')}</g>
-    <path d="M150 0Q132 140 136 300" stroke="#3a2f5c" stroke-width="3" fill="none"/>
-    <g transform="translate(8 0)">
-      <path d="M8 0H100V240L54 290 8 240Z" fill="url(#vBan-${kind})" stroke="url(#vGold-${kind})" stroke-width="5"/>
-      <path d="M20 0V232L54 270 88 232V0" fill="none" stroke="#d9b26a" stroke-opacity=".35" stroke-width="1.5"/>
-      <path d="${STAR_D}" transform="translate(54 120) scale(.95)" fill="url(#vGold-${kind})"/>
-    </g>
-  </svg>
+  <div class="v-art" style="background-image:url('${GAME_BG_URL}')"></div>
   <div class="v-fog f1"></div>
   <div class="v-fog f2"></div>
   <div class="v-embers">${Array.from({ length: 16 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--d:${6 + (i % 5)}s;--dl:${-(i * 0.7).toFixed(1)}s;--s:${2 + (i % 3)}px"></i>`).join('')}</div>
-  <div class="v-vignette"></div>${kind === 'game' ? '\n  <div class="v-room"></div>' : ''}
+  <div class="v-vignette"></div>
+  <div class="v-room"></div>
 </div>`;
 
 const TEMPLATE = /* html */ `
 ${HOME_HTML(isMuted() ? ICONS.soundOff() : ICONS.soundOn())}
 
-<section id="codex" class="screen codex hidden">
-  ${VIOLET_SCENE('codex')}
-  <header class="page-head">
-    <button class="back-link" data-nav="main">${ICONS.back()}<span>홈</span></button>
-    <h2 class="section-title">구슬 도감</h2>
-    <span class="page-sub">구슬 ${DECK_SIZE}개 &nbsp;/&nbsp; 시작 보유 구슬 ${CONFIG.HAND_START}개 &nbsp;/&nbsp; 최대 ${CONFIG.HAND_MAX}개</span>
-  </header>
-  <div class="codex-grid">${CODEX_CARDS()}</div>
-</section>
-
 <section id="game" class="screen game hidden">
-  ${VIOLET_SCENE('game')}
+  ${GAME_SCENE}
   <header class="hud">
     <div class="team-plate p0" id="plate0"></div>
     <button class="give-up" id="giveUp" type="button" title="항복하고 이 판을 끝냅니다" hidden>${ICONS.flag()}<span>항복</span></button>
@@ -463,7 +426,6 @@ export function createUI(root, ctl) {
   const $ = (sel) => root.querySelector(sel);
   const el = {
     menu: $('#menu'),
-    codex: $('#codex'),
     game: $('#game'),
     stage: $('#stage'),
     board: $('#board'),
@@ -2655,7 +2617,6 @@ export function createUI(root, ctl) {
       return;
     }
     if (t.dataset.nav) {
-      if (t.dataset.nav === 'codex') return showScreen('codex');
       showScreen('menu');
       return homeView(t.dataset.nav);
     }
@@ -2666,7 +2627,7 @@ export function createUI(root, ctl) {
     }
     if (t.hasAttribute('data-open-codex')) return openCodex();
 
-    if (t.hasAttribute('data-close-codex')) return el.codexSheet.classList.add('hidden');
+    if (t.hasAttribute('data-close-codex')) return closeCodex();
     if (t.hasAttribute('data-close-rules')) return el.rules.classList.add('hidden');
     if (t.dataset.card) {
       showOrbInfo(t.dataset.type, t);
@@ -2750,15 +2711,15 @@ export function createUI(root, ctl) {
     }
   });
   el.codexSheet.addEventListener('click', (e) => {
-    if (e.target === el.codexSheet) el.codexSheet.classList.add('hidden');
+    if (e.target === el.codexSheet) closeCodex();
   });
 
   // -- 구슬 도감: 발동 장면의 카드를 C++ 렌더러로 한 장씩 찍어 붙인다. 안 되는 기기는 CSS 카드 그대로 --
   const faces = new Map(); // 구슬 종류와 크기 -> 그림 주소
-  async function castCodex(box) {
-    const grid = box.querySelector('.codex-grid');
+  async function castCodex() {
+    const grid = el.codexSheet.querySelector('.codex-grid');
     grid.classList.add('casting'); // 그리는 동안은 자리를 비워 두고, 한 장씩 뒤집혀 나온다
-    await cast(box).catch(() => {});
+    await cast(grid).catch(() => {});
     grid.classList.remove('casting');
   }
   async function cast(box) {
@@ -2777,25 +2738,35 @@ export function createUI(root, ctl) {
       card.classList.add('cast');
     }
   }
+  /** 홈에서도 게임에서도 같은 팝업. 홈에서는 버튼을 그리던 렌더러를 카드가 쓰도록 홈 그림을 잠시 멈춰 둔다 */
   function openCodex() {
     el.codexSheet.classList.remove('hidden');
-    castCodex(el.codexSheet);
+    home.gate?.pause(true);
+    forgeReady.then((f) => codexOpen() && f?.homeRest());
+    castCodex();
   }
-  for (const box of [el.codex, el.codexSheet]) {
-    const pick = (e) => {
-      const card = e.target.closest('.cx-card');
-      if (card && !cutinRunning) cutin({ view: card.dataset.codex });
-    };
-    box.addEventListener('click', pick);
-    box.addEventListener('keydown', (e) => ['Enter', ' '].includes(e.key) && e.target.closest('.cx-card') && (e.preventDefault(), e.stopPropagation(), pick(e)));
-    // 마우스를 따라 기울어지고 빛이 흐른다
-    box.addEventListener('pointermove', (e) => {
-      const card = e.target.closest('.cx-card');
-      if (!card || e.pointerType !== 'mouse') return;
-      const r = card.getBoundingClientRect();
-      setVars(card, { '--mx': ((e.clientX - r.left) / r.width).toFixed(3), '--my': ((e.clientY - r.top) / r.height).toFixed(3) });
-    });
+  const codexOpen = () => !el.codexSheet.classList.contains('hidden');
+  function closeCodex() {
+    if (!codexOpen()) return;
+    el.codexSheet.classList.add('hidden');
+    home.gate?.pause(false);
+    const wake = () => codexOpen() || forge?.homeWake();
+    if (cutinRunning) cutinRunning.then(wake); // 크게 보던 카드가 접힌 뒤에
+    else wake();
   }
+  const pickCard = (e) => {
+    const card = e.target.closest('.cx-card');
+    if (card && !cutinRunning) cutin({ view: card.dataset.codex });
+  };
+  el.codexSheet.addEventListener('click', pickCard);
+  el.codexSheet.addEventListener('keydown', (e) => ['Enter', ' '].includes(e.key) && e.target.closest('.cx-card') && (e.preventDefault(), e.stopPropagation(), pickCard(e)));
+  // 마우스를 따라 기울어지고 빛이 흐른다
+  el.codexSheet.addEventListener('pointermove', (e) => {
+    const card = e.target.closest('.cx-card');
+    if (!card || e.pointerType !== 'mouse') return;
+    const r = card.getBoundingClientRect();
+    setVars(card, { '--mx': ((e.clientX - r.left) / r.width).toFixed(3), '--my': ((e.clientY - r.top) / r.height).toFixed(3) });
+  });
 
   initMusic(); // 배경음: 첫 입력 때 시작
 
@@ -3031,7 +3002,7 @@ export function createUI(root, ctl) {
       el.modal.classList.add('hidden');
       if (coinPending) coinPending();
       el.rules.classList.add('hidden');
-      el.codexSheet.classList.add('hidden');
+      closeCodex();
       el.settings.classList.add('hidden');
       hideOrbInfo();
       ui.memoMode = false;
@@ -3735,20 +3706,18 @@ export function createUI(root, ctl) {
     el.rules.classList.add('hidden');
     el.lobby.classList.add('hidden');
     el.settings.classList.add('hidden');
-    el.codexSheet.classList.add('hidden');
+    closeCodex();
     el.matching.classList.add('hidden');
   }
   function showScreen(name, view = 'main') {
     if (entry && name !== 'game') entry.hush(), endEntry(); // 들어가는 도중에 되돌아간다
     if (name !== 'game') coach.stop();
     el.menu.classList.toggle('hidden', name !== 'menu');
-    el.codex.classList.toggle('hidden', name !== 'codex');
     el.game.classList.toggle('hidden', name !== 'game');
     setMusic(name === 'game' ? 'game' : 'home');
     if (name === 'menu') homeView(view);
     if (name === 'menu') forgeReady.then((f) => f && !f.dead && !el.menu.classList.contains('hidden') && f.home(el.menu));
     else forge?.homeEnd();
-    if (name === 'codex') castCodex(el.codex);
     if (name === 'game') {
       start3D();
       requestAnimationFrame(fit);

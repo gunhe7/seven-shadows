@@ -92,8 +92,6 @@ body { background: var(--bg-0); color: var(--text); }
 }
 .icon-btn:hover { color: #fff0c9; }
 .icon-btn:hover::before { background: radial-gradient(circle at 50% 35%, #3b3150, #120f1c 75%); box-shadow: inset 0 0 0 1px #f2d48e, inset 0 0 0 3px rgba(5, 4, 9, 0.9), 0 0 14px rgba(227, 179, 92, 0.35); }
-.back-link { color: var(--text-2); font-family: var(--serif); font-weight: 700; }
-.back-link:hover { color: var(--accent-2); }
 .section-title {
   font-family: var(--serif); font-weight: 800; text-shadow: none;
   background: var(--gold-text); -webkit-background-clip: text; background-clip: text; color: transparent;
@@ -101,8 +99,7 @@ body { background: var(--bg-0); color: var(--text); }
 }
 
 /* -- 홈 / 도감 -- */
-.home, .codex { background: var(--bg-0); }
-.codex { position: relative; isolation: isolate; }
+.home { background: var(--bg-0); }
 .home-art { opacity: 0.85; }
 .logo-en {
   font-family: 'Cinzel', serif; font-weight: 800;
@@ -125,7 +122,6 @@ body { background: var(--bg-0); color: var(--text); }
 .codex-body b { font-family: var(--serif); font-weight: 800; color: #f3dfb2; }
 .codex-body p { color: var(--text-2); }
 .codex-count { font-family: 'Cinzel', serif; color: #e6c47e; }
-.page-sub { color: var(--text-2); }
 
 /* -- HUD -- */
 .hud-center::before { display: none; }
@@ -412,7 +408,6 @@ body { background: var(--bg-0); color: var(--text); }
 @media (min-width: 761px) {
   .mode-card { width: 236px; padding: 16px 18px 18px; }
 }
-.codex-bg { position: fixed; z-index: -1; opacity: 0.7; }
 .wheel-frame { filter: saturate(0.55) brightness(0.82) hue-rotate(18deg) drop-shadow(0 12px 24px rgba(0, 0, 0, 0.6)); }
 @media (min-width: 761px) {
   .hint { font-size: 13px; line-height: 1.3; }

@@ -78,7 +78,7 @@ export const HOME_HTML = (soundIcon) => /* html */ `
       <button class="lb-play fp" data-nav="play"><span class="lb-play-t ft">플레이</span></button>
       <nav class="lb-tabs">
         <button class="lb-tab" data-nav="main"><span class="ft">홈</span></button>
-        <button class="lb-tab" data-nav="codex"><span class="ft">구슬 도감</span></button>
+        <button class="lb-tab" data-open-codex><span class="ft">구슬 도감</span></button>
         <button class="lb-tab" data-open-rules><span class="ft">게임 방법</span></button>
       </nav>
       <div class="lb-tools">

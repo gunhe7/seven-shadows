@@ -427,6 +427,9 @@ async function start() {
 
   let homeEl = null;
   let homeOff = null;
+  let homeLay = null; // 홈을 다시 그려 이어 가는 함수
+  let resting = false; // 도감이 열려 있어 카드에 렌더러를 내준 동안
+  let still = null; // 그동안 홈에 걸어 두는 정지 그림
   api.home = async (host) => {
     if (homeEl === host && homeOff) return;
     homeEl = host;
@@ -550,7 +553,12 @@ async function start() {
     };
     const relay = () => {
       clearTimeout(queued);
-      queued = setTimeout(layout, 30);
+      queued = setTimeout(() => {
+        if (!still) return layout();
+        if (step) return; // 카드를 크게 보는 중
+        api.homeWake(); // 창 크기가 바뀌었다: 정지 그림을 새로 뜬다
+        api.homeRest();
+      }, 30);
     };
     await Promise.all([fonts([...host.querySelectorAll('.ft')]), logoFonts()]);
     if (dead || homeEl !== host) return;
@@ -571,16 +579,40 @@ async function start() {
     ev.forEach(([k, f]) => host.addEventListener(k, f, { passive: true }));
     ro.observe(host);
     mo.observe(host.querySelector('.lb'), { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
-    api.onDetail = relay;
+    homeLay = () => {
+      api.onDetail = relay;
+      layout();
+      run(loop);
+    };
     homeOff = () => {
       dead = true;
+      still?.remove();
+      still = null;
       ro.disconnect();
       mo.disconnect();
       ev.forEach(([k, f]) => host.removeEventListener(k, f));
-      homeOff = homeEl = null;
+      homeOff = homeEl = homeLay = null;
     };
-    layout();
-    run(loop);
+    homeLay();
+    if (resting) api.homeRest();
+  };
+  /** 홈을 정지 그림으로 바꿔 걸고 렌더러를 비운다 (홈 위에 도감이 열렸을 때). 홈이 아니면 아무 일도 없다 */
+  api.homeRest = () => {
+    resting = true;
+    if (!homeOff || still) return;
+    draw(3); // 나타나는 중이던 버튼도 다 나온 모습으로
+    still = Object.assign(document.createElement('canvas'), { width: canvas.width, height: canvas.height, className: canvas.className });
+    still.style.cssText = canvas.style.cssText;
+    still.getContext('2d').drawImage(canvas, 0, 0);
+    canvas.before(still);
+    api.stop();
+  };
+  api.homeWake = () => {
+    resting = false;
+    if (!still) return;
+    homeLay();
+    still.remove();
+    still = null;
   };
   /** 홈을 떠날 때 */
   api.homeEnd = () => {
@@ -638,7 +670,7 @@ async function start() {
     await fonts([...cardEl.querySelectorAll('.cc-name, .cc-type, .cc-desc')], 500);
     for (const k of ['relief', 'plate', 'glow', 'orb']) x.warm(KIND[k]);
     await new Promise((r) => setTimeout(r, 0)); // 한 장 찍을 때마다 화면에 숨 쉴 틈을 준다
-    for (let i = 0; step && i < 200; i++) await new Promise((r) => setTimeout(r, 100));
+    for (let i = 0; step && cardEl.offsetWidth && i < 200; i++) await new Promise((r) => setTimeout(r, 100));
     if (step || api.dead || !cardEl.offsetWidth) return null;
     const r = cardEl.getBoundingClientRect();
     const own = new Set(cache.keys());

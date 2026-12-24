@@ -106,7 +106,6 @@ export const ORB_URL = asset('orbs-17.webp');
 /** 화면의 작은 구슬용 (한 칸 128px). 큰 그림을 바로 줄이면 무늬 가장자리가 자글거린다 */
 const ORB_SMALL = asset('orbs-17-s.webp');
 /** 홈 / 게임 배경 그림 (사용자 제공 그림에서 잘라 낸 달, 성, 두건 인물) */
-export const ART_URL = asset('home-art.webp');
 export const SHADOW_URLS = { blue: asset('shadow-blue.webp'), red: asset('shadow-red.webp') };
 export const GAME_BG_URL = asset('hall-bg.webp');
 export const CELL_URLS = [0, 1, 2, 3].map((i) => asset(`cell-${i}.webp`));

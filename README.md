@@ -173,7 +173,7 @@ node tools/simulate.mjs 300     # 헤드리스 AI vs AI 회귀/밸런스 테스�
 - 브라우저가 글자와 아이콘의 흑백 모양만 넘기면 C++이 거리장으로 높이를 만들어 돋을새김으로 깎고, 금/칠보/흑요석/양피지/유리 재질에 빛과 반사를 계산한다.
 - `cpp/forge.cpp` 모양 계산과 장면, `cpp/forge_shaders.hpp` 재질과 빛, `src/forge.js` 화면 배치, `src/glbridge.js` 두 모듈이 함께 쓰는 WebGL 연결.
 - 클릭과 배치, 읽기 도구용 글자는 HTML이 그대로 맡는다. WebGL2가 없으면 CSS로 그린 기존 모습이 나온다.
-- 구슬 도감의 카드도 같은 렌더러가 한 장씩 찍은 그림이다(`src/forge.js`의 `api.face`). 누르면 발동 장면처럼 크게 나온다.
+- 구슬 도감의 카드도 같은 렌더러가 한 장씩 찍은 그림이다(`src/forge.js`의 `api.face`). 홈에서도 게임에서도 같은 팝업(`#codexSheet`)으로 열리고, 홈에서는 그동안 버튼 그림을 멈춰 둔다(`api.homeRest`, `api.homeWake`). 누르면 발동 장면처럼 크게 나온다.
 - 이 모듈만 고칠 때는 `node tools/build-3d.mjs forge`.
 
 ## 행동 버튼 (오른쪽 패널)

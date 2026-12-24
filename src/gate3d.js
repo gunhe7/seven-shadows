@@ -77,7 +77,7 @@ export function createGate(host, { visible, frameOf, calm = () => false }) {
   function frame(now) {
     if (st.dead) return;
     requestAnimationFrame(frame);
-    if (document.hidden || !(run || visible())) return void (last = 0);
+    if (document.hidden || !(run || (visible() && !st.paused))) return void (last = 0);
     if (!run && calm() && last && size.box === `${host.clientWidth}x${host.clientHeight}`) return;
     const ms = last ? now - last : 16;
     if (last && ms < (run ? 11 : 15)) return; // 고주사율 화면에서도 60번쯤만 (달려갈 때는 조금 더)
@@ -132,6 +132,8 @@ export function createGate(host, { visible, frameOf, calm = () => false }) {
     },
     /** 문에 기가 모인다 (0..1): 상대를 찾았을 때 */
     charge: (k) => (st.charge = k),
+    /** 큰 창에 가려진 동안 그리기를 쉰다 */
+    pause: (on) => (st.paused = on),
     /** 기다리지 않고 끝으로 */
     skip: () => run && (run.from = -1e9),
     /** 홈으로 돌아왔을 때 처음 자리로 */

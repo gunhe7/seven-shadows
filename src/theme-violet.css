@@ -33,7 +33,6 @@
   animation: vArt 18s ease-in-out infinite alternate;
 }
 @keyframes vArt { to { transform: scale(1.03); } }
-.v-left { position: absolute; left: 0; top: 0; height: 100%; width: auto; aspect-ratio: 420 / 940; max-width: 32vw; filter: drop-shadow(10px 0 30px rgba(0, 0, 0, 0.6)); }
 .v-fog {
   position: absolute; left: -10%; right: -10%; bottom: -4%; height: 38%;
   background: radial-gradient(40% 60% at 25% 80%, rgba(110, 86, 200, 0.45), transparent 70%),
@@ -54,17 +53,13 @@
   100% { transform: translate(30px, -70vh); opacity: 0; }
 }
 .v-vignette { position: absolute; inset: 0; background: radial-gradient(120% 100% at 60% 40%, transparent 55%, rgba(4, 3, 10, 0.75)); }
-/* 게임 / 도감 화면: 그림을 어둡게 깔고 기둥은 숨긴다 */
-.v-game .v-art, .v-codex .v-art { left: 0; filter: brightness(0.42) saturate(0.9) blur(1.5px); -webkit-mask-image: none; mask-image: none; }
 /* 게임 화면: 보내 준 원형 제단 배경을 그대로 (가운데 원에 보드가 오도록) */
-.v-game .v-art { background-position: 50% 50%; filter: brightness(0.85) saturate(1.05); animation: none; }
+.v-game .v-art { left: 0; -webkit-mask-image: none; mask-image: none; background-position: 50% 50%; filter: brightness(0.85) saturate(1.05); animation: none; }
 .v-game .v-fog, .v-game .v-vignette { opacity: 0.35; }
-.v-game .v-left, .v-codex .v-left { display: none; }
 .v-game .v-fog { opacity: 0.55; }
-.v-codex .v-art { filter: brightness(0.5) blur(2px); }
-.game > .v-scene, .codex > .v-scene { position: fixed; }
+.game > .v-scene { position: fixed; }
 .game-bg, .home-bg, .home-art { display: none !important; }
-.home, .codex, .game { background: var(--bg-0); }
+.home, .game { background: var(--bg-0); }
 
 /* -- 홈 --------------------------------------------------------------- */
 .v-logo { display: flex; flex-direction: column; align-items: center; text-align: center; margin: 0; }
@@ -182,7 +177,6 @@
 /* -- 휴대폰 -- */
 @media (max-width: 760px) {
   .v-art { left: 0; filter: brightness(0.55); -webkit-mask-image: linear-gradient(180deg, #000 40%, transparent 100%); mask-image: linear-gradient(180deg, #000 40%, transparent 100%); }
-  .v-left { opacity: 0.6; }
   .v-home .logo-en { font-size: 48px; }
   .v-round { width: 44px; height: 44px; }
   .v-round .ic { width: 22px; height: 22px; }
@@ -199,7 +193,7 @@
 .v-play .v-play-in .ic { width: 1.05em; height: 1.05em; }
 /* 모드 선택 중에는 제목을 줄여 카드가 화면에 들어오게 */
 /* 배경 장면은 항상 화면 내용 뒤에 */
-.home, .codex, .game { isolation: isolate; }
+.home, .game { isolation: isolate; }
 .v-scene { z-index: -1; }
 .board .cells { filter: hue-rotate(26deg) saturate(1.05); }
 
@@ -276,7 +270,6 @@
 
 /* -- 홈: 보내 준 달밤 성 그림을 화면 가득 (자체 기둥/깃발이 있어 왼쪽 기둥 SVG는 숨김) -- */
 .v-home .v-art { left: 0; background-position: 62% 50%; -webkit-mask-image: none; mask-image: none; }
-.v-home .v-left { display: none; }
 .v-home .v-vignette { background: linear-gradient(90deg, rgba(8, 6, 18, 0.82) 0%, rgba(8, 6, 18, 0.55) 30%, transparent 52%), radial-gradient(120% 100% at 60% 40%, transparent 55%, rgba(4, 3, 10, 0.7)); }
 @media (max-width: 760px) {
   .v-home .v-art { background-position: 50% 50%; filter: brightness(0.6); }

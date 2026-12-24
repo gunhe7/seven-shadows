@@ -80,11 +80,6 @@ button { font: inherit; color: inherit; }
 .icon-btn:hover { color: var(--text); }
 .icon-btn:hover::before { background: var(--panel-2); }
 .icon-btn .ic { position: relative; }
-.back-link {
-  display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; cursor: pointer;
-  color: var(--text-2); font-family: var(--display); font-weight: 600; letter-spacing: 0.05em; padding: 4px 0;
-}
-.back-link:hover { color: var(--accent); }
 .section-title {
   font-family: var(--display); font-style: italic; font-weight: 700; font-size: 34px; letter-spacing: 0.02em;
   margin: 4px 0 18px; text-transform: uppercase;
@@ -136,13 +131,6 @@ button { font: inherit; color: inherit; }
 .mode-card small { color: var(--text-2); font-size: 13px; }
 
 /* -- 카드 도감 ------------------------------ */
-.codex {
-  overflow-y: auto; padding: 32px 6vw 48px;
-  background: radial-gradient(100% 70% at 80% 0%, #17284a, var(--bg-0) 70%);
-}
-.page-head { display: flex; flex-direction: column; align-items: flex-start; margin-bottom: 18px; }
-.page-head .section-title { margin-bottom: 4px; }
-.page-sub { color: var(--text-2); font-family: var(--display); letter-spacing: 0.06em; }
 .codex-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px; }
 .codex-card {
   background: var(--panel); box-shadow: inset 0 0 0 1px var(--edge);
@@ -810,8 +798,8 @@ body { background: var(--bg-0); }
 .icon-btn.off { color: var(--text-3); }
 .hud-tools { gap: 8px; top: 14px; }
 
-/* 홈 / 도감 */
-.home, .codex { background: var(--blue-bg); }
+/* 홈 */
+.home { background: var(--blue-bg); }
 .logo-en { background: linear-gradient(180deg, #ffffff 40%, #bfe2ff); -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 4px 0 var(--ink)) drop-shadow(0 0 1px var(--ink)); }
 .logo-ko { color: var(--ink); background: var(--accent); border-radius: 6px; box-shadow: 0 0 0 3px var(--ink), 0 4px 0 var(--ink); }
 .tagline { color: var(--text-2); font-weight: 600; }

@@ -209,7 +209,6 @@
 
 /* -- 구슬 도감: 발동 장면의 능력 카드 그대로 -- */
 .codex-grid { display: grid; grid-template-columns: repeat(auto-fill, 276px); justify-content: center; gap: 26px 20px; perspective: 1400px; }
-.codex .codex-grid { max-width: 1500px; margin: 0 auto; }
 .cutin-card.cx-card {
   width: 276px; height: 430px; padding: 20px 20px 21px; gap: 8px; animation: none; box-sizing: border-box; outline: none;
   --rx: calc((0.5 - var(--my, 0.5)) * 15deg); --ry: calc((var(--mx, 0.5) - 0.5) * 20deg);
@@ -235,7 +234,7 @@
 .cx-card:hover, .cx-card:focus-visible { z-index: 3; transform: rotateX(var(--rx)) rotateY(var(--ry)) translateZ(34px); filter: brightness(1.12) drop-shadow(0 0 16px color-mix(in srgb, var(--tint) 75%, transparent)); }
 .cx-card:hover::after { opacity: 1; }
 .codex-sheet { width: min(1290px, 95vw); }
-.codex, .codex-sheet, .codex-sheet * { scrollbar-width: thin; scrollbar-color: #a37c3d rgba(10, 5, 24, 0.5); }
+.codex-sheet, .codex-sheet * { scrollbar-width: thin; scrollbar-color: #a37c3d rgba(10, 5, 24, 0.5); }
 .codex-sheet .codex-grid { padding: 26px 20px 34px; }
 /* 도감에서 고른 카드 크게 보기 */
 .cutin.view { --pc: #7b4dff; }
