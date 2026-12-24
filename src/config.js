@@ -30,6 +30,8 @@ export const CONFIG = Object.freeze({
   TURN_SECONDS: 30, // 본 게임 한 턴 / 말 배치 제한 시간 (지나면 자동으로 턴 종료)
   QUICK_SECONDS: 10, // 본체 고르기 / 함정 고르기 / 구슬 배치 한 번의 제한 시간
 
+  BOT_WAIT_SECONDS: 60, // 경쟁전에서 이만큼 사람을 못 만나면 AI 가 상대로 나선다 (배치 경기와 골드까지. rank.js 의 botPlays)
+
   // 구슬 정의는 cards.js CARD_DEFS
   DECK: {
     // 정보 구슬 (상대 본체 추리)

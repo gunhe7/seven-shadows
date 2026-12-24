@@ -2,7 +2,7 @@
 // 금속 판과 큰 글씨는 forge.js 가 그린다: fp = 판을 그릴 자리, ft = 돋을새김으로 바꿀 글자.
 import { ICONS, asset, orbStyle, SHADOW_URLS } from './icons.js';
 import { CARD_DEFS } from './cards.js';
-import { TIERS, PLACEMENTS, NAME_MAX, TRIALS, rankOf, profile, setName, unlocked } from './rank.js';
+import { TIERS, PLACEMENTS, NAME_MAX, TRIALS, rankOf, profile, setName, unlocked, botPlays } from './rank.js';
 import { STAGES } from './trial.js';
 import { gems } from './coach.js';
 import * as Cloud from './cloud.js';
@@ -159,6 +159,7 @@ function rankedHTML(p) {
   <p class="rk-line">${placing ? `${PLACEMENTS - p.placed}판을 더 두면 티어가 정해집니다` : p.guard ? '강등 보호를 썼습니다. 다음에 지면 내려갑니다' : r.pct >= 100 ? '가장 높은 곳에 올랐습니다' : `다음 단계까지 ${100 - r.pct}%`}</p>
   <dl class="rk-stats"><div><dt>승</dt><dd>${p.wins}</dd></div><div><dt>패</dt><dd>${p.losses}</dd></div><div><dt>승률</dt><dd>${rate(p)}</dd></div><div><dt>최고</dt><dd>${best.tier < 0 ? '-' : best.label}</dd></div></dl>
   <button class="v-play fp" ${unlocked(p) ? 'data-mode="ranked"' : 'data-nav="trial"'}><span class="v-play-in"><span class="ft">${unlocked(p) ? '경쟁전 시작' : `단계 모드 먼저 (${p.trial}/${TRIALS})`}</span></span></button>
+  ${unlocked(p) ? `<p class="rk-note">${botPlays(p) ? '1분 동안 상대가 없으면 AI와 겨룹니다 (골드까지)' : '플래티넘부터는 사람하고만 겨룹니다'}</p>` : ''}
 </div>
 <div class="lb-panel fp rk-ladder">
   <h2 class="section-title ft">티어</h2>

@@ -58,9 +58,9 @@ export function pickRealBody(s, me) {
     .slice(0, CONFIG.REALS)
     .map((u) => u.id);
 }
-/** 함정: 본체를 뺀 말 중에서 */
-export function pickTraps(s, me) {
-  return shuffle(aliveUnits(s, me).filter((u) => !isReal(s, me, u.id)))
+/** 함정: 본체를 뺀 말 중에서. reals = 본체를 아직 판에 적지 않았으면 고른 것 */
+export function pickTraps(s, me, reals = s.real[me]) {
+  return shuffle(aliveUnits(s, me).filter((u) => !reals.includes(u.id)))
     .slice(0, CONFIG.TRAPS)
     .map((u) => u.id);
 }

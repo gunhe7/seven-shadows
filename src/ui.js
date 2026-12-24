@@ -3232,7 +3232,7 @@ export function createUI(root, ctl) {
     if (el.matching.classList.contains('hidden')) return;
     el.matching.querySelector('#matchVs').innerHTML = vsHTML(me, foe);
     el.matching.classList.add('vs');
-    matchStatus('곧 시작합니다', 'good');
+    matchStatus(foe.bot ? '1분 동안 상대가 없어 AI와 겨룹니다' : '곧 시작합니다', 'good');
     sfx('meet');
   }
   /** 찾기를 그만두고 표시를 지운다 */

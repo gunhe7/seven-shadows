@@ -5,6 +5,7 @@
 // 고유 코드: 계정마다 하나뿐인 숫자. 남에게 알려 주는 코드이고, 비밀인 복구 코드와는 아무 관계가 없다. 친구 화면은 friends.js.
 // 점수: 서버 규칙(firebase/firestore.rules)이 검사한다. 두 사람이 함께 경기를 열고(open, confirm),
 //       끝나면 각자 승패를 적은 뒤(finish) 자기 점수를 옮긴다. 이긴 사람은 상대가 인정하거나 30초가 지나야 옮길 수 있다.
+//       AI 와 두는 판(openBot)은 확인해 줄 상대가 없어 혼자 열고 혼자 적는다. 그래서 서버는 골드까지만 받아 준다.
 import { CLOUD } from './cloud-config.js';
 import * as Rank from './rank.js';
 
@@ -323,12 +324,14 @@ export async function prepare() {
   if (job) await job;
   if (server.open) throw fail('busy');
 }
+const BOT = 'ai'; // AI 와 둔 경기의 상대 자리에 적는 이름
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(20)), (b) => ALPHABET[b % ALPHABET.length]).join('');
 const known = (d) => ({ uid: d.uid, name: Rank.cleanName(d.name) || '상대', points: d.points, rating: d.hidden });
 
 /** 방장: 경기를 연다. 상대의 이름과 점수는 상대가 보낸 말이 아니라 서버에서 읽는다 */
 export async function open(foeUid) {
   const foe = await read(`players/${foeUid}`);
-  const id = Array.from(crypto.getRandomValues(new Uint8Array(20)), (b) => ALPHABET[b % ALPHABET.length]).join('');
+  const id = newId();
   await commit(
     put(`matches/${id}`, { a: me.uid, b: foeUid, ra: server.hidden, rb: foe.hidden, ok: false, ca: '', cb: '', ta: null, tb: null }, { now: ['at'], isNew: true }),
     put(`players/${me.uid}`, { open: id }),
@@ -336,6 +339,16 @@ export async function open(foeUid) {
   server.open = id;
   await hold();
   return { id, foe: known({ ...foe, uid: foeUid }) };
+}
+/** AI 와 두는 경기를 연다. 열자마자 시작한 것이라 도중에 나가면 패배다 */
+export async function openBot() {
+  const id = newId();
+  await commit(
+    put(`matches/${id}`, { a: me.uid, b: BOT, ra: server.hidden, rb: server.hidden, ok: true, ca: '', cb: '', ta: null, tb: null }, { now: ['at'], isNew: true }),
+    put(`players/${me.uid}`, { open: id }),
+  );
+  server.open = id;
+  await hold();
 }
 /** 참가자: 방장이 연 경기에 들어간다 */
 export async function confirm(id, hostUid) {
@@ -357,25 +370,28 @@ export async function drop() {
 
 const side = (m) => (m.a === me.uid ? { mine: m.ca, theirs: m.cb, rival: m.rb, claim: 'ca', time: 'ta' } : { mine: m.cb, theirs: m.ca, rival: m.ra, claim: 'cb', time: 'tb' });
 /** 서버의 점수에 결과를 반영한 새 점수. 규칙이 같은 계산으로 검사한다 */
-const next = (win, rival, left) => Rank.applyRanked({ ...Rank.fresh(), ...pick(server) }, { win, foe: rival, left });
+const next = (win, rival, left, bot) => Rank.applyRanked({ ...Rank.fresh(), ...pick(server) }, { win, foe: rival, left, bot });
 
 /** 결과를 적고 점수를 옮긴다. 돌려주는 값: 'done' | 'void'(서로 이겼다고 해서 무효) */
 async function settle(id, win, left) {
   let m = await read(`matches/${id}`);
   const base = pick(server);
   const s = side(m);
+  const bot = m.b === BOT;
   const move = async (w, ...first) => {
-    const st = pick(next(w, s.rival, left).state);
+    const st = pick(next(w, s.rival, left, bot).state);
     // 패배를 스스로 인정하면 쌓인 무효가 하나 줄어든다 (규칙의 voidsAfter)
-    const voids = first.length || s.mine === 'loss' ? Math.max(0, server.voids - 1) : server.voids;
+    const voids = !w && (first.length || s.mine === 'loss') ? Math.max(0, server.voids - 1) : server.voids;
     const done = { ...st, voids, open: null, last: m.at };
     await commit(...first, put(`players/${me.uid}`, done));
     Object.assign(server, done);
   };
-  if (!s.mine && !win) await move(false, put(`matches/${id}`, { [s.claim]: 'loss' }, { now: [s.time] }));
+  const claim = (how) => put(`matches/${id}`, { [s.claim]: how }, { now: [s.time] });
+  if (!s.mine && !win) await move(false, claim('loss'));
   else if (s.mine === 'loss') await move(false);
+  else if (bot) await move(true, ...(s.mine ? [] : [claim('win')])); // 기다릴 상대가 없다
   else {
-    if (!s.mine) await commit(put(`matches/${id}`, { [s.claim]: 'win' }, { now: [s.time] }));
+    if (!s.mine) await commit(claim('win'));
     // 상대가 패배를 적기를 기다린다. 나가 버렸다면 30초 뒤 승리로 친다
     const t0 = Date.now();
     for (let i = 0; ; i++) {
@@ -443,7 +459,7 @@ async function tidy() {
   const { change } = next(false, s.rival, true);
   await run(id, false, true);
   if (s.mine) return null; // 패배는 이미 적었고 점수만 남아 있었다
-  Rank.saveProfile(Rank.addHistory(Rank.profile(), { mode: 'ranked', win: false, foe: '상대', at: Date.now(), delta: change.placing ? null : change.delta, points: change.points, turns: 0, left: true }));
+  Rank.saveProfile(Rank.addHistory(Rank.profile(), { mode: 'ranked', win: false, foe: m.b === BOT ? 'AI 그림자' : '상대', at: Date.now(), delta: change.placing ? null : change.delta, points: change.points, turns: 0, left: true }));
   return change;
 }
 

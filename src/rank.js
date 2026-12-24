@@ -18,6 +18,7 @@ export const STEP = 100; // 한 단계
 export const TIER_SPAN = STEP * 5;
 export const MAX_POINTS = TIER_SPAN * TIERS.length;
 export const PLACEMENTS = 5; // 배치 경기 수
+export const BOT_TOP = TIER_SPAN * 3; // 여기부터(플래티넘)는 AI 가 상대로 나서지 않는다
 const START = 1250; // 처음 온 사람의 실력 추정치 (골드 3)
 const K_PLACE = 230; // 배치 경기: 비슷한 상대면 한 판에 115
 const K = 46; // 평소: 비슷한 상대면 한 판에 23%
@@ -60,9 +61,9 @@ export const expected = (me, foe) => 1 / (1 + 10 ** ((foe - me) / 600));
 /**
  * 경쟁전 한 판의 결과를 반영한다. 원래 기록은 건드리지 않고 새 기록과 바뀐 내용을 돌려준다.
  * @param {object} st 내 기록
- * @param {{ win: boolean, foe?: number|null, left?: boolean }} r foe = 상대 실력 추정치, left = 중간에 끊긴 경기
+ * @param {{ win: boolean, foe?: number|null, left?: boolean, bot?: boolean }} r foe = 상대 실력 추정치, left = 중간에 끊긴 경기, bot = AI 와 둔 판
  */
-export function applyRanked(st, { win, foe, left }) {
+export function applyRanked(st, { win, foe, left, bot }) {
   const s = { ...st, history: st.history };
   const mine = s.points === null ? s.hidden : s.points;
   const foeR = Number.isFinite(foe) ? clamp(foe, 0, MAX_POINTS) : mine;
@@ -76,7 +77,8 @@ export function applyRanked(st, { win, foe, left }) {
   if (s.points === null) {
     // 배치 경기: 진행도 대신 숨은 점수를 크게 움직이고, 다섯 판이 끝나면 티어를 정한다
     const d = Math.round(K_PLACE * ((win ? 1 : 0) - exp));
-    s.hidden = clamp(s.hidden + d, 0, MAX_POINTS - 1);
+    const top = win && bot ? Math.max(s.hidden, BOT_TOP - 1) : MAX_POINTS - 1; // AI 만 이겨서는 골드까지만 배치된다
+    s.hidden = clamp(s.hidden + d, 0, top);
     s.placed++;
     const done = s.placed >= PLACEMENTS;
     if (done) {
@@ -221,12 +223,17 @@ export function readCard(x) {
   return { name: cleanName(x.name) || '상대', points: n(x.points), rating: n(x.rating), uid: /^[A-Za-z0-9]{10,128}$/.test(x.uid) ? x.uid : null };
 }
 
+/** 사람을 못 만났을 때 AI 가 대신 나서는지: 배치 경기 중이거나 골드까지 */
+export const botPlays = (p = profile()) => p.points === null || p.points < BOT_TOP;
+/** AI 의 소개. 티어는 나와 같게 두어 이기고 질 때 비슷한 상대만큼 움직인다 */
+export const botCard = () => ({ ...card(), name: 'AI 그림자', uid: null, bot: true });
+
 /** 끝난 게임 기록. 경쟁전이면 점수도 움직이고 바뀐 내용을 돌려준다 */
 export function record({ mode, win, foe = null, turns = 0, left = false, at = Date.now() }) {
   let p = profile();
   let change = null;
   if (mode === 'ranked') {
-    const r = applyRanked(p, { win, foe: foe && foe.rating, left });
+    const r = applyRanked(p, { win, foe: foe && foe.rating, left, bot: !!foe?.bot });
     p = r.state;
     change = r.change;
     write(PENDING, null);

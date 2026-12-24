@@ -242,11 +242,13 @@ const queueId = (queue) => `${PREFIX}${queue}-4`; // quickmatch = 빠른 대전,
 
 /**
  * 실시간 매칭. queue 가 같은 사람끼리만 만난다. onStatus(text) 로 진행 상황을 알린다. cancel() 로 멈출 수 있다.
- * @returns {{ promise: Promise<{ role: 'host'|'guest', link }>, cancel() }}
+ * busy() = 마침 누군가와 이어지는 중인지.
+ * @returns {{ promise: Promise<{ role: 'host'|'guest', link }>, cancel(), busy() }}
  */
 export function quickMatch({ queue = 'quickmatch', onStatus = () => {}, ...on }) {
   const QUEUE_ID = queueId(queue);
   let cancelled = false;
+  let meeting = false; // 누가 찾아왔거나, 만날 사람이 정해져 연결하는 중
   const peers = new Set();
   const track = (p) => (peers.add(p), p);
   const killAll = () => {
@@ -263,6 +265,7 @@ export function quickMatch({ queue = 'quickmatch', onStatus = () => {}, ...on })
 
   /** 한 번 시도: 매칭되면 결과, 아니면 null (다시 시도) */
   async function attempt() {
+    meeting = false;
     const game = await openPeer(); // 내 게임용 연결
     if (cancelled) return null;
     let lobby = null;
@@ -283,6 +286,7 @@ export function quickMatch({ queue = 'quickmatch', onStatus = () => {}, ...on })
       let promised = false;
       let joined = false;
       lobby.on('connection', (c) => {
+        meeting = true;
         c.on('open', () => {
           if (promised) {
             c.send({ t: 'mm-busy' });
@@ -326,6 +330,7 @@ export function quickMatch({ queue = 'quickmatch', onStatus = () => {}, ...on })
         if (!m || m.t === 'ping') return;
         if (m.t === 'mm-busy') return finish(null);
         if (m.t !== 'mm-go') return;
+        meeting = true;
         ask.close();
         const conn = game.connect(m.id, CONN);
         conn.on('open', () => !done && finish({ role: 'guest', link: lasting(game, conn, { ...on, host: false }) }));
@@ -351,6 +356,7 @@ export function quickMatch({ queue = 'quickmatch', onStatus = () => {}, ...on })
 
   return {
     promise,
+    busy: () => meeting,
     cancel: () => {
       cancelled = true;
       killAll();

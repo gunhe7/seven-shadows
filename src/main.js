@@ -43,7 +43,7 @@ let eventCursor = 0;
 let session = 0; // 메뉴 복귀 시 진행 중인 비동기 루프 무효화
 // viewer: 비밀 정보를 볼 수 있는 플레이어(0|1), null = 아무도(전환 중)
 let view = { viewer: null, locked: true };
-// 온라인 대전: { role: 'host'|'guest', me: 0|1, link: { send, close, code? }, kind: 'online'|'match'|'ranked', foe: 상대 소개, started: 판을 열었는지, settled: 결과를 적었는지 }
+// 온라인 대전: { role: 'host'|'guest', me: 0|1, link: { send, close, code? }, kind: 'online'|'match'|'ranked', foe: 상대 소개, bot: 상대가 AI 인지, started: 판을 열었는지, settled: 결과를 적었는지 }
 let net = null;
 let trial = null; // 단계 모드: 지금 하고 있는 단계 (trial.js 의 run)
 let seat = null; // 마지막 온라인 판에서 내 자리: 상대가 먼저 나가 연결이 닫혀도 결과 화면은 그대로 내 쪽에서 본다
@@ -603,6 +603,7 @@ let matching = null;
 const VS_MS = 2600; // 상대 소개를 보여 주는 시간
 const byServer = (kind) => kind === 'ranked' && Cloud.on();
 async function findMatch(kind = 'match') {
+  const since = Date.now();
   cancelMatch();
   closeNet();
   if (byServer(kind)) {
@@ -621,6 +622,7 @@ async function findMatch(kind = 'match') {
   }
   const m = quickMatch({ queue: byServer(kind) ? 'ranked-s1' : kind === 'ranked' ? 'ranked' : 'quickmatch', onData: (x) => (net && net.role === 'host' ? onHostData(x) : onGuestData(x)), ...linkWatch, onStatus: (t) => ui.matchStatus(t) });
   matching = m;
+  if (kind === 'ranked' && Rank.botPlays()) callBot(m, since);
   let res;
   try {
     res = await m.promise;
@@ -633,18 +635,31 @@ async function findMatch(kind = 'match') {
   matching = null;
   begin(res, kind);
 }
-/** 상대와 이어졌다: 서로 소개를 주고받고, 방장은 두 사람이 소개를 볼 시간을 준 뒤 판을 연다 */
-async function begin({ role, link }, kind) {
-  const mine = (net = { role, me: role === 'host' ? 0 : 1, link, kind, foe: null });
+/** 1분 동안 사람을 못 만나면 AI 와 시작한다. 마침 누군가와 이어지는 중이면 조금 더 기다린다 */
+async function callBot(m, since) {
+  for (;;) {
+    await delay(500);
+    if (matching !== m) return;
+    const over = Date.now() - since - CONFIG.BOT_WAIT_SECONDS * 1000;
+    if (over >= 0 && (!m.busy() || over > 12000)) break;
+  }
+  matching = null;
+  m.cancel();
+  begin({ role: 'host', link: botLink(), bot: Rank.botCard() }, 'ranked');
+}
+/** 상대와 이어졌다: 서로 소개를 주고받고, 방장은 두 사람이 소개를 볼 시간을 준 뒤 판을 연다. bot = AI 의 소개 */
+async function begin({ role, link, bot = null }, kind) {
+  const mine = (net = { role, me: role === 'host' ? 0 : 1, link, kind, foe: bot, bot: !!bot });
   link.send({ t: 'hello', card: myCard() });
   ui.uninvited(); // 다른 친구의 신청은 답하지 못한 것으로 둔다
   gather();
   ui.matched(kind);
+  if (bot) ui.showFoe(Rank.card(), bot);
   if (role === 'guest') return;
   for (let i = 0; i < 40 && net === mine && !mine.foe; i++) await delay(100);
   if (net !== mine) return;
   mine.foe ||= Rank.readCard({}); // 소개가 오지 않아도 게임은 연다
-  const [, ok] = await Promise.all([delay(VS_MS), byServer(kind) ? agree(mine) : true]);
+  const [, ok] = await Promise.all([delay(VS_MS), !byServer(kind) || (bot ? agreeBot(mine) : agree(mine))]);
   while (net === mine && mine.lost) await delay(200); // 소개를 보는 사이에 끊겼으면 다시 이어진 뒤에 연다
   if (net === mine && ok) startOnlineGame();
 }
@@ -653,6 +668,61 @@ function cancelMatch() {
   if (!matching) return;
   matching.cancel();
   matching = null;
+}
+
+// -- 경쟁전의 AI 상대 -------------------------
+/**
+ * 참가자(P2) 자리에 앉은 AI. 사람의 브라우저처럼 방장의 말을 듣고 방장에게 말을 보낸다.
+ * 그래서 시간 제한, 항복, 나가면 패배, 결과 저장이 사람과 둘 때와 똑같이 흐른다.
+ */
+function botLink() {
+  let gone = false;
+  let busy = false;
+  let refused = false; // 방금 보낸 행동을 방장이 받아 주지 않았다
+  const say = (m) => gone || onHostData(m);
+  /** 본체와 함정을 고른다 */
+  async function setup() {
+    const my = session;
+    await ui.entered();
+    await delay(2500 + Math.random() * 3500);
+    if (gone || my !== session || state.phase !== 'setup') return;
+    const reals = pickRealBody(state, AI_PLAYER);
+    say({ t: 'assign', reals, traps: pickTraps(state, AI_PLAYER, reals) });
+  }
+  /** 내 차례가 이어지는 동안 둔다 */
+  async function play() {
+    if (busy) return;
+    busy = true;
+    const my = session;
+    const mine = () => !gone && my === session && ACTIVE.includes(state.phase) && state.current === AI_PLAYER;
+    while (mine()) {
+      const turn = seatKey();
+      await delay(600);
+      await ui.cutinIdle(); // 상대의 능력 장면과
+      if (state.phase === 'play') await delay(BANNER_MS + 200); // 턴 표시를 다 보여 준 뒤에
+      for (let n = 0; mine() && seatKey() === turn; n++) {
+        const action = n > 10 ? { type: 'end' } : decide(ai, state);
+        refused = false;
+        say({ t: 'act', action });
+        if (refused) {
+          console.warn('[AI] invalid action', action);
+          say({ t: 'act', action: { type: 'end' } });
+        }
+        if (seatKey() !== turn) break;
+        await delay(['activate', 'execute', 'load', 'place'].includes(action.type) ? 1250 : AI_TUNING.THINK_DELAY_MS);
+        await ui.cutinIdle();
+      }
+    }
+    busy = false;
+  }
+  return {
+    send(m) {
+      if (m.t === 'error') refused = true;
+      else if (m.t === 'state' && m.reset) setup();
+      else if (m.t === 'clock' && state.current === AI_PLAYER) play(); // 방장이 내 시간을 재기 시작했다
+    },
+    close: () => (gone = true),
+  };
 }
 
 // -- 친구에게 대전 신청 -----------------------
@@ -773,6 +843,16 @@ async function agree(mine) {
   }
   return false;
 }
+/** AI 와 두는 경쟁전을 서버에 연다 */
+async function agreeBot(mine) {
+  try {
+    await Cloud.openBot();
+    return (mine.agreed = true);
+  } catch (e) {
+    unrecorded(mine, e);
+    return false;
+  }
+}
 /** 참가자: 방장이 연 경기에 들어간다 */
 async function joinRanked(id) {
   const mine = net;
@@ -845,7 +925,7 @@ function startOnlineGame() {
   state = createGame('online');
   Object.assign(net, { started: true, settled: false });
   if (net.kind === 'ranked' && !Cloud.on()) Rank.openRanked(net.foe);
-  ai = null;
+  ai = net.bot ? createAI(AI_PLAYER) : null;
   eventCursor = 0;
   ui.reset();
   ui.startMatch();

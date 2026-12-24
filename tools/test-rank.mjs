@@ -99,6 +99,23 @@ test('배치 5판: 전승 / 전패 / 반반', () => {
   assert.ok(all.tier === 3 && none.tier === 1 && half.tier === 2);
 });
 
+test('AI 상대: 배치 중이거나 골드까지만 나서고, AI 만 이겨서는 골드까지만 배치된다', () => {
+  assert.ok(R.botPlays(R.fresh()) && R.botPlays({ ...R.fresh(), placed: 3, hidden: 1700 }));
+  for (const [p, want] of [[0, true], [1000, true], [1499, true], [1500, false], [2600, false], [4000, false]]) assert.equal(R.botPlays(at(p)), want, String(p));
+  let s = R.fresh();
+  for (let i = 0; i < 5; i++) s = R.applyRanked(s, { win: true, foe: s.hidden, bot: true }).state;
+  assert.equal(R.rankOf(s.points).label, '골드 1');
+  assert.equal(s.points, 1499);
+  // 사람을 이겨 이미 더 높으면 AI 를 이겨도 깎이지 않고, 지면 똑같이 내려간다
+  const high = { ...R.fresh(), placed: 3, hidden: 1700 };
+  assert.equal(R.applyRanked(high, { win: true, foe: 1700, bot: true }).state.hidden, 1700);
+  assert.equal(R.applyRanked(high, { win: false, foe: 1700, bot: true }).state.hidden, 1585);
+  // 배치 뒤에는 사람과 똑같이 움직인다
+  for (const win of [true, false]) assert.deepEqual(R.applyRanked(at(1250), { win, foe: 1250, bot: true }), R.applyRanked(at(1250), { win, foe: 1250 }));
+  // 상대가 보낸 소개로는 AI 인 척할 수 없다
+  assert.equal(R.readCard({ name: 'x', bot: true }).bot, undefined);
+});
+
 test('실력이 다른 사람들이 오래 두면 실력 순서대로 갈린다', () => {
   let seed = 7;
   const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
