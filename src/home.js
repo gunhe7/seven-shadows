@@ -10,7 +10,7 @@ import { createGate } from './gate3d.js';
 
 const L = 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
 const ic = (d) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
-const ICON = {
+export const ICON = {
   pen: ic(`<path d="M5 19l1-4L16 5l3 3L9 18z" ${L}/><path d="M14 7l3 3" ${L}/>`),
   ai: ic(`<path d="M12 3l7 4v8l-7 6-7-6V7z" ${L}/><path d="M8.5 11.5l2.5 1M15.500 11.500l-2.500 1" ${L}/>`),
   match: ic(`<path d="M5 4l10 11M19 4L9 15M4 15l5 5M20 15l-5 5M6.500 17.500L4 20M17.500 17.500L20 20" ${L}/>`),
@@ -20,6 +20,8 @@ const ICON = {
   flame: ic(`<path d="M12 3c1 4 5 5.500 5 10.500a5 5 0 0 1-10 0c0-2 1-3.300 2-4.500.3 1.500 1 2 1.700 2C11.500 8.500 11 6 12 3z" ${L}/>`),
   bars: ic(`<path d="M5 20v-5M10 20v-8M15 20V8.500M20 20V4" ${L}/>`),
   check: ic(`<path d="M5 12.5l4.700 4.700L19 7.500" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>`),
+  copy: ic(`<path d="M9 8.500h10.500V20H9z" ${L}/><path d="M15 8.500V4H4.500v11.500H9" ${L}/>`),
+  add: ic(`<circle cx="9.500" cy="8.500" r="3.500" ${L}/><path d="M3.500 19.500c0-3.300 2.500-5.500 6-5.500 1.600 0 3 .4 4 1.200M17.500 13.500v7M14 17h7" ${L}/>`),
   exit: ic(`<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9" ${L}/>`),
 };
 
@@ -105,12 +107,20 @@ export const HOME_HTML = (soundIcon) => /* html */ `
     <aside class="lb-side fp">
       <div class="lb-me">
         <span class="lb-face"><img src="${SHADOW_URLS.blue}" alt="" draggable="false"></span>
-        <span class="lb-id"><b id="lbName"></b><button class="lb-edit" data-rename title="이름 바꾸기">${ICON.pen}</button></span>
+        <span class="lb-who">
+          <span class="lb-id"><b id="lbName"></b><button class="lb-edit" data-rename title="이름 바꾸기">${ICON.pen}</button></span>
+          <button class="lb-code" data-fr="copy" title="내 고유 코드 복사" hidden><b id="lbTag"></b>${ICON.copy}</button>
+        </span>
       </div>
       <div class="lb-rankbox" id="lbRank"></div>
-      <h3 class="lb-h">최근 전적</h3>
+      ${
+        Cloud.on()
+          ? `<div class="sd-tabs" role="tablist"><button class="sd-tab" role="tab" data-fr="tab-friends">친구</button><button class="sd-tab" role="tab" data-fr="tab-log">최근 전적</button></div>
+      <ul class="lb-friends" id="lbFriends"></ul>`
+          : '<h3 class="lb-h">최근 전적</h3>'
+      }
       <ol class="lb-log" id="lbLog"></ol>
-      <button class="v-btn fp lb-friend" data-mode="online">${ICON.online}<span class="ft">친구 초대</span></button>
+      ${Cloud.on() ? `<button class="v-btn fp lb-friend" data-fr="add">${ICON.add}<span class="ft">친구 추가</span></button>` : `<button class="v-btn fp lb-friend" data-mode="online">${ICON.online}<span class="ft">친구 초대</span></button>`}
     </aside>
   </div>
 </section>`;

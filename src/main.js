@@ -20,6 +20,7 @@ import './record.css';
 import './pouch.css';
 import './desk.css';
 import './coach.css';
+import './social.css';
 import { hasScene, SCENE_MS, CARD_MS } from './cine.js';
 import { mountRotateNotice } from './mobile.js';
 import { AI_TUNING, CONFIG } from './config.js';
@@ -29,6 +30,7 @@ import { createAI, observe, decide, pickRealBody, pickTraps } from './ai.js';
 import { createUI } from './ui.js';
 import * as Rank from './rank.js';
 import * as Cloud from './cloud.js';
+import { createFriends } from './friends.js';
 import { openStage, STAGES } from './trial.js';
 import { hostRoom, joinRoom, quickMatch, cleanCode, netErrorText, redactState, redactEvents } from './net.js';
 
@@ -66,6 +68,10 @@ const ui = createUI(document.getElementById('app'), {
   leaveOnline,
   findMatch,
   cancelMatch,
+  friends: () => friends,
+  invite,
+  answerInvite,
+  codeSeen: () => note(CODE_NEWS, false),
   /** 지금 판의 종류와 두 사람 소개 (위쪽 판에 이름 / 티어를 적을 때) */
   match: () => (net ? { kind: net.kind, me: Rank.card(), foe: net.foe } : null),
 });
@@ -159,11 +165,22 @@ function restart() {
   ui.toast('방장에게 다시 하기를 요청했습니다');
 }
 
-let codeNews = false; // 계정이 새로 생겨 복구 코드를 알려야 하는지
-/** 매칭이나 결과 창을 가리지 않게, 홈이 보일 때 한 번만 알린다 */
+const CODE_NEWS = 'shadows-code-news'; // 계정이 새로 생겨 복구 코드를 알려야 한다는 표시. 창을 닫았다 켜도 남는다
+/** 이 브라우저에 적어 두는 표시: on 이 없으면 켜져 있는지 돌려준다 */
+function note(k, on) {
+  try {
+    if (on === undefined) return !!localStorage.getItem(k);
+    if (on) localStorage.setItem(k, '1');
+    else localStorage.removeItem(k);
+  } catch {
+    /* 저장 공간을 못 쓰는 환경 */
+  }
+  return false;
+}
+/** 지킬 기록이 생긴 뒤에, 매칭이나 결과 창을 가리지 않게 홈이 보일 때 한 번만 알린다 */
 function tellCode() {
-  if (!codeNews || !ui.homeFree()) return;
-  codeNews = false;
+  if (!note(CODE_NEWS) || !(Rank.profile().history.length || Rank.profile().trial) || !ui.homeFree()) return;
+  note(CODE_NEWS, false);
   ui.toast('기록을 서버에 저장했습니다. 다른 컴퓨터에서 이어 하려면 설정에서 복구 코드를 확인하세요', 'good');
 }
 
@@ -604,34 +621,134 @@ async function findMatch(kind = 'match') {
   }
   const m = quickMatch({ queue: byServer(kind) ? 'ranked-s1' : kind === 'ranked' ? 'ranked' : 'quickmatch', onData: (x) => (net && net.role === 'host' ? onHostData(x) : onGuestData(x)), ...linkWatch, onStatus: (t) => ui.matchStatus(t) });
   matching = m;
+  let res;
   try {
-    const res = await m.promise;
-    if (matching !== m) return res.link.close();
-    matching = null;
-    net = { role: res.role, me: res.role === 'host' ? 0 : 1, link: res.link, kind, foe: null };
-    // 서로 소개를 주고받고, 방장은 두 사람이 소개를 볼 시간을 준 뒤 판을 연다
-    net.link.send({ t: 'hello', card: myCard() });
-    gather();
-    ui.matchStatus('상대를 찾았습니다!', 'good');
-    if (res.role === 'guest') return;
-    const mine = net;
-    for (let i = 0; i < 40 && net === mine && !mine.foe; i++) await delay(100);
-    if (net !== mine) return;
-    mine.foe ||= Rank.readCard({}); // 소개가 오지 않아도 게임은 연다
-    const [, ok] = await Promise.all([delay(VS_MS), byServer(kind) ? agree(mine) : true]);
-    while (net === mine && mine.lost) await delay(200); // 소개를 보는 사이에 끊겼으면 다시 이어진 뒤에 연다
-    if (net === mine && ok) startOnlineGame();
+    res = await m.promise;
   } catch (e) {
     if (matching !== m) return;
     matching = null;
-    ui.matchStatus(netErrorText(e), 'bad');
+    return ui.matchStatus(netErrorText(e), 'bad');
   }
+  if (matching !== m) return res.link.close();
+  matching = null;
+  begin(res, kind);
+}
+/** 상대와 이어졌다: 서로 소개를 주고받고, 방장은 두 사람이 소개를 볼 시간을 준 뒤 판을 연다 */
+async function begin({ role, link }, kind) {
+  const mine = (net = { role, me: role === 'host' ? 0 : 1, link, kind, foe: null });
+  link.send({ t: 'hello', card: myCard() });
+  ui.uninvited(); // 다른 친구의 신청은 답하지 못한 것으로 둔다
+  gather();
+  ui.matched(kind);
+  if (role === 'guest') return;
+  for (let i = 0; i < 40 && net === mine && !mine.foe; i++) await delay(100);
+  if (net !== mine) return;
+  mine.foe ||= Rank.readCard({}); // 소개가 오지 않아도 게임은 연다
+  const [, ok] = await Promise.all([delay(VS_MS), byServer(kind) ? agree(mine) : true]);
+  while (net === mine && mine.lost) await delay(200); // 소개를 보는 사이에 끊겼으면 다시 이어진 뒤에 연다
+  if (net === mine && ok) startOnlineGame();
 }
 function cancelMatch() {
+  withdraw();
   if (!matching) return;
   matching.cancel();
   matching = null;
 }
+
+// -- 친구에게 대전 신청 -----------------------
+// 신청한 사람이 방을 열고 코드를 친구에게 보낸다. 친구가 수락하면 그 방으로 들어온다.
+// 답을 기다리는 동안에도 net 은 비어 있어 연습을 계속할 수 있다.
+const INVITE_MS = 30000;
+let sentTo = null; // 내가 보낸 신청 { uid, link, timer }
+const calls = new Map(); // 내가 받은 신청: 친구 -> 방 코드
+const playing = () => !!net && (net.started ? state.phase !== 'over' : !!net.foe || net.kind !== 'online');
+/** 신청을 거둔다. why = 화면에 알릴 까닭 */
+function withdraw(why = '') {
+  const x = sentTo;
+  if (!x) return;
+  sentTo = null;
+  clearTimeout(x.timer);
+  x.link?.close();
+  friends.say(x.uid, { t: 'uninvite' });
+  ui.inviteEnd(why);
+}
+async function invite(uid) {
+  const f = friends.get(uid);
+  if (!f?.ok || playing()) return;
+  if (sentTo?.uid === uid) return ui.toast(`${f.name} 님의 답을 기다리고 있습니다`);
+  if (calls.has(uid)) return ui.uninvited(uid), answerInvite(uid, true); // 그 친구도 나에게 신청해 두었다
+  if (!f.state) return ui.toast(`${f.name} 님이 접속해 있지 않습니다`, 'warn');
+  if (f.state === 'match') return ui.toast(`${f.name} 님은 지금 대전 중입니다`, 'warn');
+  ui.stopMatching();
+  withdraw();
+  closeNet();
+  const mine = (sentTo = { uid, link: null, timer: 0 });
+  ui.inviting(f.name);
+  try {
+    mine.link = await hostRoom({
+      onJoin: () => {
+        if (sentTo !== mine) return mine.link.close();
+        clearTimeout(mine.timer);
+        sentTo = null;
+        ui.inviteEnd();
+        begin({ role: 'host', link: mine.link }, 'online');
+      },
+      onData: onHostData,
+      ...linkWatch,
+    });
+  } catch (e) {
+    if (sentTo === mine) withdraw(netErrorText(e));
+    return;
+  }
+  if (sentTo !== mine) return mine.link.close();
+  if (!friends.say(uid, { t: 'invite', code: mine.link.code })) return withdraw(`${f.name} 님과 연결이 끊어졌습니다`);
+  mine.timer = setTimeout(() => sentTo === mine && withdraw(`${f.name} 님이 답하지 않았습니다`), INVITE_MS);
+}
+async function answerInvite(uid, ok) {
+  const code = calls.get(uid);
+  calls.delete(uid);
+  if (!code) return ok && ui.toast('상대가 신청을 거두었습니다', 'warn');
+  if (!ok || playing()) return friends.say(uid, { t: 'answer', why: ok ? 'busy' : 'no' });
+  ui.stopMatching();
+  withdraw();
+  closeNet();
+  friends.say(uid, { t: 'answer', why: 'yes' });
+  ui.toast('친구의 방으로 들어가는 중...');
+  try {
+    const link = await joinRoom(code, { onData: onGuestData, ...linkWatch });
+    if (playing()) return link.close();
+    closeNet();
+    begin({ role: 'guest', link }, 'online');
+  } catch (e) {
+    ui.toast(e?.type === 'peer-unavailable' ? '상대가 신청을 거두었습니다' : netErrorText(e), 'warn');
+  }
+}
+/** 친구가 보낸 말 */
+function fromFriend(uid, m) {
+  if (m.t === 'invite') {
+    const code = cleanCode(m.code);
+    if (code.length !== 5) return;
+    if (playing()) return friends.say(uid, { t: 'answer', why: 'busy' });
+    calls.set(uid, code);
+    return ui.invited(friends.get(uid));
+  }
+  if (m.t === 'uninvite') return calls.delete(uid), ui.uninvited(uid);
+  if (m.t !== 'answer' || sentTo?.uid !== uid) return;
+  const { name } = friends.get(uid);
+  if (m.why === 'yes') return clearTimeout(sentTo.timer), (sentTo.timer = setTimeout(() => withdraw('친구와 연결하지 못했습니다. 다시 신청해 주세요'), 20000)); // 곧 들어온다
+  withdraw(m.why === 'busy' ? `${name} 님은 지금 대전 중입니다` : `${name} 님이 신청을 거절했습니다`);
+}
+const friends = createFriends({
+  state: () => (playing() ? 'match' : matching ? 'queue' : ui.inGame() && state.mode !== 'online' && state.phase !== 'over' ? 'practice' : 'home'),
+  onMessage: fromFriend,
+  onAsk: (list) => ui.homeReady.catch(() => {}).then(() => ui.friendAsk(list)),
+  onAccepted: ui.friendYes,
+  onChange() {
+    ui.friendsChanged();
+    if (sentTo?.link && !friends.get(sentTo.uid)?.state) withdraw('친구가 접속을 끊었습니다');
+    for (const uid of calls.keys()) if (!friends.get(uid)?.state) calls.delete(uid), ui.uninvited(uid);
+  },
+});
 
 /** 방장: 서버에 경기를 열고 상대가 들어올 때까지 기다린다. 안 되면 없던 일로 하고 false */
 async function agree(mine) {
@@ -715,6 +832,7 @@ async function peerLeft(why) {
   session++;
   view = { viewer: null, locked: true };
   ui.closeOverlays();
+  ui.matchStatus('');
   ui.showScreen('menu');
   const text = why === 'left' ? '상대가 나갔습니다' : '상대와 연결이 끊어졌습니다';
   if (mine.started || mine.kind === 'online') ui.toast(text, 'warn');
@@ -874,13 +992,14 @@ const abandoned = Cloud.on() ? null : Rank.settleAbandoned();
 ui.showScreen('menu');
 if (abandoned) tellAbandoned(abandoned);
 // 서버에 저장된 기록을 가져온다. 연결이 안 되면 이 브라우저의 기록으로 계속한다
-Cloud.whenNew(() => ((codeNews = !ui.settingsOpen()), tellCode())); // 설정에서 코드를 보려고 만든 것이면 알릴 필요가 없다
+Cloud.whenNew(() => (note(CODE_NEWS, true), tellCode()));
 Cloud.start()
   .then((change) => {
     ui.refreshHome();
     if (change) tellAbandoned(change);
   })
-  .catch(() => {});
+  .catch(() => {})
+  .then(() => friends.start());
 /** 시작 로고가 끝난 뒤에 알린다. 그사이 게임을 시작했으면 짧게만 */
 async function tellAbandoned(change) {
   await ui.homeReady.catch(() => {});
@@ -894,6 +1013,6 @@ async function tellAbandoned(change) {
 }
 
 // 개발 모드 전용 디버그 핸들 (빌드 결과물에는 포함되지 않음)
-if (import.meta.env.DEV) window.__fs = { trial: () => trial, startTrial, startMode, rank: Rank, stages: STAGES, state: () => state, render: () => ui.render(), net: () => net, fx: (evs) => ui.playFx(evs), act: (a) => act(a) };
+if (import.meta.env.DEV) window.__fs = { trial: () => trial, startTrial, startMode, rank: Rank, stages: STAGES, state: () => state, render: () => ui.render(), net: () => net, friends, fx: (evs) => ui.playFx(evs), act: (a) => act(a) };
 
 mountRotateNotice();

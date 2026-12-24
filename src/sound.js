@@ -602,6 +602,20 @@ const SFX = {
     choir(c, [N.D3 / 2, N.A2, N.D3, N.F3], { dur: 2.6, vol: 0.13, at: 0.36, attack: 0.7 });
     vortex(c, { dur: 2.3, vol: 0.16, from: 220, to: 620, spin: [1.1, 2.2], at: 0.5, rev: 0.4 });
   },
+  // 친구의 대전 신청: 먼 전장의 북 두 번 + 낮은 뿔나팔 + 숨
+  summon: (c) => {
+    boom(c, { vol: 0.42, low: 52, dur: 0.42, rev: 0.4 });
+    boom(c, { at: 0.26, vol: 0.6, low: 44, dur: 0.6, rev: 0.45 });
+    brass(c, [N.D3, N.A3], { dur: 1.3, vol: 0.055, at: 0.3, bright: 1300, attack: 0.16, rev: 0.6 });
+    breath(c, 294, { to: 392, dur: 1.4, vol: 0.05, at: 0.3, attack: 0.5 });
+  },
+  // 친구 요청: 두루마리가 펼쳐지고 밀랍 도장이 톡 떨어진다
+  ask: (c) => {
+    rustle(c, [0, 0.12, 0.23], 0.17, 0);
+    knock(c, 'pebble', { at: 0.42, vol: 0.2, rate: 0.7, rev: 0.16 });
+    knock(c, 'stone', { at: 0.42, vol: 0.2, rate: 1.5, rev: 0.14 });
+    breath(c, 262, { to: 330, dur: 0.7, vol: 0.03, at: 0.4, attack: 0.2 });
+  },
   // 승리: 장대한 금관 팡파르 + 합창 + 심벌
   win: (c) => {
     boom(c, { vol: 0.7, low: 50, dur: 0.8 });

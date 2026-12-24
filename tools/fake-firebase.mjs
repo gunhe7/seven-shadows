@@ -15,7 +15,7 @@ function compile(text) {
       .replace(/duration\.value\((\d+), 's'\)/g, '($1 * 1e6)')
       .replace(/([\w.]+)\.matches\('([^']*)'\)/g, "new RegExp('^(?:$2)$$').test($1)")
       .replace(/([\w.]+) is (\w+)/g, "isType($1, '$2')")
-      .replace(/([\w.]+) in (\[[^\]]*\])/g, '$2.includes($1)')
+      .replace(/([\w.]+) in (\[[^\]]*\]|[\w.]+\.who)/g, '$2.includes($1)')
       .replace(/\.size\(\)/g, '.length')
       .replace(/math\./g, 'Math.')
       .replace(/ == /g, ' === ')
@@ -26,11 +26,11 @@ function compile(text) {
   for (const [, col, v, body] of src.matchAll(/match \/(\w+)\/\{(\w+)\} \{([\s\S]*?)\n {4}\}/g)) {
     rules[col] = {};
     for (const [, ops, cond] of body.matchAll(/allow ([\w, ]+): if ([\s\S]*?);/g))
-      for (const op of ops.split(',')) rules[col][op.trim()] = new Function('request', 'resource', 'get', 'getAfter', 'isType', v, `${fns.join('\n')}\nreturn (${js(cond)});`);
+      for (const op of ops.split(',')) rules[col][op.trim()] = new Function('request', 'resource', 'get', 'getAfter', 'exists', 'isType', v, `${fns.join('\n')}\nreturn (${js(cond)});`);
   }
   return rules;
 }
-const isType = (v, t) => (t === 'string' ? typeof v === 'string' : t === 'int' ? Number.isInteger(v) : typeof v === t);
+const isType = (v, t) => (t === 'string' ? typeof v === 'string' : t === 'int' ? Number.isInteger(v) : t === 'list' ? Array.isArray(v) : typeof v === t);
 /** 규칙이 보는 문서: diff / keys 를 가진 객체 */
 const view = (d) => {
   const o = { ...d };
@@ -51,9 +51,9 @@ export function startFake(port = 0) {
   const nowUs = () => (Date.now() + ahead) * 1000;
   const iso = (us) => `${new Date(Math.floor(us / 1000)).toISOString().slice(0, -1)}${String(us % 1000).padStart(3, '0')}Z`;
   const us = (s) => Date.parse(`${s.slice(0, 23)}Z`) * 1000 + Number((s.slice(23, -1) || '0').padEnd(3, '0'));
-  const dec = (v) => ('integerValue' in v ? Number(v.integerValue) : 'timestampValue' in v ? us(v.timestampValue) : 'nullValue' in v ? null : (v.stringValue ?? v.booleanValue));
+  const dec = (v) => ('arrayValue' in v ? (v.arrayValue.values || []).map(dec) : 'integerValue' in v ? Number(v.integerValue) : 'timestampValue' in v ? us(v.timestampValue) : 'nullValue' in v ? null : (v.stringValue ?? v.booleanValue));
   const TIMES = ['at', 'ta', 'tb', 'last', 'made'];
-  const enc = (k, v) => (v === null ? { nullValue: null } : typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'string' ? { stringValue: v } : TIMES.includes(k) ? { timestampValue: iso(v) } : { integerValue: String(v) });
+  const enc = (k, v) => (Array.isArray(v) ? { arrayValue: { values: v.map((x) => enc(k, x)) } } : v === null ? { nullValue: null } : typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'string' ? { stringValue: v } : TIMES.includes(k) ? { timestampValue: iso(v) } : { integerValue: String(v) });
   const need = (map) => (path) => {
     if (!map.has(path)) throw new Error(`없는 문서 ${path}`);
     return { data: view(map.get(path)) };
@@ -64,12 +64,13 @@ export function startFake(port = 0) {
     const old = before.get(path);
     const request = { auth: uid ? { uid } : null, time, resource: { data: after.has(path) ? view(after.get(path)) : null } };
     try {
-      return !!rule && rule(request, old ? { data: view(old) } : null, need(before), need(after), isType, id) === true;
+      return !!rule && rule(request, old ? { data: view(old) } : null, need(before), need(after), (p) => before.has(p), isType, id) === true;
     } catch (e) {
       log.push(`${op} ${path}: ${e.message}`);
       return false; // 규칙을 계산하다 오류가 나면 거절 (진짜와 같다)
     }
   };
+  const shape = (path) => ({ name: `projects/fake/databases/(default)/documents/${path}`, fields: Object.fromEntries(Object.entries(docs.get(path)).map(([k, v]) => [k, enc(k, v)])) });
   const server = createServer(async (req, res) => {
     let body = '';
     for await (const c of req) body += c;
@@ -99,8 +100,13 @@ export function startFake(port = 0) {
       const after = new Map(docs);
       const jobs = [];
       for (const w of q.writes) {
-        const path = w.update.name.split('/documents/')[1];
+        const path = (w.delete || w.update.name).split('/documents/')[1];
         const old = docs.get(path);
+        if (w.delete) {
+          after.delete(path);
+          jobs.push(['delete', path]);
+          continue;
+        }
         if (w.currentDocument && w.currentDocument.exists !== !!old) return no(old ? 409 : 404, 'precondition');
         const set = Object.fromEntries(Object.entries(w.update.fields || {}).map(([k, v]) => [k, dec(v)]));
         const next = w.updateMask ? { ...old, ...set } : set;
@@ -109,13 +115,22 @@ export function startFake(port = 0) {
         jobs.push([old ? 'update' : 'create', path]);
       }
       for (const [op, path] of jobs) if (!allowed(op, path, uid, docs, after, time)) return no(403, `규칙이 거절: ${op} ${path}`);
-      for (const [, path] of jobs) docs.set(path, after.get(path));
+      for (const [op, path] of jobs) op === 'delete' ? docs.delete(path) : docs.set(path, after.get(path));
       return send(200, { commitTime: iso(time) });
+    }
+    if (rest === ':runQuery') {
+      // 이 게임이 쓰는 질문 하나만 안다: 어느 묶음에서 who 에 누가 들어 있는 문서
+      const { from, where, limit } = q.structuredQuery;
+      const { field, op, value } = where.fieldFilter;
+      if (op !== 'ARRAY_CONTAINS') return no(400, op);
+      const hits = [...docs.keys()].filter((p) => p.startsWith(`${from[0].collectionId}/`) && docs.get(p)[field.fieldPath]?.includes(dec(value))).slice(0, limit);
+      if (dec(value) !== uid || !hits.every((p) => allowed('list', p, uid, docs, docs, nowUs()))) return no(403, '규칙이 거절: list');
+      return send(200, hits.length ? hits.map((p) => ({ document: shape(p) })) : [{ readTime: iso(nowUs()) }]);
     }
     const path = rest.slice(1);
     if (!allowed('get', path, uid, docs, docs, nowUs())) return no(403, `규칙이 거절: get ${path}`);
     if (!docs.has(path)) return no(404, 'NOT_FOUND');
-    return send(200, { name: path, fields: Object.fromEntries(Object.entries(docs.get(path)).map(([k, v]) => [k, enc(k, v)])) });
+    return send(200, shape(path));
   });
   return new Promise((done) =>
     server.listen(port, '127.0.0.1', () => {

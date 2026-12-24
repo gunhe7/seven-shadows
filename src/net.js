@@ -3,20 +3,20 @@
 // 참가자(guest) = P2 는 행동을 방장에게 보내고, 자기에게 보여도 되는 부분만 지운 상태를 받는다.
 import Peer from 'peerjs';
 
-const PREFIX = 'seven-shadows-v5-'; // 끝 숫자: 주고받는 방식이나 규칙이 달라지면 올린다 (옛 버전과는 만나지 않는다)
+export const PREFIX = 'seven-shadows-v5-'; // 끝 숫자: 주고받는 방식이나 규칙이 달라지면 올린다 (옛 버전과는 만나지 않는다)
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 헷갈리는 0/O, 1/I 제외
 export const makeCode = () => Array.from({ length: 5 }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join('');
 export const cleanCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
 
-const OPTS = { debug: 0 };
+export const OPTS = { debug: 0 };
 /** 이름을 완전히 내놓는다. destroy() 도 'disconnected' 를 알리므로, 다시 잇는 처리를 먼저 떼지 않으면
  *  그 이름으로 되살아나 창을 닫을 때까지 붙잡고 있는다 (대기실이면 아무도 새로 만나지 못한다) */
-const quit = (p) => {
+export const quit = (p) => {
   p.removeAllListeners('disconnected');
   if (!p.destroyed) p.destroy();
 };
 
-const CONN = { reliable: true, serialization: 'json' };
+export const CONN = { reliable: true, serialization: 'json' };
 const PING_MS = 2000; // 살아 있다는 신호
 const DEAD_MS = 8000; // 이만큼 아무 소식이 없으면 끊긴 것으로 보고 다시 잇기 시작한다
 const PIECE = 4000; // 한 번에 보내는 글자 수. PeerJS 는 한 덩이가 16300 바이트를 넘으면 보내지 않고 오류를 낸다 (한글은 글자당 3바이트)

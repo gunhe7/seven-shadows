@@ -3,12 +3,15 @@ rules_version = '2';
 //   players/{uid}  이름과 티어. 경기 하나를 연 뒤(open) 그 결과로만 점수가 움직인다
 //   matches/{id}   경기 하나. 두 사람이 모두 들어와야(ok) 유효하고, 각자 승패를 한 번씩 적는다(ca, cb)
 //   logs/{uid}     최근 전적. 본인만 읽고 쓴다
+//   tags/{code}    고유 코드 -> 계정. 한 사람이 하나만, 먼저 차지한 사람의 것이고 바꿀 수 없다
+//   links/{a_b}    두 사람 사이. ok = 친구, 아니면 from 이 보낸 요청. 두 사람만 읽고, 받은 사람만 수락한다
 // 점수 계산은 src/rank.js 의 applyRanked 와 같은 식이다. 한쪽을 고치면 다른 쪽도 고친다.
 // 시험: node tools/test-cloud.mjs (이 파일을 읽어 그대로 실행해 본다)
 service cloud.firestore {
   match /databases/{db}/documents {
     function P(u) { return /databases/$(db)/documents/players/$(u); }
     function M(id) { return /databases/$(db)/documents/matches/$(id); }
+    function T(code) { return /databases/$(db)/documents/tags/$(code); }
     function me(u) { return request.auth != null && request.auth.uid == u; }
     function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
     function goodName(n) { return n is string && n.size() >= 1 && n.size() <= 10 && n.matches('[0-9A-Za-z_가-힣ㄱ-ㅎㅏ-ㅣ ]+'); }
@@ -57,6 +60,8 @@ service cloud.firestore {
     function voided(p, q) { return q.voids == p.voids + 1 && changed().hasOnly(['open', 'last', 'voids']); }
 
     function renamed() { return changed().hasOnly(['name']) && goodName(request.resource.data.name); }
+    // 고유 코드는 처음 한 번만 정한다. 같은 저장 안에서 tags 에도 내 것으로 적혀야 한다
+    function tagged(u) { return changed().hasOnly(['tag']) && !('tag' in resource.data) && getAfter(T(request.resource.data.tag)).data.uid == u; }
     function opened(u) {
       let p = resource.data;
       let q = request.resource.data;
@@ -98,7 +103,7 @@ service cloud.firestore {
         && request.resource.data.open == null
         && request.resource.data.last == null
         && request.resource.data.made == request.time;
-      allow update: if me(uid) && (renamed() || (resource.data.open == null ? opened(uid) : (dropped() || settled(uid))));
+      allow update: if me(uid) && (renamed() || tagged(uid) || (resource.data.open == null ? opened(uid) : (dropped() || settled(uid))));
     }
 
     match /matches/{id} {
@@ -123,6 +128,41 @@ service cloud.firestore {
           && request.resource.data.ca in ['win', 'loss'] && request.resource.data.ta == request.time)
         || (me(resource.data.b) && resource.data.ok == true && changed().hasOnly(['cb', 'tb']) && resource.data.cb == ''
           && request.resource.data.cb in ['win', 'loss'] && request.resource.data.tb == request.time);
+    }
+
+    match /tags/{code} {
+      allow get: if request.auth != null;
+      allow create: if me(request.resource.data.uid)
+        && code.matches('[1-9][0-9]{4,6}')
+        && request.resource.data.keys().hasOnly(['uid'])
+        && getAfter(P(request.resource.data.uid)).data.tag == code
+        && !('tag' in get(P(request.resource.data.uid)).data);
+    }
+
+    match /links/{id} {
+      allow get, list: if request.auth != null && request.auth.uid in resource.data.who;
+      // 요청 보내기. key = 두 사람만 아는 값 (접속해 있을 때 서로 진짜인지 확인한다)
+      allow create: if me(request.resource.data.from)
+        && request.resource.data.keys().hasOnly(['who', 'from', 'ok', 'key', 'at'])
+        && request.resource.data.who is list
+        && request.resource.data.who.size() == 2
+        && request.resource.data.who[0] != request.resource.data.who[1]
+        && request.resource.data.from in request.resource.data.who
+        && id == request.resource.data.who[0] + '_' + request.resource.data.who[1]
+        && exists(P(request.resource.data.who[0]))
+        && exists(P(request.resource.data.who[1]))
+        && request.resource.data.ok == false
+        && request.resource.data.key is string
+        && request.resource.data.key.size() == 32
+        && request.resource.data.at == request.time;
+      // 받은 사람만 수락한다
+      allow update: if request.auth != null
+        && request.auth.uid in resource.data.who
+        && request.auth.uid != resource.data.from
+        && changed().hasOnly(['ok'])
+        && request.resource.data.ok == true;
+      // 거절, 요청 취소, 친구 끊기
+      allow delete: if request.auth != null && request.auth.uid in resource.data.who;
     }
 
     match /logs/{uid} {

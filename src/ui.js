@@ -13,6 +13,7 @@ import { HOME_HTML, bindHome, emblem, esc, vsHTML, resultHTML, playResult } from
 import { GO_MS } from './gate3d.js';
 import { rankOf, profile } from './rank.js';
 import { recordHTML, whoName, josa } from './record.js';
+import { SOCIAL_HTML, createSocial } from './social.js';
 import { sfx, skillSound, sprungSound, slaySound, finaleSound, portalSound, duckMusic, coinSound, isMuted, setMuted, initMusic, setMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
 import {
   N,
@@ -386,7 +387,7 @@ ${HOME_HTML(isMuted() ? ICONS.soundOff() : ICONS.soundOn())}
     <label class="set-row"><span><b>능력 발동 연출</b><small>나와 상대가 구슬을 쓸 때 카메라가 판으로 날아가 보여 주기</small></span><input type="checkbox" id="setCutin" /><i class="set-sw"></i></label>
     <label class="set-row"><span><b>턴 시작 표시</b><small>내 턴 / 상대 턴 큰 글씨</small></span><input type="checkbox" id="setBanner" /><i class="set-sw"></i></label>
     <section class="set-code hidden" id="setCode">
-      <span><b>복구 코드</b><small>다른 컴퓨터에서 이 코드를 넣으면 이름, 티어, 전적이 이어집니다. 남에게 보여 주지 마세요.</small></span>
+      <span><b>복구 코드</b><small>다른 컴퓨터에서 이 코드를 넣으면 이름, 티어, 전적, 친구가 이어집니다. 남에게 보여 주지 마세요. (친구에게 알려 주는 #숫자 코드와 다릅니다)</small></span>
       <div class="code-line"><output id="myCode"></output><button class="btn" data-code-show>코드 보기</button></div>
       <div class="code-line"><input id="codeInput" maxlength="24" autocomplete="off" spellcheck="false" placeholder="다른 컴퓨터의 코드 입력" aria-label="다른 컴퓨터의 복구 코드" /><button class="btn" data-code-use>불러오기</button></div>
       <p id="codeStatus" role="status"></p>
@@ -418,6 +419,7 @@ ${HOME_HTML(isMuted() ? ICONS.soundOff() : ICONS.soundOn())}
     <p class="lobby-note">기기끼리 직접 연결합니다(WebRTC). 일부 회사망 / 학교망에서는 연결되지 않을 수 있습니다.</p>
   </div>
 </div></div>
+${SOCIAL_HTML}
 <div id="toasts" class="toasts"></div>
 `;
 
@@ -2581,6 +2583,10 @@ export function createUI(root, ctl) {
 
   const home = bindHome(el.menu, () => Cloud.on() && Cloud.account() && Cloud.save().catch((e) => toast(`이름을 서버에 저장하지 못했습니다. ${Cloud.errorText(e)}`, 'warn')));
   const homeView = (v) => home.view(v);
+  const social = createSocial(root, ctl, {
+    toast,
+    confirm: (title, body, label, onClick) => (plainAlert(), modal(title, body, [{ label, cls: 'danger', onClick }, { label: '취소', cls: 'ghost' }], true)),
+  });
 
   root.addEventListener('click', (e) => {
     const t = e.target.closest('button');
@@ -2600,6 +2606,7 @@ export function createUI(root, ctl) {
       return;
     }
     if (!t.disabled) sfx(t.dataset.card || t.dataset.slot !== undefined ? 'select' : 'click');
+    if (t.dataset.fr) return social.press(t);
     if (t.dataset.mode) return ctl.startMode(t.dataset.mode);
     if (t.dataset.trial) return ctl.startTrial(Number(t.dataset.trial));
     if (t.hasAttribute('data-trial-list')) return ctl.toTrials();
@@ -2833,6 +2840,7 @@ export function createUI(root, ctl) {
       b.textContent = '복사';
       b.dataset.codeShow = 'copy';
       codeStatus();
+      ctl.codeSeen();
       home.render();
     } catch (e) {
       codeStatus(Cloud.errorText(e), 'bad');
@@ -2856,6 +2864,7 @@ export function createUI(root, ctl) {
             await Cloud.restore(code);
             hideCode();
             codeStatus('기록을 불러왔습니다.', 'good');
+            ctl.friends().restart();
           } catch (e) {
             codeStatus(Cloud.errorText(e), 'bad');
           }
@@ -3009,6 +3018,7 @@ export function createUI(root, ctl) {
       if (coinPending) coinPending();
       el.rules.classList.add('hidden');
       closeCodex();
+      social.close();
       el.settings.classList.add('hidden');
       hideOrbInfo();
       ui.memoMode = false;
@@ -3161,8 +3171,8 @@ export function createUI(root, ctl) {
 
   // -- 실시간 매칭 화면 ------------------------
   // 찾는 동안은 맨 위에 작은 표시만 띄워 다른 화면을 쓰거나 연습을 할 수 있게 하고, 상대를 만나면 소개 창을 연다
-  let match = null; // 찾는 중이거나 실패한 매칭 { kind, since, bad }
-  const MATCH_NAME = { ranked: '경쟁전', match: '빠른 대전' };
+  let match = null; // 찾는 중이거나 실패한 매칭 { kind, since, bad }. 친구에게 보낸 신청(kind: 'invite')도 같은 자리에 { who: 이름 } 으로 띄운다
+  const MATCH_NAME = { ranked: '경쟁전', match: '빠른 대전', online: '친구 대전' };
   setInterval(() => match && !match.bad && tickMatch(), 500);
   function tickMatch() {
     const s = Math.floor((Date.now() - match.since) / 1000);
@@ -3171,11 +3181,27 @@ export function createUI(root, ctl) {
   function openMatching(kind) {
     if (match?.kind === kind && !match.bad) return toast(`이미 ${MATCH_NAME[kind]} 상대를 찾고 있습니다`);
     match = { kind, since: Date.now(), bad: false };
-    el.matching.querySelector('#matchTitle').textContent = MATCH_NAME[kind];
     matchStatus('매칭중');
     tickMatch();
     start3D(); // 만나자마자 들어갈 수 있게 방을 미리 준비한다
     ctl.findMatch(kind);
+  }
+  /** 친구에게 대전을 신청했다: 답을 기다리는 동안 매칭과 같은 자리에 작게 띄운다 */
+  function inviting(name) {
+    match = { kind: 'invite', who: name, since: Date.now(), bad: false };
+    matchStatus('님의 답을 기다리는 중');
+    tickMatch();
+    start3D();
+  }
+  /** 신청이 끝났다 (취소, 거절, 시간 초과). 까닭이 있으면 알린다 */
+  function inviteEnd(text = '') {
+    if (match?.kind === 'invite') (match = null), matchStatus('');
+    if (text) toast(text, 'warn');
+  }
+  /** 상대와 이어졌다: 소개 창을 연다 */
+  function matched(kind) {
+    el.matching.querySelector('#matchTitle').textContent = MATCH_NAME[kind];
+    matchStatus(kind === 'online' ? '친구와 이어졌습니다!' : '상대를 찾았습니다!', 'good');
   }
   /** text = 지금 하는 일. kind: '' = 찾는 중, 'good' = 상대를 만났다, 'bad' = 그만두게 된 까닭 */
   function matchStatus(text, kind = '') {
@@ -3194,7 +3220,7 @@ export function createUI(root, ctl) {
     }
     if (!match) return;
     el.pill.classList.toggle('bad', match.bad);
-    el.pill.querySelector('b').textContent = MATCH_NAME[match.kind];
+    el.pill.querySelector('b').textContent = match.who || MATCH_NAME[match.kind];
     el.pill.querySelector('span').textContent = match.bad ? '매칭 실패' : text;
     el.pill.title = match.bad ? text : '';
     el.pill.querySelector('[data-match-retry]').hidden = !match.bad;
@@ -3713,6 +3739,7 @@ export function createUI(root, ctl) {
     el.lobby.classList.add('hidden');
     el.settings.classList.add('hidden');
     closeCodex();
+    social.close();
     el.matching.classList.add('hidden');
   }
   function showScreen(name, view = 'main') {
@@ -3735,12 +3762,20 @@ export function createUI(root, ctl) {
     playFx,
     toast,
     refreshHome: () => home.render(),
+    friendsChanged: () => social.render(),
+    friendAsk: social.asked,
+    friendYes: social.accepted,
+    invited: social.invited,
+    uninvited: social.uninvited,
+    inviting,
+    inviteEnd,
+    matched,
     /** 시작 로고가 끝나고 홈이 보일 때 */
     homeReady: forgeReady,
     /** 홈이 보이고 위에 열린 창이 없는지 */
     homeFree: () => !entry && !el.menu.classList.contains('hidden') && !root.querySelector('.overlay:not(.hidden)'),
     relink,
-    settingsOpen: () => !el.settings.classList.contains('hidden'),
+    inGame: () => !el.game.classList.contains('hidden'),
     curtain,
     gameOver,
     reset,

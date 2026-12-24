@@ -1,6 +1,6 @@
 // 서버 저장 시험.
 //   node tools/test-cloud.mjs         내 PC 안의 시험용 서버(fake-firebase.mjs)에서 규칙 파일을 그대로 실행한다
-//   node tools/test-cloud.mjs --real  src/cloud-config.js 의 진짜 Firebase 에서 시험 계정 둘로 확인한다 (약 1분)
+//   node tools/test-cloud.mjs --real  src/cloud-config.js 의 진짜 Firebase 에서 시험 계정으로 확인한다 (약 1분). --friends 를 더하면 고유 코드와 친구까지만
 import assert from 'node:assert/strict';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
@@ -26,14 +26,16 @@ if (!isMainThread) {
     name: (n) => Rank.setName(n),
     record: (r) => Rank.record(r),
     /** 규칙을 어기는 요청을 그대로 보내 본다. 응답 번호를 돌려준다 */
-    raw: async (writes) => (await fetch(`${HOST.db}/${root}:commit`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: await bearer() }, body: JSON.stringify({ writes: writes.map((w) => ({ ...w, update: { ...w.update, name: `${root}/${w.update.name}` } })) }) })).status,
+    raw: async (writes) => (await fetch(`${HOST.db}/${root}:commit`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: await bearer() }, body: JSON.stringify({ writes: writes.map((w) => (w.delete ? { delete: `${root}/${w.delete}` } : { ...w, update: { ...w.update, name: `${root}/${w.update.name}` } })) }) })).status,
+    /** 남의 친구 목록을 물어본다 */
+    snoop: async (uid) => (await fetch(`${HOST.db}/${root}:runQuery`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: await bearer() }, body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'links' }], where: { fieldFilter: { field: { fieldPath: 'who' }, op: 'ARRAY_CONTAINS', value: { stringValue: uid } } }, limit: 5 } }) })).status,
     peek: async (path) => (await fetch(`${HOST.db}/${root}/${path}`, { headers: { Authorization: await bearer() } })).status,
     wipe: () => mem.clear(),
     /** 시험이 끝난 계정을 지운다 */
     bye: async () => (await fetch(`${HOST.auth}/accounts:delete?key=${workerData.key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: (await bearer()).slice(7) }) })).status,
     memory: () => [...mem],
   };
-  for (const k of ['save', 'start', 'restore', 'prepare', 'open', 'confirm', 'drop', 'finish']) ops[k] = Cloud[k];
+  for (const k of ['save', 'start', 'restore', 'prepare', 'open', 'confirm', 'drop', 'finish', 'myTag', 'findByTag', 'links', 'askLink', 'acceptLink', 'cutLink']) ops[k] = Cloud[k];
   parentPort.on('message', async ({ id, op, args }) => {
     try {
       parentPort.postMessage({ id, value: await ops[op](...args) });
@@ -130,6 +132,71 @@ if (!isMainThread) {
     assert.equal(await C.uid(), await A.uid());
     if (F) assert.ok(![...F.users.keys(), ...[...F.docs.values()].map((d) => JSON.stringify(d))].some((x) => x.includes(code.replaceAll('-', ''))), '서버에는 코드가 남지 않는다');
   });
+
+  await test('고유 코드: 하나씩만, 서로 다르게, 바꾸거나 빼앗을 수 없다', async () => {
+    const [a, b] = [await A.uid(), await B.uid()];
+    const [ta, tb] = [await A.myTag(), await B.myTag()];
+    for (const t of [ta, tb]) assert.match(t, /^[1-9]\d{4,6}$/);
+    assert.notEqual(ta, tb);
+    assert.deepEqual(await B.findByTag(ta), { uid: a, name: '방장', tag: ta, points: null });
+    await assert.rejects(A.findByTag('9999999'), type('tag'));
+    const T = String(1000000 + Math.floor(Math.random() * 8e6));
+    await refused(A.raw([up(`tags/${T}`, { uid: S(a) }, [], true)]), '두 번째 코드');
+    await refused(A.raw([up(`tags/${T}`, { uid: S(a) }, [], true), up(`players/${a}`, { tag: S(T) })]), '코드 바꾸기');
+    await refused(A.raw([up(`players/${a}`, { tag: S(tb) })]), '남의 코드 쓰기');
+    await refused(A.raw([up(`tags/${tb}`, { uid: S(a) })]), '남의 코드 빼앗기');
+    await refused(A.raw([up(`tags/${T}`, { uid: S(b) }, [], true)]), '남에게 코드 붙이기');
+    // 이름을 바꿔도 코드는 그대로다
+    await B.name('새손님');
+    await B.save();
+    assert.equal((await A.findByTag(tb)).name, '새손님');
+    await B.name('손님');
+    await B.save();
+  });
+
+  await test('친구: 요청, 거절, 수락, 끊기. 남의 것은 보거나 고칠 수 없다', async () => {
+    const [a, b] = [await A.uid(), await B.uid()];
+    const id = [a, b].sort().join('_');
+    assert.deepEqual(await A.links(), []);
+    await A.askLink(b);
+    await assert.rejects(A.askLink(b), (e) => ['conflict', 'denied'].includes(e.type));
+    const [mine] = await A.links();
+    const [theirs] = await B.links();
+    assert.deepEqual([mine.uid, mine.mine, mine.ok], [b, true, false]);
+    assert.deepEqual([theirs.uid, theirs.mine, theirs.ok, theirs.key], [a, false, false, mine.key]);
+    assert.equal(mine.key.length, 32);
+    await assert.rejects(A.acceptLink(id), type('denied')); // 보낸 사람이 스스로 수락할 수 없다
+    await refused(B.raw([up(`links/${id}`, { ok: { booleanValue: true }, key: S('x'.repeat(32)) })]), '수락하면서 다른 값 바꾸기');
+    await B.cutLink(id);
+    assert.deepEqual(await A.links(), []);
+    await A.askLink(b);
+    await B.acceptLink(id);
+    assert.equal((await A.links())[0].ok, true);
+    await refused(A.raw([up(`links/${id}`, { ok: { booleanValue: false } })]), '친구를 요청으로 되돌리기');
+
+    const C = await device();
+    await C.save();
+    const c = await C.uid();
+    const W = (x, y) => ({ arrayValue: { values: [S(x), S(y)] } });
+    const link = (x, y, from, o = {}) => up(`links/${x}_${y}`, { who: W(x, y), from: S(from), ok: { booleanValue: false }, key: S('k'.repeat(32)), ...o }, ['at'], true);
+    assert.equal(await C.peek(`links/${id}`), 403, '남의 친구 사이 읽기');
+    assert.equal(await C.snoop(a), 403, '남의 친구 목록 읽기');
+    assert.equal(await A.snoop(a), 200);
+    await refused(C.raw([{ delete: `links/${id}` }]), '남의 친구 끊기');
+    await refused(C.raw([up(`links/${id}`, { ok: { booleanValue: true } })]), '남의 요청 수락');
+    await refused(C.raw([link(c, a, a)]), '남의 이름으로 요청');
+    await refused(C.raw([link(c, a, c, { ok: { booleanValue: true } })]), '수락 없이 친구 되기');
+    await refused(C.raw([link(c, c, c)]), '자기 자신');
+    await refused(C.raw([link(c, 'nobodyatall', c)]), '없는 사람');
+    await refused(C.raw([{ ...link(c, a, c), update: { ...link(c, a, c).update, name: `links/${a}_${b}_x` } }]), '엉뚱한 이름의 문서');
+    await A.cutLink(id);
+    assert.deepEqual(await B.links(), []);
+    if (real) console.log(`남은 시험 문서: players/${c} logs/${c} tags/${await C.myTag()} tags/${await A.myTag()} tags/${await B.myTag()}, 계정 지우기 ${await C.bye()}`);
+  });
+  if (process.argv.includes('--friends')) {
+    if (real) console.log(`시험 계정 지우기: ${await A.bye()} ${await B.bye()}. 남은 문서: ${await A.uid()} ${await B.uid()}`);
+    process.exit(0);
+  }
 
   await test(`경쟁전 ${real ? 20 : 40}판: 배치, 연승 추가, 강등 보호, 강등이 서버 검사를 통과한다`, async () => {
     // 배치 5판, 방장 8연승, 손님 7연승
