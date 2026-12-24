@@ -92,7 +92,7 @@ function startMode(mode) {
   ai = mode === 'ai' ? createAI(AI_PLAYER) : null;
   eventCursor = 0;
   ui.reset();
-  ui.showScreen('game');
+  ui.enterGame(true);
   beginSetup(0);
 }
 
@@ -110,8 +110,10 @@ async function startTrial(n) {
   stopClock();
   ui.reset();
   view = { viewer: 0, locked: true };
-  ui.showScreen('game');
+  ui.enterGame(true);
   ui.render();
+  await ui.entered();
+  if (my !== session) return;
   await ui.stageBanner(n);
   if (my !== session) return;
   if (state.phase === 'setup') return beginSetup(0);
@@ -531,6 +533,7 @@ function push(evs, extra = {}) {
 }
 
 async function hostOnline() {
+  ui.stopMatching();
   closeNet();
   try {
     const link = await hostRoom({
@@ -552,6 +555,7 @@ async function hostOnline() {
 async function joinOnline(raw) {
   const code = cleanCode(raw);
   if (code.length !== 5) return { ok: false, error: '방 코드 5자리를 입력하세요.' };
+  ui.stopMatching();
   closeNet();
   try {
     const link = await joinRoom(code, { onData: onGuestData, ...linkWatch });
@@ -568,6 +572,16 @@ function leaveOnline() {
 }
 
 // -- 실시간 매칭: 지금 찾는 사람끼리 자동으로 짝을 지어 바로 시작한다 --
+// 찾는 동안에는 net 이 비어 있어 연습(컴퓨터, 단계 모드)이나 다른 화면을 그대로 쓸 수 있다.
+/** 상대를 만났다: 기다리며 하던 연습이나 보던 화면을 접고 홈으로 모인다 */
+function gather() {
+  trial = null;
+  stopClock();
+  session++;
+  view = { viewer: null, locked: true };
+  ui.closeOverlays();
+  ui.showScreen('menu');
+}
 let matching = null;
 const VS_MS = 2600; // 상대 소개를 보여 주는 시간
 const byServer = (kind) => kind === 'ranked' && Cloud.on();
@@ -586,7 +600,7 @@ async function findMatch(kind = 'match') {
       return;
     }
     if (matching !== ticket) return;
-    ui.matchStatus('상대를 찾는 중...');
+    ui.matchStatus('매칭중');
   }
   const m = quickMatch({ queue: byServer(kind) ? 'ranked-s1' : kind === 'ranked' ? 'ranked' : 'quickmatch', onData: (x) => (net && net.role === 'host' ? onHostData(x) : onGuestData(x)), ...linkWatch, onStatus: (t) => ui.matchStatus(t) });
   matching = m;
@@ -597,6 +611,7 @@ async function findMatch(kind = 'match') {
     net = { role: res.role, me: res.role === 'host' ? 0 : 1, link: res.link, kind, foe: null };
     // 서로 소개를 주고받고, 방장은 두 사람이 소개를 볼 시간을 준 뒤 판을 연다
     net.link.send({ t: 'hello', card: myCard() });
+    gather();
     ui.matchStatus('상대를 찾았습니다!', 'good');
     if (res.role === 'guest') return;
     const mine = net;
@@ -701,7 +716,9 @@ async function peerLeft(why) {
   view = { viewer: null, locked: true };
   ui.closeOverlays();
   ui.showScreen('menu');
-  ui.toast(why === 'left' ? '상대가 나갔습니다' : '상대와 연결이 끊어졌습니다', 'warn');
+  const text = why === 'left' ? '상대가 나갔습니다' : '상대와 연결이 끊어졌습니다';
+  if (mine.started || mine.kind === 'online') ui.toast(text, 'warn');
+  else ui.matchStatus(text, 'bad'); // 시작하기 전이면 다시 찾을 수 있게 알린다
 }
 
 function startOnlineGame() {
@@ -712,9 +729,8 @@ function startOnlineGame() {
   if (net.kind === 'ranked' && !Cloud.on()) Rank.openRanked(net.foe);
   ai = null;
   eventCursor = 0;
-  ui.closeOverlays();
   ui.reset();
-  ui.showScreen('game');
+  ui.startMatch();
   // 세팅은 두 사람이 동시에 한다 (진영이 겹치지 않음)
   state.setupPlayer = 0;
   view = { viewer: 0, locked: false };
@@ -819,9 +835,8 @@ async function onGuestData(m) {
     net.foe ||= Rank.readCard({});
     if (net.kind === 'ranked' && !Cloud.on()) Rank.openRanked(net.foe);
     session++;
-    ui.closeOverlays();
     ui.reset();
-    ui.showScreen('game');
+    ui.startMatch();
   }
   trial = null;
   state = m.state;

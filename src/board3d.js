@@ -28,14 +28,16 @@ export async function createBoard3D(board, opts) {
 
   let x = null; // C++ 가 내보낸 함수들
   const memory = () => x.memory.buffer;
-  const { env, put } = glImports(gl, memory);
+  const { env, put, settled } = glImports(gl, memory);
   const bytes = await (await fetch(WASM_URL)).arrayBuffer();
   const { instance } = await WebAssembly.instantiate(bytes, { env });
   x = instance.exports;
   x._initialize?.();
   let quality = opts.phone ? 1 : 2;
-  x.init(quality, hdr ? 1 : 0);
   const hall = opts.hall;
+  x.warm(hall ? 1 : 0);
+  await settled();
+  x.init(quality, hdr ? 1 : 0);
   if (hall) x.hall_on();
   if (gl.isContextLost()) return null;
 
@@ -80,6 +82,7 @@ export async function createBoard3D(board, opts) {
   let zoom = 1;
   let detail = 1; // 느린 기기에서 해상도를 낮추는 배율
   let hook = null; // 테이블 위 물건들 (desk3d.js): { before(t), after() }
+  let walk = null; // 방에 들어서는 중 { from, ms, done }
   let show = null; // 진행 중인 스킬 장면 { done, onBeat, beat, guard }
 
   function layout() {
@@ -139,6 +142,7 @@ export async function createBoard3D(board, opts) {
     const gap = t - last;
     last = t;
     if (document.hidden || !opts.visible() || !size.bw) return void (drawn = t);
+    if (walk) step(t);
     watch(gap);
     hook?.before(t);
     if (!busy && !dirty && t - drawn < 31) return;
@@ -176,6 +180,22 @@ export async function createBoard3D(board, opts) {
     }
     if (!at) endShow();
   }
+  /** 문에서 테이블까지: 빠르게 들어와 천천히 멈춘다 */
+  function step(t) {
+    walk.from ??= t;
+    const k = Math.min(1, (t - walk.from) / walk.ms);
+    x.walk_in(1 - (1 - k) ** 2.1);
+    dirty = true;
+    if (k >= 1) stopWalk();
+  }
+  function stopWalk() {
+    if (!walk) return;
+    const { done } = walk;
+    walk = null;
+    x.walk_in(1);
+    dirty = true;
+    done();
+  }
   /** 장면 끝: 캔버스를 판으로 돌려놓고 그 자리에서 바로 한 장 그린다 (빈 화면이 끼지 않게) */
   function endShow() {
     const { done, guard } = show;
@@ -188,7 +208,7 @@ export async function createBoard3D(board, opts) {
   }
   /** 계속 느리면 해상도 -> 반사 / 그림자 순서로 낮춘다 */
   function watch(gap) {
-    if (show) return void (slow = { n: 0, sum: 0 });
+    if (show || walk) return void (slow = { n: 0, sum: 0 });
     if (gap > 250) return void (slow = { n: 0, sum: 0 });
     slow.n++;
     slow.sum += gap;
@@ -344,6 +364,15 @@ export async function createBoard3D(board, opts) {
         draw(0);
       });
     },
+    /** 방에 들어선다. 문 앞에 선 첫 장을 그려 두고 시작하며, 테이블 앞에 멈추면 풀린다 */
+    walkIn(ms) {
+      stopWalk();
+      layout();
+      x.walk_in(0);
+      x.frame(clock, 0);
+      return new Promise((done) => (walk = { from: null, ms, done }));
+    },
+    stopWalk,
     skipScene: () => x.cine_skip(),
     dropScene: () => x.cine_arm(-1, 0, -1, -1),
     /** 돌아오는 움직임 없이 그 자리에서 끝낸다 */

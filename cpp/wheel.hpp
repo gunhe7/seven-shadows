@@ -18,10 +18,15 @@ enum Uni {
 static const char* const UNAME[] = {"uVP", "uTurn", "uView", "uEye", "uKey", "uD", "uTime", "uSweep", "uAlpha", "uRun", "uRing", "uGlow", "uLit", "uTag", "uHub", "uTex", "uPos", "uA", "uB", "uType", "uTile", "uLin", "uSign", "uDim", "uGray", "uBag", "uHeap"};
 struct Prog {
   int id = 0, u[U_COUNT];
-  void make(const char* vs, const char* fs) {
+  /** 컴파일을 맡긴다 (기다리지 않는다) */
+  void load(const char* vs, const char* fs) {
+    if (id) return;
     int v = glCreateShader(GL_VERTEX_SHADER), f = glCreateShader(GL_FRAGMENT_SHADER), h = (int)strlen(HEAD);
     glShaderSource(v, HEAD, h, vs, (int)strlen(vs)), glShaderSource(f, HEAD, h, fs, (int)strlen(fs));
     id = glCreateProgram(v, f);
+  }
+  void make(const char* vs, const char* fs) {
+    load(vs, fs);
     for (int i = 0; i < U_Hole; i++) u[i] = glUniformLocation(id, UNAME[i], (int)strlen(UNAME[i]));
     char s[] = "uHole[0]", t[] = "uHi[0]", c[] = "uCol[0]";
     for (int i = 0; i < 7; i++) {
@@ -225,6 +230,7 @@ inline Cam camAt(const M4& VP, const M4& V, V3 from, V3 at, float k) {
 /** 물건 좌표의 점 -> 화면 비율 */
 inline V2 onScreen(const Cam& c, V3 p) { V4 q = mul(c.VP, p); return {q.x / q.w * .5f + .5f, .5f - q.y / q.w * .5f}; }
 
+inline void warm() { pMesh.load(WH_VS, WH_FS), pClaw.load(WH_CLAW_VS, WH_FS), pOrb.load(WH_ORB_VS, WH_ORB_FS); }
 /** tile = 이미 구운 잡음 그림이 있으면 그 번호 (0 이면 새로 굽는다) */
 inline void init(int tile) {
   emptyVao = glCreateVertexArray();

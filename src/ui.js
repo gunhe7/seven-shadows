@@ -10,9 +10,10 @@ import { loadForge } from './forge.js';
 import { playIntro } from './intro.js';
 import * as Cloud from './cloud.js';
 import { HOME_HTML, bindHome, emblem, esc, vsHTML, resultHTML, playResult } from './home.js';
+import { GO_MS } from './gate3d.js';
 import { rankOf, profile } from './rank.js';
 import { recordHTML, whoName, josa } from './record.js';
-import { sfx, skillSound, sprungSound, slaySound, finaleSound, duckMusic, coinSound, isMuted, setMuted, initMusic, setMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
+import { sfx, skillSound, sprungSound, slaySound, finaleSound, portalSound, duckMusic, coinSound, isMuted, setMuted, initMusic, setMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
 import {
   N,
   COL_LABELS,
@@ -430,14 +431,12 @@ ${HOME_HTML(isMuted() ? ICONS.soundOff() : ICONS.soundOn())}
   </div>
 </div></div>
 <div id="matching" class="overlay matching hidden"><div class="match-box">
-  <div class="match-radar"><i></i><i></i><i></i><span class="match-core">${SHADOW_FIG}</span></div>
   <h3 id="matchTitle">빠른 대전</h3>
   <div class="match-vs" id="matchVs"></div>
-  <p class="match-status" id="matchStatus">상대를 찾는 중...</p>
-  <b class="match-time" id="matchTime">0:00</b>
-  <button class="btn ghost match-cancel" data-match-cancel>취소</button>
-  <button class="btn primary match-retry hidden" data-match-retry>다시 찾기</button>
+  <p class="match-status good" id="matchStatus"></p>
 </div></div>
+<div id="matchPill" class="match-pill hidden" role="status"><i class="mp-ring"></i><b></b><span></span><time aria-hidden="true"></time><button class="mp-btn" data-match-retry>다시 찾기</button><button class="mp-btn" data-match-cancel></button></div>
+<div id="veil" class="veil hidden"><i class="veil-light"></i><span class="cn-skip">누르면 넘어갑니다</span></div>
 <div id="lobby" class="overlay hidden"><div class="sheet lobby">
   <div class="sheet-head"><h3>온라인 대전</h3><button class="btn ghost" data-lobby-close>닫기</button></div>
   <div class="sheet-body">
@@ -509,6 +508,8 @@ export function createUI(root, ctl) {
     rules: $('#rules'),
     lobby: $('#lobby'),
     matching: $('#matching'),
+    pill: $('#matchPill'),
+    veil: $('#veil'),
     toasts: $('#toasts'),
   };
 
@@ -585,6 +586,7 @@ export function createUI(root, ctl) {
     if (f && !el.menu.classList.contains('hidden')) f.home(el.menu);
     for (let i = 0; i < 40 && f && !document.documentElement.classList.contains('forge-on'); i++) await new Promise((r) => setTimeout(r, 30));
     reveal();
+    setTimeout(start3D, 1500); // 게임을 시작할 때 기다리지 않게 홈에 있는 동안 미리 준비한다
     return f;
   });
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -603,12 +605,11 @@ export function createUI(root, ctl) {
     return !!why;
   };
   const coach = createCoach({ root, game: el.game, board: el.board, b3: () => b3, run, calm });
-  let b3Starting = false;
+  let booting = null; // 3D 테이블을 켜는 중
   const cam = createBoardCam({ area: el.game, board: el.board, box: el.boardCam, icons: ICONS, b3: () => b3 });
   /** 그래픽 장치가 잠깐 막힌 것이면 몇 번 더 시도하고, 끝내 안 되면 까닭을 알린다 */
-  async function start3D() {
-    if (b3 || b3Starting) return;
-    b3Starting = true;
+  const start3D = () => (b3 ? Promise.resolve() : (booting ||= boot3D().finally(() => (booting = null))));
+  async function boot3D() {
     el.no3d.classList.add('hidden');
     for (let i = 0; i < 4 && !b3; i++) {
       if (i) await new Promise((r) => setTimeout(r, 600 * i));
@@ -634,7 +635,6 @@ export function createUI(root, ctl) {
         el.game.querySelector('.board3d-canvas')?.remove();
       }
     }
-    b3Starting = false;
     if (import.meta.env.DEV) window.__b3 = b3;
     if (!b3) return el.no3d.classList.remove('hidden');
     w3 = desk.wheel;
@@ -2643,8 +2643,8 @@ export function createUI(root, ctl) {
     }
     if (t.hasAttribute('data-code-show')) return codeButton(t);
     if (t.hasAttribute('data-code-use')) return askRestore();
-    if (t.hasAttribute('data-match-cancel')) return closeMatching();
-    if (t.hasAttribute('data-match-retry')) return openMatching();
+    if (t.hasAttribute('data-match-cancel')) return stopMatching();
+    if (t.hasAttribute('data-match-retry')) return openMatching(match.kind);
     if (t.hasAttribute('data-lobby-host')) return lobbyHost(t);
     if (t.hasAttribute('data-lobby-join')) return lobbyJoin(t);
     if (t.hasAttribute('data-lobby-copy')) {
@@ -3183,25 +3183,48 @@ export function createUI(root, ctl) {
   }
 
   // -- 실시간 매칭 화면 ------------------------
-  let matchTimer = 0;
-  let matchKind = 'match';
-  function openMatching(kind = matchKind) {
-    matchKind = kind;
-    const started = Date.now();
-    el.matching.querySelector('#matchTitle').textContent = kind === 'ranked' ? '경쟁전' : '빠른 대전';
-    el.matching.classList.remove('hidden', 'found', 'failed', 'vs');
-    el.matching.querySelector('.match-retry').classList.add('hidden');
-    matchStatus('상대를 찾는 중...');
-    clearInterval(matchTimer);
-    const tick = () => {
-      const s = Math.floor((Date.now() - started) / 1000);
-      el.matching.querySelector('#matchTime').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-    };
-    tick();
-    matchTimer = setInterval(tick, 500);
+  // 찾는 동안은 맨 위에 작은 표시만 띄워 다른 화면을 쓰거나 연습을 할 수 있게 하고, 상대를 만나면 소개 창을 연다
+  let match = null; // 찾는 중이거나 실패한 매칭 { kind, since, bad }
+  const MATCH_NAME = { ranked: '경쟁전', match: '빠른 대전' };
+  setInterval(() => match && !match.bad && tickMatch(), 500);
+  function tickMatch() {
+    const s = Math.floor((Date.now() - match.since) / 1000);
+    el.pill.querySelector('time').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  }
+  function openMatching(kind) {
+    if (match?.kind === kind && !match.bad) return toast(`이미 ${MATCH_NAME[kind]} 상대를 찾고 있습니다`);
+    match = { kind, since: Date.now(), bad: false };
+    el.matching.querySelector('#matchTitle').textContent = MATCH_NAME[kind];
+    matchStatus('매칭중');
+    tickMatch();
+    start3D(); // 만나자마자 들어갈 수 있게 방을 미리 준비한다
     ctl.findMatch(kind);
   }
-  /** 상대를 만났다: 두 사람의 이름과 티어를 나란히 보여 준다 */
+  /** text = 지금 하는 일. kind: '' = 찾는 중, 'good' = 상대를 만났다, 'bad' = 그만두게 된 까닭 */
+  function matchStatus(text, kind = '') {
+    const found = kind === 'good';
+    const shut = el.matching.classList.contains('hidden');
+    if (match) match.bad = kind === 'bad';
+    el.pill.classList.toggle('hidden', !match || found);
+    root.classList.toggle('queueing', !!match && !found);
+    el.matching.classList.toggle('hidden', !found);
+    el.menu.classList.toggle('meeting', found); // 메뉴를 걷고 문 앞에 두 사람만 세운다
+    home.gate?.charge(found ? 1 : 0);
+    if (found) {
+      if (shut) el.matching.classList.remove('vs');
+      el.matching.querySelector('#matchStatus').textContent = text;
+      return;
+    }
+    if (!match) return;
+    el.pill.classList.toggle('bad', match.bad);
+    el.pill.querySelector('b').textContent = MATCH_NAME[match.kind];
+    el.pill.querySelector('span').textContent = match.bad ? '매칭 실패' : text;
+    el.pill.title = match.bad ? text : '';
+    el.pill.querySelector('[data-match-retry]').hidden = !match.bad;
+    el.pill.querySelector('[data-match-cancel]').textContent = match.bad ? '닫기' : '취소';
+    if (match.bad) toast(text, 'warn'); // 까닭은 길 수 있어 알림으로 띄운다
+  }
+  /** 상대의 소개를 받았다: 두 사람의 이름과 티어를 나란히 보여 준다 */
   function showFoe(me, foe) {
     if (el.matching.classList.contains('hidden')) return;
     el.matching.querySelector('#matchVs').innerHTML = vsHTML(me, foe);
@@ -3209,22 +3232,98 @@ export function createUI(root, ctl) {
     matchStatus('곧 시작합니다', 'good');
     sfx('win');
   }
-  function closeMatching() {
-    clearInterval(matchTimer);
+  /** 찾기를 그만두고 표시를 지운다 */
+  function stopMatching() {
+    if (!match) return;
+    match = null;
     ctl.cancelMatch();
-    el.matching.classList.add('hidden');
+    matchStatus('');
   }
-  function matchStatus(text, kind = '') {
-    const p = el.matching.querySelector('#matchStatus');
-    p.textContent = text;
-    p.className = `match-status ${kind}`;
-    el.matching.classList.toggle('found', kind === 'good');
-    if (kind) clearInterval(matchTimer);
-    if (kind === 'bad') {
-      el.matching.classList.add('failed');
-      el.matching.querySelector('.match-retry').classList.remove('hidden');
+
+  /** 온라인 판을 연다: 매칭 표시를 거두고 문으로 들어간다 */
+  function startMatch() {
+    match = null;
+    matchStatus('');
+    enterGame();
+  }
+
+  // -- 차원문: 홈에서 게임으로 들어서기 ---------
+  let entry = null; // 들어가는 중 { skip: 누르면 할 일, hush: 소리 줄이기, done }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  /** 창이 가려져 그리기가 멈춰도 게임이 붙잡히지 않게 끝나는 때를 정해 둔다 */
+  const within = (p, ms) => Promise.race([p, sleep(ms)]);
+  /** 게임 화면을 연다. 홈에서 오면 차원문으로 달려가 빛 속에서 방으로 나온 뒤 판 앞까지 걸어간다 (quick = 짧게). 끝나는 때는 entered() */
+  function enterGame(quick = false) {
+    if (entry) return;
+    if (el.menu.classList.contains('hidden') || document.hidden || calm()) return showScreen('game');
+    entry = { skip: null, hush: () => {}, done: null };
+    entry.done = walkThrough(entry, quick ? 1700 : GO_MS, quick ? 2200 : 3000);
+  }
+  async function walkThrough(me, fly, walk) {
+    const { gate } = home;
+    const gone = () => entry !== me; // 그사이 상대가 나가 홈으로 돌아갔다
+    el.veil.className = 'veil';
+    el.menu.classList.add('entering');
+    start3D();
+    let flew = false;
+    if (gate) {
+      me.hush = portalSound(fly / 1000);
+      me.skip = () => gate.skip();
+      flew = await within(gate.enter(fly), fly + 700);
+      if (gone()) return;
     }
+    // 빛으로 덮인 사이에 화면을 바꾼다
+    me.skip = null;
+    if (!flew) {
+      el.veil.classList.add('slow');
+      void el.veil.offsetWidth;
+    }
+    el.veil.classList.add('lit');
+    if (!flew) await sleep(300);
+    if (gone()) return;
+    el.game.classList.add('arriving');
+    showScreen('game');
+    await within(start3D(), 15000);
+    if (gone()) return;
+    fit();
+    render();
+    const there = b3 ? b3.walkIn(walk) : null;
+    await within(new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), 300);
+    if (gone()) return;
+    el.veil.classList.add('off');
+    const lift = sleep(there ? 1050 : 500);
+    if (there) {
+      me.skip = () => b3?.stopWalk();
+      sleep(walk * 0.7).then(() => gone() || unveilUI());
+      await within(there, walk + 700);
+      if (gone()) return;
+    }
+    unveilUI();
+    await lift;
+    if (!gone()) endEntry();
   }
+  /** 숨겨 두었던 게임 화면의 칸들을 떠올린다 */
+  function unveilUI() {
+    if (el.game.classList.contains('arriving')) el.game.classList.replace('arriving', 'arrived');
+  }
+  function endEntry() {
+    entry = null;
+    b3?.stopWalk();
+    el.veil.className = 'veil hidden';
+    el.menu.classList.remove('entering');
+    el.game.classList.remove('arriving');
+    setTimeout(() => el.game.classList.remove('arrived'), 700);
+    home.gate?.rest();
+  }
+  const entered = () => entry?.done ?? Promise.resolve();
+  el.veil.addEventListener('click', () => entry?.skip?.());
+  window.addEventListener('keydown', (e) => {
+    if (!entry) return;
+    e.stopImmediatePropagation();
+    if (!['Escape', 'Enter', ' '].includes(e.key)) return;
+    e.preventDefault();
+    if (!e.repeat) entry.skip?.();
+  }, true);
 
   // -- 온라인 로비 -----------------------------
   let lobbyBusy = false; // 연결 시도 중 / 상대 대기 중
@@ -3297,7 +3396,7 @@ export function createUI(root, ctl) {
   const stepSeconds = (s) => ((s.phase === 'setup' && ui.setupStep !== 'place') || s.phase === 'order' || s.phase === 'placement' ? CONFIG.QUICK_SECONDS : CONFIG.TURN_SECONDS);
   /** 세팅 단계(말 배치 / 본체 / 함정 지정)의 마감 시각. 내가 조작할 수 있을 때만 잰다 */
   function setupDeadline(s) {
-    if (s.trial || s.phase !== 'setup' || V_().locked || s.real[s.setupPlayer].length) return 0; // 단계 모드는 시간을 재지 않는다
+    if (entry || s.trial || s.phase !== 'setup' || V_().locked || s.real[s.setupPlayer].length) return 0; // 단계 모드는 시간을 재지 않는다
     const key = `${s.setupPlayer}|${ui.setupStep}`;
     if (!ui.setupClock[key]) ui.setupClock[key] = Date.now() + stepSeconds(s) * 1000;
     return ui.setupClock[key];
@@ -3630,10 +3729,12 @@ export function createUI(root, ctl) {
     el.curtain.classList.add('hidden');
     el.rules.classList.add('hidden');
     el.lobby.classList.add('hidden');
-    clearInterval(matchTimer);
+    el.settings.classList.add('hidden');
+    el.codexSheet.classList.add('hidden');
     el.matching.classList.add('hidden');
   }
   function showScreen(name, view = 'main') {
+    if (entry && name !== 'game') entry.hush(), endEntry(); // 들어가는 도중에 되돌아간다
     if (name !== 'game') coach.stop();
     el.menu.classList.toggle('hidden', name !== 'menu');
     el.codex.classList.toggle('hidden', name !== 'codex');
@@ -3657,13 +3758,15 @@ export function createUI(root, ctl) {
     /** 시작 로고가 끝나고 홈이 보일 때 */
     homeReady: forgeReady,
     /** 홈이 보이고 위에 열린 창이 없는지 */
-    homeFree: () => !el.menu.classList.contains('hidden') && !root.querySelector('.overlay:not(.hidden)'),
+    homeFree: () => !entry && !el.menu.classList.contains('hidden') && !root.querySelector('.overlay:not(.hidden)'),
     relink,
     settingsOpen: () => !el.settings.classList.contains('hidden'),
     curtain,
     gameOver,
     reset,
     showScreen,
+    enterGame,
+    entered,
     closeOverlays,
     coinToss,
     yourTurn,
@@ -3680,6 +3783,8 @@ export function createUI(root, ctl) {
     openLobby,
     lobbyStatus,
     openMatching,
+    stopMatching,
+    startMatch,
     matchStatus,
     showFoe,
     forfeit,

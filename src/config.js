@@ -42,7 +42,7 @@ export const CONFIG = Object.freeze({
     pinpoint: 1, // 상대 1기가 본체인지 함정인지 분신인지
     trapScan: 2, // 칸 하나 + 둘레 TRAP_RADIUS 칸에 함정이 있는지
     // 전술 구슬
-    swap: 5,
+    swap: 3,
     remoteSwap: 2,
     shockwave: 2,
     smoke: 4,

@@ -373,35 +373,6 @@
 .bt-ok { color: #1c1206; background: linear-gradient(180deg, #ffe3a0, #c9963f); box-shadow: inset 0 0 0 1px #fff2c8, 0 0 16px rgba(240, 190, 90, 0.5), 0 4px 14px rgba(0, 0, 0, 0.55); }
 .bt-ok:disabled { color: #e9dcc0; background: linear-gradient(180deg, rgba(48, 34, 86, 0.95), rgba(20, 13, 40, 0.95)); box-shadow: inset 0 0 0 1px #6b5a3c; font-weight: 600; font-size: 13px; cursor: default; }
 
-/* -- 실시간 매칭 화면: 퍼지는 보라 고리 + 가운데 그림자 -- */
-.match-box {
-  width: min(380px, calc(100vw - 24px)); padding: 30px 26px 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px;
-  border: 1px solid rgba(206, 164, 92, 0.62); border-radius: 10px;
-  background: radial-gradient(120% 70% at 50% 0%, rgba(92, 58, 170, 0.3), transparent 60%), linear-gradient(180deg, rgba(22, 15, 44, 0.96), rgba(9, 6, 20, 0.97));
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.7), inset 0 0 0 4px rgba(206, 164, 92, 0.1), 0 0 40px rgba(120, 70, 230, 0.35), 0 20px 50px rgba(0, 0, 0, 0.7);
-}
-.match-box h3 { margin: 6px 0 0; font-family: var(--serif); font-size: 24px; color: #f4ead2; text-shadow: 0 0 14px rgba(160, 120, 255, 0.55); }
-.match-radar { position: relative; width: 150px; height: 150px; display: grid; place-items: center; }
-.match-radar i { position: absolute; inset: 0; border-radius: 50%; border: 2px solid rgba(155, 107, 255, 0.8); box-shadow: 0 0 16px rgba(155, 107, 255, 0.6); animation: matchPulse 2.4s ease-out infinite; opacity: 0; }
-.match-radar i:nth-child(2) { animation-delay: 0.8s; }
-.match-radar i:nth-child(3) { animation-delay: 1.6s; }
-@keyframes matchPulse { 0% { transform: scale(0.35); opacity: 0.9; } 100% { transform: scale(1.05); opacity: 0; } }
-.match-core {
-  position: relative; width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; overflow: hidden;
-  background: radial-gradient(circle at 50% 30%, #3a2670, #07060c 72%);
-  box-shadow: 0 0 0 2px #0a0810, 0 0 0 5px #d6ad63, 0 0 0 7px #0a0810, 0 0 26px rgba(155, 107, 255, 0.7);
-}
-.match-core .fig { width: 80%; height: 90%; margin-top: 16%; }
-.match-core .fig .fi-r { display: none; }
-.match-status { margin: 0; min-height: 20px; color: #d9cfee; font-weight: 700; font-size: 14px; }
-.match-status.good { color: #7ee2a0; }
-.match-status.bad { color: #ff8a94; }
-.match-time { font-family: 'Cinzel', serif; font-size: 28px; color: #f6dc9a; text-shadow: 0 0 12px rgba(240, 190, 90, 0.5); font-variant-numeric: tabular-nums; }
-.match-cancel, .match-retry { min-width: 150px; }
-.matching.found .match-radar i, #matching.found .match-radar i { border-color: rgba(126, 226, 160, 0.9); box-shadow: 0 0 16px rgba(126, 226, 160, 0.7); }
-#matching.failed .match-radar i { animation: none; opacity: 0; }
-#matching.found .match-cancel { visibility: hidden; }
-
 /* -- 본체 고르기: 왕관 자리 2칸 + 작은 금 확정 버튼 -- */
 .real-pick { grid-column: 1 / -1; display: flex; align-items: center; justify-content: center; gap: 22px; width: 100%; min-height: 0; padding: 4px 10px; }
 .real-slots { display: flex; gap: 10px; flex: none; }

@@ -12,6 +12,12 @@ export function glImports(gl, memory) {
   const fresh = new Map(); // 아직 확인하지 않은 프로그램 -> 셰이더 둘
   const dec = new TextDecoder();
   const str = (p, n) => dec.decode(new Uint8Array(memory(), p, n));
+  const par = gl.getExtension('KHR_parallel_shader_compile');
+  /** 맡겨 둔 셰이더가 모두 준비될 때까지 화면을 멈추지 않고 기다린다 */
+  async function settled() {
+    const done = (p) => gl.getProgramParameter(objs[p], par.COMPLETION_STATUS_KHR);
+    while (par && !gl.isContextLost() && ![...fresh.keys()].every(done)) await new Promise((r) => setTimeout(r, 30));
+  }
   const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
   const env = {
     createShader: (type) => put(gl.createShader(type)),
@@ -99,5 +105,5 @@ export function glImports(gl, memory) {
       gl.clear(mask);
     },
   };
-  return { env, put, del, get: (i) => objs[i] };
+  return { env, put, del, settled };
 }

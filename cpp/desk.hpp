@@ -149,6 +149,7 @@ EXPORT(desk_bag) void bag(float open, float press, float glow, int left, float h
 /** 안내할 때 원판 / 받침 / 주머니를 어둡게 */
 EXPORT(desk_dim) void set_dim(float wheel, float tray, float pouch) { dimTo[0] = wheel, dimTo[1] = tray, dimTo[2] = pouch; }
 
+inline void warm() { wh::warm(), pBag.load(BAG_VS, BAG_FS); }
 inline void init(int tile) {
   if (on) return;
   on = true;

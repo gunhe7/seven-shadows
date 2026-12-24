@@ -739,6 +739,22 @@ export function slaySound(won) {
   });
 }
 
+/** 차원문으로 들어가는 소리: 문에 기가 모이며 바람이 등을 밀고, 빛을 뚫고 나가면 돌방의 긴 울림 속에 문이 등 뒤에서 닫힌다. fly = 문까지 달려가는 시간(초) */
+export function portalSound(fly) {
+  const B = fly * 0.97;
+  return onLane((c) => {
+    tone(c, { freq: 46, to: 92, dur: B, type: 'sine', vol: 0.32, attack: B * 0.75, rev: 0.35 });
+    tone(c, { freq: 69.5, to: 139, dur: B, type: 'triangle', vol: 0.09, attack: B * 0.8, rev: 0.4 });
+    noise(c, { dur: B, vol: 0.26, freq: 160, to: 2400, q: 0.9, attack: B * 0.85, rev: 0.4 });
+    for (let i = 0; i < 6; i++) noise(c, { dur: B * 0.2, vol: 0.05 + 0.022 * i, freq: 420 + 160 * i, to: 1300 + 420 * i, q: 2, at: B * (0.28 + i * 0.105), attack: B * 0.1, pan: i % 2 ? -0.8 : 0.8, panTo: i % 2 ? 0.8 : -0.8, rev: 0.35 }); // 소용돌이
+    [N.D5, N.A5, N.D6, N.E6, N.A6].forEach((f, i) => bell(c, f, { dur: 1.5, vol: 0.026 + 0.005 * i, at: B * (0.22 + i * 0.14), pan: (i % 2 ? 1 : -1) * 0.4, rev: 0.7 }));
+    boom(c, { at: B, vol: 0.8, low: 30, dur: 1.2, rev: 0.7 });
+    noise(c, { dur: 1.2, vol: 0.22, type: 'highpass', freq: 5200, to: 1700, at: B, attack: 0.004, rev: 0.8 });
+    brass(c, [N.A2, N.D3, N.A3, N.D4], { dur: 1.9, vol: 0.045, at: B + 0.02, bright: 1500, attack: 0.12, rev: 0.6 });
+    knock(c, 'bolt', { at: B + 0.62, vol: 0.32, rate: 0.68, rev: 0.6 });
+  });
+}
+
 /** 마지막 장면: 처형이나 무너지는 분신 -> 정체가 드러나는 순간 -> 내려오는 금관. at = finaleTimes(). 큰 글씨의 팡파르는 화면이 낸다 */
 export function finaleSound({ win, kill }, at) {
   return onLane((c) => {

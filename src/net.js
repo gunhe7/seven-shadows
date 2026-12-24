@@ -278,7 +278,7 @@ export function quickMatch({ queue = 'quickmatch', onStatus = () => {}, ...on })
 
   /** 대기실을 차지했다: 처음 온 사람에게 게임용 이름을 알려 주고 그 사람의 연결을 기다린다 */
   function waitAsHost(game, lobby) {
-    onStatus('상대를 찾는 중...');
+    onStatus('매칭중');
     return new Promise((resolve) => {
       let promised = false;
       let joined = false;
@@ -310,7 +310,7 @@ export function quickMatch({ queue = 'quickmatch', onStatus = () => {}, ...on })
 
   /** 누군가 기다리고 있다: 그 사람에게 붙어 게임용 이름을 받고 거기로 연결한다 */
   function joinWaiting(game) {
-    onStatus('상대를 찾았습니다. 연결하는 중...');
+    onStatus('상대와 연결하는 중');
     return new Promise((resolve, reject) => {
       let done = false;
       const finish = (v) => {

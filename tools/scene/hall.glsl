@@ -40,7 +40,7 @@ float ringObj(vec3 p) {
   return d;
 }
 
-/** 선 자리 (오른쪽 절반. 왼쪽은 거울): 단 뒤에 넷, 옆 회랑에 하나. src/hall.js 의 SHADES 와 같아야 눈이 맞는다 */
+/** 선 자리 (오른쪽 절반. 왼쪽은 거울): 단 뒤에 넷, 옆 회랑에 하나. */
 const vec3 SH[5] = vec3[5](vec3(.64, .02, 17.3), vec3(1.80, .06, 16.9), vec3(2.92, .0, 16.3), vec3(3.98, .04, 15.4), vec3(5.05, .0, 9.25));
 void shades(vec3 q, inout float d) {
   int k = 0; float best = 1e9;

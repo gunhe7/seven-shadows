@@ -6,7 +6,7 @@ import { TIERS, PLACEMENTS, NAME_MAX, TRIALS, rankOf, profile, setName, unlocked
 import { STAGES } from './trial.js';
 import { gems } from './coach.js';
 import * as Cloud from './cloud.js';
-import { liveHall } from './hall.js';
+import { createGate } from './gate3d.js';
 
 const L = 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
 const ic = (d) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -38,11 +38,13 @@ const MODES = [
   { mode: 'ai', art: asset('card-ai.webp'), tag: '연습', tint: '#9c2430', x: '82%', name: '컴퓨터와 대전', text: '추리하는 컴퓨터를 상대로 연습합니다.' },
   { mode: 'online', art: asset('card-friend.webp'), tag: '친구', tint: '#1f52b0', x: '20%', name: '친구와 대전', text: '방 코드나 링크를 보내 초대합니다.' },
 ];
-const modeCard = (m, big) => /* html */ `
-<button class="mode-card fp ${big ? 'big' : ''}" ${m.mode === 'trial' ? 'data-nav="trial"' : ''} data-${m.mode === 'trial' ? 'card' : 'mode'}-id="${m.mode}" ${m.mode === 'trial' ? '' : `data-mode="${m.mode}"`} style="--tag:${m.tint}">
-  <span class="mc-art"><i style="background-image:url('${m.art}')${big ? `;background-position:${m.x}` : ''}"></i>${m.mode === 'ranked' ? '<span class="mc-rank" data-emblem></span>' : ''}</span>
+/** 바로 시작하지 않고 홈의 다른 화면을 먼저 보여 주는 모드: 단계 목록, 내 티어 */
+const OPENS = { trial: 'trial', ranked: 'rank' };
+const modeCard = (m) => /* html */ `
+<button class="mode-card fp big" data-card-id="${m.mode}" ${OPENS[m.mode] ? `data-nav="${OPENS[m.mode]}"` : `data-mode="${m.mode}"`} style="--tag:${m.tint}">
+  <span class="mc-art"><i style="background-image:url('${m.art}');background-position:${m.x}"></i>${m.mode === 'ranked' ? '<span class="mc-rank" data-emblem></span>' : ''}</span>
   <span class="mode-tag">${m.tag}</span>
-  <b class="ft">${m.name}</b>${big ? `<small class="ft">${m.text}</small>` : ''}
+  <b class="ft">${m.name}</b><small class="ft">${m.text}</small>
 </button>`;
 
 /** 잠긴 모드에 두르는 쇠사슬과 자물통 */
@@ -62,11 +64,10 @@ const trialHTML = (p) => /* html */ `
 <div class="tr-top">${gems(p.trial)}<p>${p.trial >= TRIALS ? '모든 단계를 마쳤습니다. 언제든 다시 해 볼 수 있습니다.' : `열 단계를 모두 깨면 <b>경쟁전</b>과 <b>빠른 대전</b>이 열립니다.`}</p></div>
 <div class="lb-stages">${STAGES.map((st, i) => stageCard(st, i, p.trial)).join('')}</div>`;
 
-/** 배경: 직접 만든 달의 성소 (tools/bake-scene.html). hall.js 가 그 위에 움직이는 그림을 덮는다 */
+/** 배경: 차원문이 열린 회랑. gate3d.js 가 3D 로 그리고, 그리기 전이나 WebGL2 가 없는 곳에서는 같은 자리에 구운 그림이 보인다 */
 const HALL = /* html */ `
 <div class="v-scene v-home-hall" aria-hidden="true">
-  <div class="hall" style="background-image:url('${asset('home-nave.webp')}')"><i class="hall-wheel" style="background-image:url('${asset('home-wheel.webp')}')"></i></div>
-  <div class="v-embers">${Array.from({ length: 16 }, (_, i) => `<i style="--x:${(i * 37) % 100}%;--d:${6 + (i % 5)}s;--dl:${-(i * 0.7).toFixed(1)}s;--s:${2 + (i % 3)}px"></i>`).join('')}</div>
+  <div class="hall"><i class="hall-still" style="background-image:url('${asset('home-gate.webp')}')"></i></div>
   <div class="hall-shade"></div>
 </div>`;
 export const HOME_HTML = (soundIcon) => /* html */ `
@@ -77,7 +78,6 @@ export const HOME_HTML = (soundIcon) => /* html */ `
       <button class="lb-play fp" data-nav="play"><span class="lb-play-t ft">플레이</span></button>
       <nav class="lb-tabs">
         <button class="lb-tab" data-nav="main"><span class="ft">홈</span></button>
-        <button class="lb-tab" data-nav="rank"><span class="ft">경쟁전</span></button>
         <button class="lb-tab" data-nav="codex"><span class="ft">구슬 도감</span></button>
         <button class="lb-tab" data-open-rules><span class="ft">게임 방법</span></button>
       </nav>
@@ -94,11 +94,10 @@ export const HOME_HTML = (soundIcon) => /* html */ `
           <div class="v-sub"><i></i><span class="logo-ko ft">섀도우즈</span><i></i></div>
           <p class="tagline ft">열두 그림자 속에 숨은 단 둘의 진짜를 먼저 찾아내라.</p>
         </div>
-        <div class="lb-cards">${MODES.map((m) => modeCard(m)).join('')}</div>
       </section>
       <section class="lb-view lb-pick hidden" data-view="play">
         <h2 class="section-title ft">모드 선택</h2>
-        <div class="lb-cards big">${MODES.map((m) => modeCard(m, true)).join('')}</div>
+        <div class="lb-cards big">${MODES.map(modeCard).join('')}</div>
       </section>
       <section class="lb-view lb-trial hidden" data-view="trial"></section>
       <section class="lb-view lb-ranked hidden" data-view="rank"></section>
@@ -187,7 +186,7 @@ export function bindHome(host, onRename = () => {}) {
     host.querySelectorAll('[data-emblem]').forEach((x) => (x.innerHTML = emblem(r)));
     // 단계를 모두 깨기 전에는 다른 사람과 겨루는 모드를 잠근다
     const open = unlocked(p);
-    for (const card of host.querySelectorAll('.mode-card[data-mode="match"], .mode-card[data-mode="ranked"]')) {
+    for (const card of host.querySelectorAll('[data-card-id="match"], [data-card-id="ranked"]')) {
       const box = card.querySelector('.mc-lock');
       card.classList.toggle('locked', !open || !!opening);
       if (open && !opening) box?.remove();
@@ -203,10 +202,10 @@ export function bindHome(host, onRename = () => {}) {
   function view(v) {
     for (const s of host.querySelectorAll('.lb-view')) s.classList.toggle('hidden', s.dataset.view !== v);
     for (const t of host.querySelectorAll('.lb-tab')) t.classList.toggle('on', t.dataset.nav === v);
-    $('.lb-play').classList.toggle('on', v === 'play');
+    $('.lb-play').classList.toggle('on', v !== 'main');
     host.dataset.view = v;
     render();
-    if (opening && ['main', 'play'].includes(v)) release();
+    if (opening && v === 'play') release();
   }
   /** 자물통이 열리고 쇠사슬이 풀려 나간다 */
   async function release() {
@@ -216,7 +215,7 @@ export function bindHome(host, onRename = () => {}) {
     host.querySelectorAll('.mode-card .mc-lock').forEach((b) => b.offsetParent !== null && b.querySelector('.ch') && b.classList.add('opening'));
     cue();
     await new Promise((r) => setTimeout(r, 900));
-    host.querySelectorAll('.mode-card.locked[data-mode]').forEach((c) => (c.classList.remove('locked'), c.classList.add('freed')));
+    host.querySelectorAll('.mode-card.locked[data-card-id]').forEach((c) => (c.classList.remove('locked'), c.classList.add('freed')));
     await new Promise((r) => setTimeout(r, 1300));
     opening = null;
     render();
@@ -254,20 +253,24 @@ export function bindHome(host, onRename = () => {}) {
     getSelection()?.selectAllChildren(name);
     getSelection()?.collapseToEnd();
   });
-  // 살아 있는 배경. 마우스를 따라 보는 자리가 아주 조금 움직여 기둥과 기사가 앞뒤로 어긋난다
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const live = liveHall($('.hall'), () => !host.classList.contains('hidden'));
-    if (import.meta.env.DEV) window.__hall = live;
-    host.addEventListener('pointermove', (e) => e.pointerType === 'mouse' && live?.look((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2), { passive: true });
-  }
+  // 3D 회랑. 오른쪽 기둥이 가리지 않는 자리의 한가운데에 차원문이 온다. 마우스를 따라 보는 자리가 조금 움직인다
+  const spot = { cx: 0, room: 1 };
+  new ResizeObserver(() => {
+    const side = $('.lb-side').offsetWidth;
+    if (side) Object.assign(spot, { cx: (host.clientWidth - side) / 2, room: host.clientWidth - side });
+  }).observe(host);
+  const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const gate = createGate($('.hall'), { visible: () => !host.classList.contains('hidden'), frameOf: () => spot, calm });
+  if (import.meta.env.DEV) window.__gate = gate;
+  host.addEventListener('pointermove', (e) => e.pointerType === 'mouse' && !calm() && gate?.look((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2), { passive: true });
   view('main');
-  return { render, view, unlock: (cue) => (opening = cue) };
+  return { render, view, gate, unlock: (cue) => (opening = cue) };
 }
 
 // -- 대전 상대 소개 (매칭 창) ----------------
 const vsSide = (c, side) => {
   const r = rankOf(c.points);
-  return `<div class="vs-side ${side}"><span class="vs-face"><img src="${side === 'me' ? SHADOW_URLS.blue : SHADOW_URLS.red}" alt=""></span><b>${esc(c.name)}</b><span class="vs-rank">${emblem(r)}<small>${r.label}</small></span></div>`;
+  return `<div class="vs-side ${side}"><i class="vs-face"></i><div class="vs-body"><b>${esc(c.name)}</b><span class="vs-rank">${emblem(r)}<small>${r.label}</small></span></div></div>`;
 };
 export const vsHTML = (me, foe) => `${vsSide(me, 'me')}<i class="vs-mid">VS</i>${vsSide(foe, 'foe')}`;
 
