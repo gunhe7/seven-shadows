@@ -1,0 +1,18 @@
+{
+  "name": "SHADOWS",
+  "short_name": "SHADOWS",
+  "description": "열두 그림자 속에 숨은 단 둘의 진짜. 먼저 찾아내 처단하는 자가 살아남는다.",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#000000",
+  "theme_color": "#1c1338",
+  "icons": [
+    { "src": "icons/crest-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/crest-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/crest-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
