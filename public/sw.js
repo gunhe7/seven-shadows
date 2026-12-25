@@ -1,5 +1,5 @@
 // 설치한 앱이 인터넷 없이도 열리도록: 같은 사이트 파일을 저장해 두고, 접속되면 새 파일로 갱신한다
-const CACHE = 'shadows-v54';
+const CACHE = 'shadows-v55';
 
 /** 받은 파일을 저장한다. 사본은 여기서 바로 떠야 한다 (페이지가 먼저 읽어 버리면 사본을 뜰 수 없다) */
 function keep(key, res) {
@@ -51,6 +51,19 @@ self.addEventListener('fetch', (e) => {
           return res;
         })
         .catch(() => caches.match('./index.html')),
+    );
+    return;
+  }
+  // 설치 목록(이름, 아이콘)도 새것 먼저. 옛 목록이 이미 없어진 아이콘을 가리키면 앱을 설치할 수 없다
+  // (icons/icon-192, icon-512, maskable-512 는 옛 목록을 아직 기억하는 브라우저를 위해 새 그림을 옛 이름으로도 둔 것)
+  if (req.destination === 'manifest') {
+    e.respondWith(
+      fetch(req, { cache: 'no-store' })
+        .then((res) => {
+          if (res.ok) e.waitUntil(keep(req, res));
+          return res;
+        })
+        .catch(() => caches.match(req)),
     );
     return;
   }
