@@ -20,10 +20,11 @@ constexpr double JS_PI = 3.141592653589793, JS_NAN = std::numeric_limits<double>
 enum class Kind : uint8_t { str, obj, arr, fn, map, set, box, promise, bytes, typed, regex, host };
 struct Marker;
 /** 청소부가 돌보는 모든 것. 아무도 붙잡지 않으면 저절로 사라진다 */
+extern const char *dustA, *dustB; // 아직 치우지 않은 칸들. 여기에 새로 놓은 것은 표시해 두어야 함께 치워지지 않는다
 struct Cell {
   const Kind kind;
-  bool mark = false, forever = false;
-  explicit Cell(Kind k) : kind(k) {}
+  bool mark, forever = false;
+  explicit Cell(Kind k) : kind(k), mark(reinterpret_cast<const char *>(this) >= dustA && reinterpret_cast<const char *>(this) < dustB) {}
   virtual ~Cell() = default;
   virtual void trace(Marker &) {}
   Cell(const Cell &) = delete;
@@ -262,8 +263,31 @@ inline V get(const V &o, Atom k) { if (o.is(Kind::obj)) { const V *q = static_ca
 V setSlow(const V &o, Atom k, const V &v);
 inline V set(const V &o, Atom k, const V &v) { if (o.is(Kind::obj)) { Obj *q = static_cast<Obj *>(o.c()); if (V *at = q->find(k)) *at = v; else q->put(k, v); return v; } return setSlow(o, k, v); }
 V idxSlow(const V &o, double i);
-inline V idx(const V &o, double i) { if (o.is(Kind::arr)) { const auto &v = static_cast<Arr *>(o.c())->v; const size_t k = (size_t)i; if (i >= 0 && k < v.size() && (double)k == i) return v[k]; } return idxSlow(o, i); }
-V setIdx(const V &o, double i, const V &v);
+inline V idx(const V &o, double i) {
+  if (const size_t k = (size_t)i; i >= 0 && (double)k == i && o.isCell()) {
+    if (o.c()->kind == Kind::arr) { const auto &v = static_cast<Arr *>(o.c())->v; if (k < v.size()) return v[k]; }
+    else if (o.c()->kind == Kind::typed) if (const Typed *t = static_cast<Typed *>(o.c()); k < t->n) switch (t->t) {
+      case Ty::u8: case Ty::u8c: return V((double)t->p[k]);
+      case Ty::f32: { float x; std::memcpy(&x, t->p + k * 4, 4); return V((double)x); }
+      default: return V(t->get(k));
+    }
+  }
+  return idxSlow(o, i);
+}
+V setIdxSlow(const V &o, double i, const V &v);
+inline V setIdx(const V &o, double i, const V &v) {
+  if (const size_t k = (size_t)i; i >= 0 && (double)k == i && o.isCell()) {
+    if (o.c()->kind == Kind::arr) { auto &l = static_cast<Arr *>(o.c())->v; if (k < l.size()) return l[k] = v; }
+    else if (o.c()->kind == Kind::typed && v.isNum()) if (Typed *t = static_cast<Typed *>(o.c()); k < t->n) {
+      const double d = v.d();
+      if (t->t == Ty::f32) { const float x = (float)d; std::memcpy(t->p + k * 4, &x, 4); }
+      else if (t->t == Ty::u8 && d > -2e9 && d < 2e9) t->p[k] = (uint8_t)(int32_t)d;
+      else t->set(k, d);
+      return v;
+    }
+  }
+  return setIdxSlow(o, i, v);
+}
 V at(const V &o, const V &k);
 V setAt(const V &o, const V &k, const V &v);
 double len(const V &o);
@@ -347,9 +371,11 @@ void startGame();                           // 만들어진 파일: 모듈을 �
 void drain();                               // 밀린 약속들을 모두 치른다
 void guarded(const char *where, const V &f, const A &a = {}); // 불러 보고, 오류는 적어만 둔다
 extern void (*complain)(const char *where, const std::string &what);
-bool sweepIfNeeded(size_t limit = 48u << 20); // 게임 코드가 쉬고 있을 때만 부른다
-void sweep();
-struct GcStat { size_t cells, bytes, runs; double lastMs, worstMs; };
+/** 게임 코드가 쉬고 있을 때만 부른다. 살릴 것을 한 번에 가리고, 버리는 일은 부를 때마다 조금씩 나누어 한다 */
+bool sweepIfNeeded(size_t limit = 48u << 20);
+void sweep(); // 끝까지 한 번에
+bool dying(const Cell *c); // 버리기로 했지만 아직 치우지 않은 것인지
+struct GcStat { size_t cells, bytes, runs; double lastMs, worstMs; }; // ms 는 한 번에 멈춘 시간
 GcStat gcStat();
 extern std::vector<void (*)(Marker &)> gcRoots; // 더 살필 곳
 V jsonParse(std::string_view s);

@@ -27,6 +27,7 @@ extern double (*nowMs)();
 using Ui::El;
 using Ui::ElP;
 void (*afterFrame)(double now) = nullptr; // 시험할 때 장면마다 부르는 것 (native/test/drive.cpp)
+void (*inkSeen)(const vector<Ui::Rect> &) = nullptr; // 시험할 때: 새로 칠한 곳들
 double laps[8];                           // 한 장면의 마디마다 든 시간의 합 (ms)
 static void lap(int i) { static double was = 0; if (!afterFrame) return; const double t = nowMs(); if (i >= 0) laps[i] += t - was; was = t; }
 static const wchar_t *TITLE = L"SHADOWS";
@@ -138,6 +139,13 @@ static void compose(LPARAM what) {
   ImmReleaseContext(Window::hwnd, c);
 }
 static void frame();
+/** 하는 동안에는 뒤에서 바쁜 다른 프로그램에 밀리지 않게 한 단계 앞세운다 (프로세서와 그래픽카드) */
+static void eager(bool on) {
+  SetPriorityClass(GetCurrentProcess(), on ? ABOVE_NORMAL_PRIORITY_CLASS : NORMAL_PRIORITY_CLASS);
+  static const auto set = (LONG(APIENTRY *)(HANDLE, int))(void *)GetProcAddress(GetModuleHandleW(L"gdi32.dll"), "D3DKMTSetProcessSchedulingPriorityClass");
+  const LONG r = set ? set(GetCurrentProcess(), on ? 3 : 2) : -1; // 0 쉴 때 ... 2 보통, 3 보통보다 위, 4 높음
+  if (afterFrame) fprintf(stderr, "앞세움 %d: %lx\n", on, r);
+}
 static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
   if (!opened) return DefWindowProcW(w, m, a, l);
   switch (m) {
@@ -151,8 +159,8 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
     case WM_ENTERSIZEMOVE: SetTimer(w, 1, 15, nullptr); return 0; // 창을 끄는 동안에도 게임이 이어진다
     case WM_EXITSIZEMOVE: KillTimer(w, 1); if (!App::wide) GetWindowRect(w, &room), remember(); return 0;
     case WM_TIMER: if (a == 1) frame(); return 0;
-    case WM_SETFOCUS: App::focused = true, tellWindow("focus"); return 0;
-    case WM_KILLFOCUS: App::focused = false, moved.any = false, Ui::away(), tellWindow("blur"); return 0;
+    case WM_SETFOCUS: eager(true), App::focused = true, tellWindow("focus"); return 0;
+    case WM_KILLFOCUS: eager(false), App::focused = false, moved.any = false, Ui::away(), tellWindow("blur"); return 0;
     case WM_SETCURSOR: if (LOWORD(l) != HTCLIENT) break; showCursor(); return TRUE;
     case WM_MOUSEMOVE: moved = {true, GET_X_LPARAM(l) / ratio, GET_Y_LPARAM(l) / ratio}; { TRACKMOUSEEVENT t{sizeof t, TME_LEAVE, w, 0}; TrackMouseEvent(&t); } return 0;
     case WM_MOUSELEAVE: moved.any = false; if (!Ui::buttons()) Ui::away(); return 0;
@@ -305,9 +313,9 @@ static void frame() {
   if (sized) resize();
   flush(), Web::frame(now), lap(0);
   Ui::tick(now / 1000), Ui::settle(), Web::observe(), Ui::settle(), lap(1);
-  Web::readyBoards(), Web::readyGl(), lap(2);
+  Web::readyBoards(), Web::readyGl(), Draw::tend(), lap(2);
   const auto &panes = Ui::split();
-  if (!Ui::doc.stains.empty()) { const auto at = std::move(Ui::doc.stains); Ui::doc.stains.clear(), ink(at); }
+  if (!Ui::doc.stains.empty()) { const auto at = std::move(Ui::doc.stains); Ui::doc.stains.clear(), ink(at); if (inkSeen) inkSeen(at); }
   lap(3);
   glBindFramebuffer(GL_FRAMEBUFFER, 0), glDisable(GL_SCISSOR_TEST), glClearColor(0, 0, 0, 1), glClear(GL_COLOR_BUFFER_BIT), glViewport(0, Window::lift, W, H);
   Panel::lay(ui.tex);
@@ -337,6 +345,7 @@ static void testing() {
   int w = 1920, h = 1080;
   if (const char *s = getenv("SHADOWS_SIZE")) sscanf(s, "%dx%d", &w, &h);
   SetWindowLongPtrW(Window::hwnd, GWL_STYLE, WS_POPUP), SetWindowLongPtrW(Window::hwnd, GWL_EXSTYLE, WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
+  if (getenv("SHADOWS_HIGH")) eager(true); // 앞에 떠 있는 게임처럼
   if (getenv("SHADOWS_LIFT")) Window::lift = 1; // 전체 화면처럼 한 줄 긴 창
   SetWindowPos(Window::hwnd, HWND_BOTTOM, GetSystemMetrics(SM_XVIRTUALSCREEN) - w - 200, 0, w, h + Window::lift, SWP_FRAMECHANGED | SWP_NOACTIVATE), ShowWindow(Window::hwnd, SW_SHOWNOACTIVATE);
 }
@@ -347,7 +356,7 @@ static int run() {
   if (!pack.open(other ? std::wstring(other, other + strlen(other)) : folder + L"game.pak")) throw std::runtime_error("게임 파일(game.pak)이 없습니다.");
   std::future<bool> whole; // 꾸러미가 원래 것인지 다른 가닥에서 본다
   if (!afterFrame && *SEAL_PAK) whole = std::async(std::launch::async, [] { return Web::sha256({(const char *)pack.file.data(), pack.file.size()}) == SEAL_PAK; });
-  Web::pack = &pack, Draw::ahead(), pack.ahead([](const string &n) { return n.starts_with("font/") || n.starts_with("css/") || n == "file/piece.bin" || n == "file/intro.m4a"; });
+  Web::pack = &pack, Draw::ahead(), pack.ahead([](const string &n) { return n.starts_with("font/") || n.starts_with("css/"); });
   const char *store = afterFrame ? getenv("SHADOWS_DATA") : nullptr;
   Web::Store::open(store ? std::wstring(store, store + strlen(store)) : folder + L"data\\save.json");
   const string *kept = Web::Store::get("app-window");
@@ -366,6 +375,12 @@ static int run() {
   Ui::Text::open(pack);
   if (!Draw::open(pack, (const char *)glGetString(GL_VENDOR))) throw std::runtime_error("메뉴를 그릴 장치를 열지 못했습니다.");
   Panel::init(pack);
+  Draw::tell = Web::post;
+  { // 어느 화면에서나 쓰는 그림들은 첫 로고가 나오는 동안 풀어 둔다. 설명 그림처럼 큰 것은 열 때 푼다
+    vector<string> list;
+    for (const char *p : {"kit-", "ui-", "logo", "shadow-", "stone-", "card-", "rank-", "orbs-17-s", "trial-socket"}) { vector<string> l; for (const auto &[n, i] : pack.items) if (n.starts_with(string("img/") + p)) l.push_back(n.substr(4)); std::sort(l.begin(), l.end()), list.insert(list.end(), l.begin(), l.end()); }
+    Draw::warm(list);
+  }
   { const auto d = pack.get("css/all.css"); Ui::sheet({(const char *)d.data(), d.size()}); }
   Ui::doc.html = Ui::make("html"), Ui::doc.body = Ui::make("body"), Ui::doc.html->append(Ui::doc.body);
   for (const ElP &e : Ui::parse("<div id=\"app\"></div><div id=\"boot\"></div>")) Ui::doc.body->append(e);
@@ -451,7 +466,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR line, int) {
     if (!afterFrame) MessageBoxW(Window::hwnd, ((altered ? L"게임을 열 수 없습니다. 홈페이지에서 설치 파일을 다시 받아 설치하면 고쳐집니다.\n\n" : opened ? L"게임에 문제가 생겨 닫습니다. 다시 열어 주세요.\n\n" : paint ? L"이 컴퓨터의 그래픽 드라이버로 게임을 열지 못했습니다. 그래픽 드라이버를 새로 설치하면 고쳐질 수 있습니다.\n\n" : L"게임을 열지 못했습니다. 다시 설치하면 고쳐질 수 있습니다.\n\n") + s).c_str(), TITLE, MB_ICONERROR);
     out = 1;
   }
-  Web::Store::save(), Web::closeSound(), Net::rtcClose(), Web::close();
+  Web::Store::save(), Draw::close(), Web::closeSound(), Net::rtcClose(), Web::close();
   if (afresh) { if (!Care::swap(folder, one)) Care::start(folder, one); ExitProcess(0); } // 바꾸지 못했으면 있던 것으로 다시 켠다
   if (one) CloseHandle(one);
   ExitProcess(out); // 남은 것은 윈도우가 거둔다

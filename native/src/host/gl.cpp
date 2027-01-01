@@ -1,4 +1,7 @@
 // 3D 그림판 (WebGL2) 을 OpenGL 로. 그림판마다 자기 자리(문맥)를 하나씩 갖고, 그린 그림만 창의 것과 함께 쓴다
+#include <atomic>
+#include <map>
+#include <thread>
 #include "host.hpp"
 #include "gl.hpp"
 #include "../ui/draw.hpp"
@@ -35,6 +38,9 @@ struct Gl final : Board {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, soft), glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo), glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST), glBindFramebuffer(GL_FRAMEBUFFER, bound ? bound : own());
   }
   vector<uint8_t> bgra() override;
+  void share();
+  void take(ID2D1Bitmap1 *p, int W, int H, int lv, int fmt);
+  ID2D1Bitmap1 *lend() override { if (!rc) return nullptr; use(), melt(), glFlush(), mainGl(), share(); return pane.bmp.get(); }
   V get(Atom k) override;
   bool can(Atom k) override;
   V call(Atom k, const A &a) override;
@@ -130,6 +136,19 @@ V Gl::get(Atom k) {
 bool Gl::can(Atom k) {
   switch (k) { case A_createTexture: case A_deleteTexture: case A_activeTexture: case A_bindTexture: case A_texImage2D: case A_texParameteri: case A_generateMipmap: case A_readPixels: case A_isContextLost: case A_getExtension: case A_createBuffer: case A_bindBuffer: case A_bufferData: case A_bindVertexArray: return true; default: return false; }
 }
+/** Direct2D 로 그린 그림을 지금 묶인 텍스처에, 점을 꺼내지 않고 그래픽카드 안에서 옮긴다 */
+void Gl::take(ID2D1Bitmap1 *p, int W, int H, int lv, int fmt) {
+  static auto &pads = *new std::map<std::pair<int, int>, Glass>; // 크기마다 하나 (붙이는 데 품이 들어 두고두고 쓴다)
+  GLint t;
+  glGetIntegerv(GL_TEXTURE_BINDING_2D, &t), glTexImage2D(GL_TEXTURE_2D, lv, fmt, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr), glFlush(), mainGl();
+  Glass &pad = pads[{W, H}];
+  pad.size(W, H), pad.mine(), pad.bmp->CopyFromBitmap(nullptr, p, nullptr), pad.theirs({{0, 0, (double)W, (double)H}});
+  static GLuint from = 0;
+  if (!from) glGenFramebuffers(1, &from);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, from), glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pad.tex, 0);
+  glActiveTexture(GL_TEXTURE0), glBindTexture(GL_TEXTURE_2D, (GLuint)t), glCopyTexSubImage2D(GL_TEXTURE_2D, lv, 0, 0, 0, 0, W, H), glBindTexture(GL_TEXTURE_2D, 0);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, 0), glFlush(), use();
+}
 V Gl::call(Atom k, const A &a) {
   const auto n = [&](uint32_t i) { return toInt(num(a[i])); };
   if (k == A_isContextLost) return lost;
@@ -147,10 +166,10 @@ V Gl::call(Atom k, const A &a) {
     case A_bindTexture: glBindTexture((GLenum)n(0), (GLuint)n(1)); return V();
     case A_texImage2D: {
       int W = 0, H = 0;
-      vector<uint8_t> px;
-      if (!pictureOf(a[5], W, H, px)) return V();
-      if (n(3) == GL_RED) for (size_t i = 0, m = (size_t)W * H; i < m; i++) px[i] = px[i * 4]; // 빨강만 담는 그림
-      use(), glPixelStorei(GL_UNPACK_ALIGNMENT, 1), glTexImage2D((GLenum)n(0), n(1), n(2), W, H, 0, (GLenum)n(3), (GLenum)n(4), px.data()), glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+      if (Board *b = boardOf(a[5]); b && n(0) == GL_TEXTURE_2D) if (ID2D1Bitmap1 *p = b->whole()) { take(p, b->w, b->h, n(1), n(2)); return V(); }
+      const auto px = pictureOf(a[5], W, H);
+      if (!px) return V();
+      use(), glTexImage2D((GLenum)n(0), n(1), n(2), W, H, 0, GL_RGBA, (GLenum)n(4), px->data()); // 빨강만 담는 그림도 넷을 건네면 알아서 빨강만 담는다
       return V();
     }
     case A_texParameteri: glTexParameteri((GLenum)n(0), (GLenum)n(1), n(2)); return V();
@@ -231,6 +250,16 @@ V contextGl(Node &n, const V &opts) {
   n.e->canvas = static_cast<Board *>(g), n.e->glass = g->tex, n.e->upright = false, Ui::doc.panes.push_back(n.e);
   return V(static_cast<Cell *>(g));
 }
+/** 그린 것을 메뉴가 쓸 수 있는 판(pane)으로 옮긴다. 창의 OpenGL 에서 부른다 */
+void Gl::share() {
+  static GLuint from = 0;
+  if (!from) glGenFramebuffers(1, &from);
+  pane.mine(), pane.size(std::max(1, w), std::max(1, h)), pane.theirs({{0, 0, (double)pane.w, (double)pane.h}});
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, from), glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0), glBindFramebuffer(GL_DRAW_FRAMEBUFFER, pane.fbo);
+  glDisable(GL_SCISSOR_TEST), glBlitFramebuffer(0, 0, pane.w, pane.h, 0, 0, pane.w, pane.h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+  if (solid) glColorMask(0, 0, 0, 1), glClearColor(0, 0, 0, 1), glClear(GL_COLOR_BUFFER_BIT), glColorMask(1, 1, 1, 1);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0), pane.mine();
+}
 void readyGl() {
   auto list = std::move(Gl::wet());
   Gl::wet().clear();
@@ -242,13 +271,7 @@ void readyGl() {
   for (Gl *g : alive) if (Ui::El *e = g->of; e && e->shown && !e->apart && e->inside(Ui::doc.html.get())) { // 메뉴에 섞어 그려야 하는 것
     const bool now = std::find(list.begin(), list.end(), g) != list.end();
     if (!now && e->hold && g->pane.w == g->w && g->pane.h == g->h) continue;
-    static GLuint from = 0;
-    if (!from) glGenFramebuffers(1, &from);
-    g->pane.mine(), g->pane.size(std::max(1, g->w), std::max(1, g->h)), g->pane.theirs({{0, 0, (double)g->pane.w, (double)g->pane.h}});
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, from), glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g->tex, 0), glBindFramebuffer(GL_DRAW_FRAMEBUFFER, g->pane.fbo);
-    glDisable(GL_SCISSOR_TEST), glBlitFramebuffer(0, 0, g->pane.w, g->pane.h, 0, 0, g->pane.w, g->pane.h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-    if (g->solid) glColorMask(0, 0, 0, 1), glClearColor(0, 0, 0, 1), glClear(GL_COLOR_BUFFER_BIT), glColorMask(1, 1, 1, 1);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0), g->pane.mine(), e->hold = g->pane.bmp.get(), e->paint();
+    g->share(), e->hold = g->pane.bmp.get(), e->paint();
   } else if (e && e->apart) e->hold = nullptr;
 }
 void openGl() {
@@ -330,6 +353,19 @@ void glDeleteTexture(int t) { const GLuint n = (GLuint)t; ::glDeleteTextures(1, 
 void glActiveTexture(int unit) { ::glActiveTexture(GL_TEXTURE0 + (GLenum)unit); }
 void glBindTexture(int target, int t) { ::glBindTexture((GLenum)target, (GLuint)t); }
 void glTexImage(int lv, int ifmt, int w, int h, int fmt, int type) { ::glTexImage2D(GL_TEXTURE_2D, lv, ifmt, w, h, 0, (GLenum)fmt, (GLenum)type, nullptr); }
+/** 0..n 을 grain 씩 떼어 여러 코어가 나누어 한다. 부른 쪽도 함께 하고, 다 끝나야 돌아온다 */
+void many(int n, int grain, void (*f)(void *, int, int), void *at) {
+  struct Share {
+    int n, grain; void (*f)(void *, int, int); void *at; std::atomic<int> next{0};
+    void work() { for (int a; (a = next.fetch_add(grain)) < n;) f(at, a, std::min(n, a + grain)); }
+  } s{n, grain, f, at};
+  static const int cores = std::min(6, (int)std::thread::hardware_concurrency() - 1);
+  const int more = std::min(cores, (n + grain - 1) / grain - 1);
+  const PTP_WORK w = more > 0 ? CreateThreadpoolWork([](PTP_CALLBACK_INSTANCE, void *p, PTP_WORK) { ((Share *)p)->work(); }, &s, nullptr) : nullptr;
+  if (w) for (int i = 0; i < more; i++) SubmitThreadpoolWork(w);
+  s.work();
+  if (w) WaitForThreadpoolWorkCallbacks(w, TRUE), CloseThreadpoolWork(w); // 아직 시작하지 않은 손은 거둔다
+}
 void texFloat(int ifmt, int w, int h, const float *p) { ::glTexImage2D(GL_TEXTURE_2D, 0, ifmt, w, h, 0, GL_RGBA, GL_FLOAT, p); }
 void glTexParam(int k, int v) { ::glTexParameteri(GL_TEXTURE_2D, (GLenum)k, v); }
 void glTexAniso(float v) { static float most = 0; if (!most) ::glGetFloatv(0x84FF, &most); ::glTexParameterf(GL_TEXTURE_2D, ANISOTROPY, std::min(v, most)); }

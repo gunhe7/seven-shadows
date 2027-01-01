@@ -3,6 +3,11 @@
 #include "draw.hpp"
 #include "order.hpp"
 #include <d2d1effects_2.h>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <future>
+#include <thread>
 #include <list>
 
 using D2D1::Matrix3x2F;
@@ -54,11 +59,21 @@ bool open(const Pack &pack, const char *maker) {
   inked = Ref<IDWriteRenderingParams>(q.p), q.p = nullptr;
   return true;
 }
+static Ref<ID2D1DeviceContext> readied(Ref<ID2D1DeviceContext> c) { c->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE), c->SetTextRenderingParams(inked.get()), c->SetUnitMode(D2D1_UNIT_MODE_PIXELS); return c; }
 Ref<ID2D1DeviceContext> context() {
   Ref<ID2D1DeviceContext> c;
   dev->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, c.out());
-  c->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE), c->SetTextRenderingParams(inked.get()), c->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
-  return c;
+  return readied(c);
+}
+Ref<ID2D1DeviceContext> byHand(int w, int h, Ref<IWICBitmap> &dots) {
+  static Ref<IWICImagingFactory> wic;
+  if (!wic) CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED), CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory), (void **)wic.out());
+  Ref<ID2D1RenderTarget> t;
+  Ref<ID2D1DeviceContext> c;
+  if (!wic || FAILED(wic->CreateBitmap((UINT)std::max(1, w), (UINT)std::max(1, h), GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, dots.out()))) return {};
+  if (FAILED(d2d->CreateWicBitmapRenderTarget(dots.get(), D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96), t.out()))) return {};
+  if (FAILED(t->QueryInterface(__uuidof(ID2D1DeviceContext), (void **)c.out()))) return {};
+  return readied(c);
 }
 static Ref<ID2D1DeviceContext> &plain() { static Ref<ID2D1DeviceContext> c = context(); return c; }
 Ref<ID2D1Bitmap1> canvas(int w, int h, const void *px) {
@@ -90,7 +105,7 @@ vector<u8> pixels(const string &url, int &w, int &h) {
   const string name = fileOf(url);
   w = h = 0;
   if (!from->has("img/" + name)) return {};
-  const vector<u8> d = from->get("img/" + name);
+  const vector<u8> d = from->raw("img/" + name);
   w = d[0] | d[1] << 8, h = d[2] | d[3] << 8;
   vector<u8> o((size_t)w * h * 4);
   const int row = w * 4;
@@ -110,12 +125,14 @@ vector<u8> pixels(const string &url, int &w, int &h) {
 }
 static std::unordered_map<string, Pic> pics;
 static std::unordered_map<string, Pic> &store() { return pics; }
-static void shrink(Pic &p, vector<u8> d);
+/** 반씩 줄인 점들. 그래픽카드에 올리기 전의 것이라 어느 가닥에서나 만든다 */
+struct Steps { int w = 0, h = 0; vector<vector<u8>> mip; };
+static Steps shrink(int w, int h, vector<u8> d);
+static void hang(Pic &p, const Steps &s) { p.w = s.w, p.h = s.h, p.mip.clear(); int w = s.w, h = s.h; for (const auto &d : s.mip) p.mip.push_back(canvas(w, h, d.data())), w = std::max(1, w / 2), h = std::max(1, h / 2); }
 void give(const string &name, int w, int h, vector<u8> px) {
   Pic &p = pics[name];
   p = {};
-  if (px.empty()) return;
-  p.w = w, p.h = h, shrink(p, std::move(px));
+  if (!px.empty()) hang(p, shrink(w, h, std::move(px)));
 }
 /** 주소에서 파일 이름만. data: 와 blob: 은 그대로 */
 static string fileOf(const string &url) {
@@ -123,21 +140,111 @@ static string fileOf(const string &url) {
   const size_t a = url.rfind('/'), b = url.find_first_of("?#");
   return url.substr(a == url.npos || (b != url.npos && a > b) ? 0 : a + 1, b == url.npos ? url.npos : b - (a == url.npos ? 0 : a + 1));
 }
-Pic *pic(const string &url) {
-  const string name = fileOf(url);
-  auto [at, fresh] = pics.try_emplace(name);
-  Pic &p = at->second;
-  if (!fresh) return p.w ? &p : nullptr;
-  vector<u8> d = pixels(name, p.w, p.h);
-  if (!p.w) return nullptr;
+/** 메뉴에 쓸 모습으로: BGRA, 투명도를 곱하고, 반씩 줄인 것까지 */
+static Steps dressed(const string &name) {
+  int w, h;
+  vector<u8> d = pixels(name, w, h);
+  if (!w) return {};
   for (size_t i = 0; i < d.size(); i += 4) { const int a = d[i + 3], r = d[i], b = d[i + 2]; d[i] = (u8)((b * a + 127) / 255), d[i + 1] = (u8)((d[i + 1] * a + 127) / 255), d[i + 2] = (u8)((r * a + 127) / 255); }
-  shrink(p, std::move(d));
-  return &p;
+  return shrink(w, h, std::move(d));
 }
-static void shrink(Pic &p, vector<u8> d) {
-  int w = p.w, h = p.h;
-  p.mip.push_back(canvas(w, h, d.data()));
-  while ((w > 1 || h > 1) && p.mip.size() < 7) { // 반씩 줄인다
+
+// ------------------------------------------------ 다른 가닥에서 풀기
+void (*tell)(std::function<void()>) = [](std::function<void()> f) { f(); };
+namespace {
+std::mutex gate;
+std::condition_variable bell, quiet;
+std::deque<std::function<void()>> jobs;
+int hands = 0, atWork = 0;
+bool over = false;
+/** first: 줄의 맨 앞에 */
+void hand(std::function<void()> f, bool first) {
+  std::lock_guard<std::mutex> l(gate);
+  if (over) return;
+  first ? jobs.push_front(std::move(f)) : jobs.push_back(std::move(f));
+  if (hands < 3 && hands < atWork + (int)jobs.size()) hands++, std::thread([] {
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); // 게임의 가닥을 밀어내지 않는다
+    for (std::unique_lock<std::mutex> l(gate); !over;) {
+      if (jobs.empty()) { bell.wait(l); continue; }
+      const auto f = std::move(jobs.front());
+      jobs.pop_front(), atWork++, l.unlock(), f(), l.lock(), atWork--, quiet.notify_all();
+    }
+  }).detach();
+  bell.notify_one();
+}
+struct Coming { std::shared_future<Steps> s; vector<std::weak_ptr<Ui::El>> who; bool wanted = false; };
+std::unordered_map<string, Coming> making;   // 풀고 있는 메뉴의 그림
+std::deque<string> made;                     // 다 풀려 그래픽카드에 올릴 차례를 기다리는 것
+struct Loose { Dots d; int w = 0, h = 0, want = 0; bool ready = false; vector<std::function<void()>> then; };
+std::unordered_map<string, Loose> loose;     // 점 그대로의 것
+void begin(const string &name, bool first) {
+  auto p = std::make_shared<std::promise<Steps>>();
+  making[name].s = p->get_future().share();
+  hand([name, p] { try { p->set_value(dressed(name)); } catch (...) { p->set_value({}); } tell([name] { if (making.count(name)) made.push_back(name); }); }, first);
+}
+/** 다 풀린 것을 올린다. 덜 풀렸으면 기다린다 */
+Pic *arrive(const string &name) {
+  Coming c = std::move(making[name]);
+  making.erase(name);
+  Pic &p = pics[name];
+  hang(p, c.s.get());
+  for (const auto &w : c.who) if (const auto e = w.lock()) e->paint();
+  return p.w ? &p : nullptr;
+}
+} // namespace
+Pic *pic(const string &url, Ui::El *who) {
+  const string name = fileOf(url);
+  if (const auto i = pics.find(name); i != pics.end()) return i->second.w ? &i->second : nullptr;
+  auto at = making.find(name);
+  if (at == making.end()) {
+    int w = 0, h = 0;
+    if (!sizeOf(name, w, h)) return pics[name], nullptr;
+    if (!who || w * h < 200000) { Pic &p = pics[name]; hang(p, dressed(name)); return p.w ? &p : nullptr; }
+    begin(name, true), at = making.find(name);
+  }
+  if (!who || at->second.s.wait_for(std::chrono::seconds(0)) == std::future_status::ready) return arrive(name);
+  auto &l = at->second.who;
+  if (std::none_of(l.begin(), l.end(), [&](const auto &w) { return w.lock().get() == who; })) l.push_back(who->weak_from_this());
+  return nullptr;
+}
+void warm(const vector<string> &names) { for (const string &n : names) if (from->has("img/" + n) && !pics.count(n) && !making.count(n)) begin(n, false); }
+void tend() {
+  for (size_t room = 3000000; room && !made.empty();) {
+    const string name = made.front();
+    made.pop_front();
+    if (!making.count(name)) continue; // 벌써 누가 꺼내 갔다
+    const Pic *p = arrive(name);
+    const size_t n = p ? (size_t)p->w * p->h * 4 : 0;
+    room = n < room ? room - n : 0;
+  }
+}
+void soon(const string &url, std::function<void()> done) {
+  const string name = fileOf(url);
+  Loose &k = loose[name];
+  k.want++;
+  if (k.ready) return tell(std::move(done));
+  k.then.push_back(std::move(done));
+  if (k.then.size() > 1) return;
+  hand([name] {
+    int w = 0, h = 0;
+    Dots d;
+    try { d = std::make_shared<const vector<u8>>(pixels(name, w, h)); } catch (...) { w = h = 0; }
+    tell([name, d, w, h] { Loose &k = loose[name]; k.d = d, k.w = w, k.h = h, k.ready = true; for (const auto &f : std::exchange(k.then, {})) f(); });
+  }, true);
+}
+Dots dots(const string &url, int &w, int &h) {
+  const string name = fileOf(url);
+  if (const auto i = loose.find(name); i != loose.end() && i->second.ready) { const Dots d = i->second.d; w = i->second.w, h = i->second.h; if (--i->second.want <= 0) loose.erase(i); return d; }
+  return std::make_shared<const vector<u8>>(pixels(name, w, h));
+}
+void close() {
+  std::unique_lock<std::mutex> l(gate);
+  over = true, jobs.clear(), bell.notify_all();
+  quiet.wait(l, [] { return !atWork; });
+}
+static Steps shrink(int w, int h, vector<u8> d) {
+  Steps p{w, h, {}};
+  while ((w > 1 || h > 1) && p.mip.size() < 6) { // 반씩 줄인다
     const int nw = std::max(1, w / 2), nh = std::max(1, h / 2);
     vector<u8> n((size_t)nw * nh * 4);
     for (int y = 0; y < nh; y++) for (int x = 0; x < nw; x++) {
@@ -146,8 +253,10 @@ static void shrink(Pic &p, vector<u8> d) {
       for (int v = y0; v < y1; v++) for (int u = x0; u < x1; u++, k++) for (int c = 0; c < 4; c++) s[c] += d[((size_t)v * w + u) * 4 + c];
       for (int c = 0; c < 4; c++) n[((size_t)y * nw + x) * 4 + c] = (u8)((s[c] + k / 2) / k);
     }
-    d = std::move(n), w = nw, h = nh, p.mip.push_back(canvas(w, h, d.data()));
+    p.mip.push_back(std::move(d)), d = std::move(n), w = nw, h = nh;
   }
+  p.mip.push_back(std::move(d));
+  return p;
 }
 } // namespace Draw
 
@@ -458,12 +567,12 @@ struct Painter {
     c->DrawBitmap(p.mip[n].get(), &q, (float)op, D2D1_INTERPOLATION_MODE_LINEAR, &f);
   }
   /** 바탕의 한 겹. area 는 자리를 재는 상자(padding box), clip 은 칠하는 상자 */
-  void layer(const Layer &l, const Rect &area, const Rect &clip, const Round &rr, bool alone) {
+  void layer(const El &e, const Layer &l, const Rect &area, const Rect &clip, const Round &rr, bool alone) {
     if (!l.img.k) return;
     double nw = 0, nh = 0;
     Pic *p = nullptr;
     const bool drawn = l.img.k == Image::Url && l.img.url.starts_with("data:");
-    if (l.img.k == Image::Url && !drawn) { p = Draw::pic(l.img.url); if (!p) return; nw = p->w, nh = p->h; }
+    if (l.img.k == Image::Url && !drawn) { p = Draw::pic(l.img.url, const_cast<El *>(&e)); if (!p) return; nw = p->w, nh = p->h; }
     double w = l.w.at(area.w), h = l.h.at(area.h);
     if (l.fit && drawn) { const El &e = svgOf(l.img.url); const string b = e.attr("viewBox"); double v[4] = {0, 0, atof(e.attr("width").c_str()), atof(e.attr("height").c_str())}; if (!b.empty()) sscanf(b.c_str(), "%lf%*[ ,]%lf%*[ ,]%lf%*[ ,]%lf", v, v + 1, v + 2, v + 3); nw = v[2], nh = v[3]; }
     if (l.fit && (nw <= 0 || nh <= 0)) w = area.w, h = area.h; // 정해진 크기가 없는 그림은 자리를 다 채운다
@@ -656,7 +765,7 @@ struct Painter {
     const Round rr = round(e, r), ir = inset(rr, e.f().bor);
     for (size_t i = l.box.size(); i--;) if (!l.box[i].inset) outer(l.box[i], r, rr);
     if (l.bg.a > 0) rr.any ? c->FillGeometry(shapeOf(r, rr).get(), of(l.bg)) : c->FillRectangle(box(r), of(l.bg));
-    if (!l.clipText) for (size_t i = l.bgs.size(); i--;) layer(l.bgs[i], in, l.bgs[i].inner ? in : r, l.bgs[i].inner ? ir : rr, l.bgs.size() == 1);
+    if (!l.clipText) for (size_t i = l.bgs.size(); i--;) layer(e, l.bgs[i], in, l.bgs[i].inner ? in : r, l.bgs[i].inner ? ir : rr, l.bgs.size() == 1);
     for (size_t i = l.box.size(); i--;) if (l.box[i].inset) inner(l.box[i], in, ir);
     border(e, r, rr);
     if (l.outW > 0 && l.outC.a > 0) { const double o = l.outOff; const float a[4] = {(float)-o, (float)-o, (float)-o, (float)-o}, b[4] = {(float)(-o - l.outW), (float)(-o - l.outW), (float)(-o - l.outW), (float)(-o - l.outW)}; const Rect x = grow(r, o + l.outW), y = grow(r, o); const Round xr = inset(rr, b), yr = inset(rr, a); c->FillGeometry(shapeOf(x, xr, &y, &yr).get(), of(l.outC)); }
@@ -900,7 +1009,7 @@ struct Painter {
     const Rect in = innerOf(e);
     if (!e.l().visible) return;
     if (e.tag == "img") {
-      if (Pic *q = Draw::pic(e.attr("src"))) {
+      if (Pic *q = Draw::pic(e.attr("src"), &e)) {
         Rect d = in, s{0, 0, (double)q->w, (double)q->h};
         if (e.l().fit == 2) { const double k = std::min(d.w / q->w, d.h / q->h); const double W = in.w - q->w * k, H = in.h - q->h * k; d = {in.x + e.l().px.px + W * e.l().px.pct / 100, in.y + e.l().py.px + H * e.l().py.pct / 100, q->w * k, q->h * k}; }
         if (e.l().fit == 1) { const double k = std::max(d.w / q->w, d.h / q->h); s = {(q->w - d.w / k) * e.l().px.pct / 100, (q->h - d.h / k) * e.l().py.pct / 100, d.w / k, d.h / k}; }
@@ -1165,7 +1274,7 @@ struct Painter {
     if (l.mask.empty()) return;
     const Spot p = at(e);
     const Rect r = snap({p.x, p.y, e.w, e.h}), in = cut(r, e.f().bor);
-    const auto veiled = [&](size_t a, size_t b) { group(cull, [&](Painter &q) { for (size_t i = b; i-- > a;) q.layer(l.mask[i], in, r, NONE, true); }, [&](Painter &, Sheet &t, const Rect &z) { c->SetTransform(Matrix3x2F::Identity()); const D2D1_POINT_2F at = {(float)(z.x - ox), (float)(z.y - oy)}; const D2D1_RECT_F s = {0, 0, (float)z.w, (float)z.h}; c->DrawImage(t.b.get(), &at, &s, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_COMPOSITE_MODE_DESTINATION_IN), set(); }); };
+    const auto veiled = [&](size_t a, size_t b) { group(cull, [&](Painter &q) { for (size_t i = b; i-- > a;) q.layer(e, l.mask[i], in, r, NONE, true); }, [&](Painter &, Sheet &t, const Rect &z) { c->SetTransform(Matrix3x2F::Identity()); const D2D1_POINT_2F at = {(float)(z.x - ox), (float)(z.y - oy)}; const D2D1_RECT_F s = {0, 0, (float)z.w, (float)z.h}; c->DrawImage(t.b.get(), &at, &s, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, D2D1_COMPOSITE_MODE_DESTINATION_IN), set(); }); };
     if (l.both) for (size_t i = 0; i < l.mask.size(); i++) veiled(i, i + 1); else veiled(0, l.mask.size());
   }
   /** 원근이 든 변형: 반듯하게 그린 뒤 기울여 붙인다 */

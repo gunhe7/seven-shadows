@@ -1,6 +1,7 @@
 // 테이블 위 물건들: 공용 원판, 보유 구슬 받침, 구슬 주머니. 판 엔진(board3d.js 의 캔버스)이 판과 같은 카메라로 함께 그린다.
 // 누르기, 끌기, 설명 창은 HTML 단추가 그대로 맡는다. 이 파일은 단추의 상태를 엔진에 옮기고, 화면에 그려진 자리를 되돌려준다.
 import { wheelKit, DIGIT, HAN } from './wheel3d.js';
+import { inFonts } from './etch.js';
 import { ORB_ORDER } from './orbart.js';
 
 const HAND = 6;
@@ -49,8 +50,7 @@ export function createDesk(b3, { game, slots, cards, calm, onPlace }) {
     );
     x.wh_textures(0, 0, 0, 0, 0, put(signTex));
   };
-  drawSign();
-  kit.fonts.then(() => alive && drawSign(), () => {});
+  inFonts(kit.fonts, () => alive && drawSign());
 
   // -- 화면 자리 --
   let P = null; // { wheel, hand: [{ x, y, r }], bag: { box, mouth, sign, rim } } (창의 px)

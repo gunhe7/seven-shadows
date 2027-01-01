@@ -71,6 +71,7 @@ import {
 } from './cards.js';
 import { createPouch } from './pouch.js';
 import { createDesk } from './desk3d.js';
+import { breathe } from './etch.js';
 import { createSeat, SEAT } from './socket.js';
 import { createAp } from './ap.js';
 import { STAGES } from './trial.js';
@@ -525,8 +526,8 @@ export function createUI(root, ctl) {
 
   const fit = () => {
     placeTray();
-    fitCell();
     if (b3) fit3D();
+    else fitCell();
   };
   const fitCell = () => {
     if (MOBILE()) {
@@ -594,6 +595,7 @@ export function createUI(root, ctl) {
           },
           onLost: lost3D,
         });
+        await breathe();
         if (b3) desk = createDesk(b3, { game: el.game, slots: () => el.dock.querySelectorAll('.slot[data-slot]'), cards: () => el.tray.querySelectorAll('.card'), calm, onPlace: placeDesk });
       } catch (err) {
         console.warn('3D 테이블을 켜지 못했습니다', err);

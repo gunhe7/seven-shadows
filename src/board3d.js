@@ -3,6 +3,7 @@
 // WebGL2 나 WebAssembly 를 쓸 수 없으면 null 을 돌려준다.
 import WASM_URL from './board3d.wasm?url';
 import { glImports } from './glbridge.js';
+import { etch, inFonts, breathe } from './etch.js';
 import { fetchPiece, givePiece } from './piece.js';
 
 const CELLS_W = 9.5; // 판 크기 (칸 폭 단위)
@@ -40,8 +41,11 @@ export async function createBoard3D(board, opts) {
   const hall = opts.hall;
   x.warm(hall ? 1 : 0);
   const [piece] = await Promise.all([sculpt, settled()]);
+  await breathe();
   x.init(quality, hdr ? 1 : 0);
+  await breathe();
   givePiece(piece, { gl, put, x }, hall);
+  await breathe();
   if (hall) x.hall_on();
   if (gl.isContextLost()) return null;
 
@@ -239,25 +243,20 @@ export async function createBoard3D(board, opts) {
     opts.onLost();
   });
 
-  // 새긴 글자 그림: 한 칸에 하나씩. R = 또렷한 글자, G = 번진 글자(돋을새김 높이)
+  // 새긴 글자 그림: 한 칸에 하나씩
   const FONT = "Cinzel, 'Times New Roman', serif";
   let tagKey = '';
   const inks = {}; // 지금 쓰는 그림들
   function engrave(slot, names, cols, rows, W, H, px, pad) {
-    const sheet = (blur) => {
-      const g = Object.assign(document.createElement('canvas'), { width: W * cols, height: H * rows }).getContext('2d', { willReadFrequently: true });
-      Object.assign(g, { font: `800 ${px}px ${FONT}`, fillStyle: '#fff', textAlign: 'center', textBaseline: 'alphabetic', filter: blur ? `blur(${blur}px)` : 'none' });
+    const a = etch(W * cols, H * rows, px * 0.042, (g) => {
+      g.font = `800 ${px}px ${FONT}`;
       names.forEach((t, i) => {
         const m = g.measureText(t);
         const k = Math.min(1, (W - pad) / m.width);
         g.setTransform(k, 0, 0, 1, (i % cols) * W + W / 2, Math.floor(i / cols) * H + H / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
         g.fillText(t, 0, 0);
       });
-      return g.getImageData(0, 0, W * cols, H * rows);
-    };
-    const a = sheet(0);
-    const b = sheet(px * 0.042).data;
-    for (let i = 0; i < b.length; i += 4) [a.data[i], a.data[i + 1], a.data[i + 2], a.data[i + 3]] = [a.data[i + 3], b[i + 3], 0, 255];
+    });
     if (inks[slot]) gl.deleteTexture(inks[slot]);
     const t = (inks[slot] = gl.createTexture());
     gl.activeTexture(gl.TEXTURE6);
@@ -272,11 +271,7 @@ export async function createBoard3D(board, opts) {
   }
   const drawLabels = (names) => x.set_tags(engrave('tag', names, 8, 4, 160, 80, 62, 34)); // 번호 명패: 말 하나에 한 칸
   const drawRim = () => x.set_rim(engrave('rim', [...'ABCDEFGHI123456789'], 9, 2, 128, 128, 98, 16)); // 석판 테두리의 좌표
-  /** 글꼴이 늦게 오면 다시 새긴다 */
-  const inFont = (draw) => {
-    draw();
-    document.fonts?.load(`800 62px ${FONT}`, 'AB0123456789').then(() => alive && draw(), () => {});
-  };
+  const inFont = (draw) => inFonts([[`800 62px ${FONT}`, 'AB0123456789']], () => alive && draw());
   inFont(drawRim);
 
   const api = {

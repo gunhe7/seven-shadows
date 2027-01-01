@@ -72,10 +72,11 @@ void Ears::tell(const string &type, const V &ev, int phase, const bool *halt) {
 
 // ------------------------------------------------ 요소의 짝
 static Node *nodeOf(El *e) { return (Node *)e->js; }
-V wrap(El *e) { if (!e) return nullptr; if (!e->js) e->js = cell<Node>(e->shared_from_this()); return V(static_cast<Cell *>(nodeOf(e))); }
+V wrap(El *e) { if (!e) return nullptr; if (e->js && dying(nodeOf(e))) nodeOf(e)->leave(); if (!e->js) e->js = cell<Node>(e->shared_from_this()); return V(static_cast<Cell *>(nodeOf(e))); }
 V wrap(const ElP &e) { return wrap(e.get()); }
 El *elOf(const V &v) { Node *n = hostOf<Node>(v); return n ? n->e.get() : nullptr; }
-Node::~Node() { e->js = nullptr; if (Board *b = (Board *)e->canvas) b->of = nullptr; e->canvas = nullptr, e->hold = nullptr, e->glass = 0; }
+Node::~Node() { leave(); }
+void Node::leave() { if (e->js != this) return; e->js = nullptr; if (Board *b = (Board *)e->canvas) b->of = nullptr; e->canvas = nullptr, e->hold = nullptr, e->glass = 0; }
 static std::unordered_set<El *> walked;
 static void markTree(Marker &m, El &e) { if (e.js) m.c(nodeOf(&e)); for (const ElP &k : e.kids) markTree(m, *k); }
 void Node::trace(Marker &m) {
@@ -431,15 +432,20 @@ static void settled() { Ui::settle(); }
 static V many(const vector<El *> &v) { vector<V> o; for (El *e : v) o.push_back(wrap(e)); return arr(std::move(o)); }
 /** 그림을 불러온 셈 친다: 다음 차례에 onload */
 static void pictured(Node &n) {
+  n.coming++;
   const Keep me = V(static_cast<Cell *>(&n));
-  post([me] {
+  const auto done = [me] {
     Node *n = hostOf<Node>(me.get());
+    n->coming--;
+    for (const Keep &k : std::exchange(n->after, {})) settle(static_cast<Promise *>(k.get().c()), V());
     int w, h;
     const bool ok = Draw::sizeOf(n->e->attr("src"), w, h);
     const V ev = eventOf(ok ? "load" : "error", me.get());
     if (const V f = ok ? n->load : n->fail; !nullish(f)) run("onload", f, {ev});
     n->ears.tell(ok ? "load" : "error", ev, 0);
-  });
+  };
+  int w, h;
+  if (const string s = n.e->attr("src"); Draw::sizeOf(s, w, h) && !s.starts_with("blob:")) Draw::soon(s, done); else post(done);
 }
 static bool isPic(const El &e) { return e.tag == "img"; }
 static void cloned(const El &from, El &to) {
@@ -639,10 +645,10 @@ V Node::call(Atom k, const A &a) {
     case A_getCTM: { float m[6]; if (!Ui::ctm(q, m)) return nullptr; return obj({{A_a, V(m[0])}, {A_b, V(m[1])}, {A_c, V(m[2])}, {A_d, V(m[3])}, {A_e, V(m[4])}, {A_f, V(m[5])}}); }
     case A_getContext: {
       if (!nullish(ctx)) return ctx;
-      return ctx = str(a[0]) == "2d" ? context2d(*this) : str(a[0]) == "webgl2" ? contextGl(*this, a[1]) : V(nullptr);
+      return ctx = str(a[0]) == "2d" ? context2d(*this, a[1]) : str(a[0]) == "webgl2" ? contextGl(*this, a[1]) : V(nullptr);
     }
     case A_toBlob: { const V f = a[0]; Board *b = (Board *)q.canvas; if (!b) return V(); const Keep done = f, blob = blobOf(b->w, b->h, b->pixels()); post([done, blob] { run("toBlob", done, {blob.get()}); }); return V(); }
-    case A_decode: { int w, h; V out; Promise *p = promised(out); if (Draw::sizeOf(q.attr("src"), w, h)) settle(p, V()); else reject(p, error(A_Error, "그림이 없습니다: " + q.attr("src"))); return out; }
+    case A_decode: { int w, h; V out; Promise *p = promised(out); if (Draw::sizeOf(q.attr("src"), w, h)) { if (coming) after.emplace_back(out); else settle(p, V()); } else reject(p, error(A_Error, "그림이 없습니다: " + q.attr("src"))); return out; }
     default: return Host::call(k, a);
   }
 }

@@ -606,6 +606,13 @@ class Module {
     return out;
   }
   // ---------------------------------------------------------------- 모양 풀기
+  /** [a, b] = [x, y]: 목록을 만들지 않고 하나씩 옮긴다 */
+  swap(p, r, how) {
+    if (p.type !== 'ArrayPattern' || r.type !== 'ArrayExpression' || p.elements.length > r.elements.length || r.elements.some((q) => !q || q.type === 'SpreadElement') || p.elements.some((q) => q?.type === 'RestElement')) return null;
+    const out = [], t = r.elements.map((q) => { const k = this.tmp(); out.push(`V ${k} = ${this.val(q)};`); return k; });
+    p.elements.forEach((q, i) => out.push(...(q ? this.bind(q, t[i], how) : [`(void)${t[i]};`])));
+    return out;
+  }
   bind(p, c, how, t = 'v') {
     if (p.type === 'Identifier') {
       if (how === 'assign') { const v = this.local(p); return [`${this.ref(v)} = ${this.as({ c, t }, v.type)};`]; }
@@ -650,7 +657,7 @@ class Module {
     if (n.type === 'ConditionalExpression') return `if (${this.cond(n.test)}) { ${this.exprStmt(n.consequent)} } else { ${this.exprStmt(n.alternate)} }`;
     if (n.type === 'SequenceExpression') return n.expressions.map((e) => this.exprStmt(e)).join(' ');
     if (n.type === 'UpdateExpression') { const g = this.update(n); return (g.s || g.c) + ';'; }
-    if (n.type === 'AssignmentExpression' && n.operator === '=' && /Pattern$/.test(n.left.type)) return `{ ${this.bind(n.left, this.val(n.right), 'assign').join(' ')} }`;
+    if (n.type === 'AssignmentExpression' && n.operator === '=' && /Pattern$/.test(n.left.type)) return `{ ${(this.swap(n.left, n.right, 'assign') || this.bind(n.left, this.val(n.right), 'assign')).join(' ')} }`;
     const s = this.gen(n).c;
     return (/^V\(/.test(s) ? `(void)${s}` : s) + ';'; // V(이름); 은 선언으로 읽힌다
   }
@@ -659,6 +666,8 @@ class Module {
       case 'ExpressionStatement': return this.exprStmt(n.expression);
       case 'VariableDeclaration': return n.declarations.map((d) => {
         if (!d.init) return this.bind(d.id, 'V()', 'decl').join(' ');
+        const w = this.swap(d.id, d.init, 'decl');
+        if (w) return w.join(' ');
         const g = this.gen(d.init);
         return this.bind(d.id, g.t === 'n' || g.t === 'b' ? g.c : g.c, 'decl', g.t).join(' ');
       }).join('\n');

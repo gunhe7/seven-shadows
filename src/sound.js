@@ -59,8 +59,14 @@ function ac() {
     verbOut.gain.value = 0.5;
     wet = ctx.createGain();
     wet.connect(verb).connect(verbOut).connect(comp);
-    // 부딪히는 소리들을 한가할 때 하나씩 미리 만들어, 처음 쓰는 순간에 화면이 멈칫하지 않게 한다
-    Object.keys(BODY).forEach((name, i) => setTimeout(() => cast(ctx, name), 900 + i * 90));
+    // 부딪히는 소리들을 한가할 때 조금씩 미리 만들어, 처음 쓰는 순간에 화면이 멈칫하지 않게 한다
+    const warm = () => {
+      const name = Object.keys(BODY).find((n) => !bodies[n]);
+      if (!name) return;
+      cast(ctx, name, performance.now() + 2);
+      setTimeout(warm, 16);
+    };
+    setTimeout(warm, 900);
   }
   if (ctx.state === 'suspended') ctx.resume();
   return ctx;
@@ -342,19 +348,23 @@ const BODY = {
   stone: { len: 0.4, grit: [0.014, 0.55], modes: [[88, 1, 0.07], [152, 0.7, 0.05], [287, 0.5, 0.034], [476, 0.36, 0.022], [905, 0.2, 0.013], [1650, 0.12, 0.008]] },
 };
 const bodies = {};
-function cast(c, name) {
+const half = {}; // 만들다 만 것: { sum: 겹친 진동, at: 다음 진동 }
+/** until(ms) 이 지나면 다음에 이어 만들게 두고 null 을 준다 */
+function cast(c, name, until = Infinity) {
   if (!bodies[name]) {
     const { len, grit, modes } = BODY[name];
     const sr = c.sampleRate;
-    const b = (bodies[name] = c.createBuffer(1, Math.ceil(len * sr), sr));
-    const d = b.getChannelData(0);
-    const sum = new Float64Array(d.length);
-    for (const [f, a, tau] of modes) {
+    const n = Math.ceil(len * sr);
+    const w = (half[name] ||= { sum: new Float64Array(n), at: 0 });
+    const { sum } = w;
+    for (; w.at < modes.length; w.at++) {
+      if (performance.now() > until) return null;
+      const [f, a, tau] = modes[w.at];
       // 줄어드는 사인파 a * sin(wt) * exp(-t / tau) 를 앞의 두 값에서 이어 만든다 (진동이 수십 개여도 멈칫하지 않게)
       const r = Math.exp(-1 / (tau * sr));
       const k = 2 * r * Math.cos((6.28318 * f) / sr);
       const rr = r * r;
-      const end = Math.min(d.length, Math.ceil(tau * sr * 10));
+      const end = Math.min(n, Math.ceil(tau * sr * 10));
       let y0 = 0;
       let y1 = a * r * Math.sin((6.28318 * f) / sr);
       for (let i = 1; i < end; i++) {
@@ -364,6 +374,8 @@ function cast(c, name) {
         y1 = y2;
       }
     }
+    const b = c.createBuffer(1, n, sr);
+    const d = b.getChannelData(0);
     let low = 0;
     let top = 0;
     for (let i = 0; i < d.length; i++) {
@@ -374,6 +386,8 @@ function cast(c, name) {
       top = Math.max(top, Math.abs(d[i]));
     }
     for (let i = 0; i < d.length; i++) d[i] /= top;
+    bodies[name] = b;
+    delete half[name];
   }
   return bodies[name];
 }

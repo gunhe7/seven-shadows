@@ -955,6 +955,15 @@ static Rect screenOf(const El &e, Rect r) {
   return {x0, y0, x1 - x0, y1 - y0};
 }
 Rect El::rect() { settle(); if (!shown) return {}; const Spot p = plainAt(*this); return screenOf(*this, {p.x, p.y, w, h}); }
+void El::paint(const Rect &at) {
+  if (!shown || at.w <= 0 || at.h <= 0) return;
+  for (const El *q = this; q; q = q->parent) if (!q->isText() && q->now && (!q->l().filter.empty() || q->l().persp || std::any_of(q->l().xf.begin(), q->l().xf.end(), [](const Xf &x) { return x.k >= Xf::TurnX; }))) return paint(); // 번지거나 기운 것은 통째로
+  const Spot p = plainAt(*this);
+  const double x = p.x + pad[3] + bor[3], y = p.y + pad[0] + bor[0], W = std::max(0.0, w - pad[1] - pad[3] - bor[1] - bor[3]), H = std::max(0.0, h - pad[0] - pad[2] - bor[0] - bor[2]);
+  const Rect r = screenOf(*this, {x + at.x * W - 2, y + at.y * H - 2, at.w * W + 4, at.h * H + 4});
+  const double x0 = std::max(r.x, ink.x), y0 = std::max(r.y, ink.y);
+  stain({x0, y0, std::min(r.x + r.w, ink.x + ink.w) - x0, std::min(r.y + r.h, ink.y + ink.h) - y0});
+}
 bool letterAt(El &t, int nth, Rect &out) {
   settle();
   if (!t.op || !t.parent || !t.parent->shown) return false;

@@ -122,7 +122,7 @@ struct Grad final : Host {
   vector<std::pair<double, Color>> sorted() const { auto v = stops; std::stable_sort(v.begin(), v.end(), [](const auto &x, const auto &y) { return x.first < y.first; }); return v; }
 };
 struct Fill { V v; Color c{0, 0, 0, 1}; Grad *g = nullptr; };
-struct Clip { bool flat; D2D1_RECT_F r; Ref<ID2D1Geometry> g; };
+struct Clip { bool flat; D2D1_RECT_F r; Ref<ID2D1Geometry> g; }; // r: 둘레의 네모
 struct State {
   Fill fill, stroke;
   double alpha = 1, width = 1, miter = 10, dashOff = 0;
@@ -135,8 +135,8 @@ struct State {
 };
 
 struct Ctx;
-Ref<ID2D1DeviceContext> c; // 그림판들이 돌려 쓰는 붓
-Ref<ID2D1SolidColorBrush> solid;
+Ref<ID2D1DeviceContext> card;    // 그림판들이 돌려 쓰는 붓
+ID2D1DeviceContext *c = nullptr; // 지금 쥔 붓: 위의 것이거나, 프로세서로 그리는 그림판의 것
 Ctx *now = nullptr;            // 지금 그리고 있는 그림판
 vector<Ctx *> wet;             // 그린 뒤 아직 메뉴에 알리지 않은 것
 struct Ctx final : Board {
@@ -147,7 +147,25 @@ struct Ctx final : Board {
   Trail path;
   Ref<ID2D1Bitmap1> bmp;
   Node *node;
-  bool fresh = true;
+  bool fresh = true, opaque = false; // opaque: 빈 곳이 검은 그림판 ({ alpha: false })
+  bool often = false, hand = false;  // often: 점을 자주 꺼낸다 (willReadFrequently). hand: 그래서 지금 프로세서가 그린다
+  Ref<IWICBitmap> dots;
+  Ref<ID2D1DeviceContext> pencil;
+  Ui::Rect full{}, news{}; // 무언가 그려져 있는 곳, 메뉴에 알린 뒤로 바뀐 곳 (점)
+  /** 그리는 곳을 적어 둔다 */
+  void mark(D2D1_RECT_F r, double more = 0) {
+    for (const Clip &q : clips) r = {std::max(r.left, q.r.left), std::max(r.top, q.r.top), std::min(r.right, q.r.right), std::min(r.bottom, q.r.bottom)};
+    const double x = std::max(0.0, r.left - more - 2), y = std::max(0.0, r.top - more - 2), x1 = std::min((double)w, r.right + more + 2), y1 = std::min((double)h, r.bottom + more + 2);
+    if (x1 > x && y1 > y) full = Ui::unite(full, {x, y, x1 - x, y1 - y}), news = Ui::unite(news, {x, y, x1 - x, y1 - y});
+  }
+  void markAll() { full = news = {0, 0, (double)w, (double)h}; }
+  static D2D1_RECT_F around(const Matrix3x2F &m, const D2D1_RECT_F &r) {
+    const D2D1_POINT_2F p[4] = {on(m, r.left, r.top), on(m, r.right, r.top), on(m, r.left, r.bottom), on(m, r.right, r.bottom)};
+    D2D1_RECT_F o{1e9f, 1e9f, -1e9f, -1e9f};
+    for (const auto &q : p) o = {std::min(o.left, q.x), std::min(o.top, q.y), std::max(o.right, q.x), std::max(o.bottom, q.y)};
+    return o;
+  }
+  static D2D1_RECT_F around(ID2D1Geometry *g) { D2D1_RECT_F r{}; g->GetBounds(nullptr, &r); return r; }
   explicit Ctx(Node &n) : node(&n) { of = n.e.get(), s.face = Ui::fontFlow(s.font); }
   ~Ctx() override { if (now == this) stop(); std::erase(wet, this); }
   const char *name() const override { return "CanvasRenderingContext2D"; }
@@ -155,29 +173,57 @@ struct Ctx final : Board {
 
   void size(int nw, int nh) override {
     if (now == this) stop();
-    if (nw != w || nh != h) bmp = nullptr, w = nw, h = nh;
-    s = State(), s.face = Ui::fontFlow(s.font), stack.clear(), clips.clear(), path = {}, fresh = true, soak();
+    if (nw != w || nh != h) bmp = nullptr, pencil = nullptr, w = nw, h = nh;
+    hand = often;
+    s = State(), s.face = Ui::fontFlow(s.font), stack.clear(), clips.clear(), path = {}, fresh = true, news = {0, 0, (double)w, (double)h}, full = {}, soak();
   }
   void soak() { if (std::find(wet.begin(), wet.end(), this) == wet.end()) wet.push_back(this); }
   void start() {
     if (now != this) {
       if (now) now->stop();
-      if (!c) c = Draw::context(), c->CreateSolidColorBrush(D2D1::ColorF(0), solid.out());
-      if (!bmp) bmp = Draw::canvas(std::max(1, w), std::max(1, h)), fresh = true;
-      now = this, c->SetTarget(bmp.get()), c->BeginDraw(), c->SetTransform(Matrix3x2F::Identity()), c->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+      if (hand && !pencil) pencil = Draw::byHand(w, h, dots), hand = (bool)pencil, fresh = true;
+      if (!card) card = Draw::context();
+      if (!hand && !bmp) bmp = Draw::canvas(std::max(1, w), std::max(1, h)), fresh = true;
+      now = this, c = hand ? pencil.get() : card.get();
+      if (!hand) c->SetTarget(bmp.get());
+      c->BeginDraw(), c->SetTransform(Matrix3x2F::Identity()), c->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
     }
-    if (fresh) { bare(); c->Clear(), fresh = false; }
+    if (fresh) { bare(); c->Clear(bare0()), fresh = false; }
     soak();
+  }
+  D2D1_COLOR_F bare0() const { return {0, 0, 0, opaque ? 1.f : 0.f}; }
+  /** 프로세서로 그리던 것을 그래픽카드로 옮긴다: 그림이나 번짐을 섞을 때, 화면에 보일 때 */
+  void lift() {
+    if (!hand) return;
+    const bool none = fresh;
+    const auto px = none ? vector<uint8_t>() : bgra();
+    stop(), hand = false, bmp = nullptr, pencil = nullptr, dots = nullptr;
+    if (!none) bmp = Draw::canvas(std::max(1, w), std::max(1, h)), bmp->CopyFromMemory(nullptr, px.data(), std::max(1, w) * 4);
   }
   void bare() { while (pushed) clips[--pushed].flat ? c->PopAxisAlignedClip() : c->PopLayer(); }
   void dress() { c->SetTransform(Matrix3x2F::Identity()); for (; pushed < clips.size(); pushed++) wear(clips[pushed]); }
   static void wear(const Clip &q) { if (q.flat) c->PushAxisAlignedClip(q.r, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE); else c->PushLayer(D2D1::LayerParameters1(D2D1::InfiniteRect(), q.g.get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, Matrix3x2F::Identity(), 1, nullptr, D2D1_LAYER_OPTIONS1_NONE), nullptr); }
-  void stop() { if (now != this) return; bare(), c->EndDraw(), c->SetTarget(nullptr), now = nullptr; }
-  void ready() override { stop(); if (of) of->hold = bmp.get(), of->paint(); }
-  vector<uint8_t> bgra() override { start(), stop(); return Draw::read(bmp.get(), std::max(1, w), std::max(1, h)); }
+  void stop() { if (now != this) return; bare(), c->EndDraw(), hand ? void() : c->SetTarget(nullptr), now = nullptr; }
+  void ready() override {
+    stop();
+    const Ui::Rect m = std::exchange(news, {});
+    if (!of) return;
+    if (hand) { if (!of->parent) return; lift(), start(), stop(); } // 꺼내 쓰기만 하는 그림판은 메뉴에 올리지 않는다
+    if (of->hold != bmp.get()) { of->hold = bmp.get(), of->paint(); return; }
+    if (w > 0 && h > 0) of->paint({m.x / w, m.y / h, m.w / w, m.h / h});
+  }
+  vector<uint8_t> bgra() override {
+    start(), stop();
+    if (!hand) return Draw::read(bmp.get(), std::max(1, w), std::max(1, h));
+    vector<uint8_t> px((size_t)std::max(1, w) * std::max(1, h) * 4);
+    dots->CopyPixels(nullptr, std::max(1, w) * 4, (UINT)px.size(), px.data());
+    return px;
+  }
+  ID2D1Bitmap1 *whole() override { if (!opaque) return nullptr; lift(), start(), stop(); return bmp.get(); }
 
   // ------------------------------------------------ 칠하기
   Ref<ID2D1Brush> brush(const Fill &f, const Matrix3x2F &m) {
+    if (hand && (s.mode != "source-over" || s.filter != "none" || (f.g && f.g->k == Grad::Fan))) lift();
     start();
     const auto plain = [&](const Color &q) { Ref<ID2D1SolidColorBrush> b; c->CreateSolidColorBrush(ink(q, s.alpha), b.out()); return Ref<ID2D1Brush>(std::exchange(b.p, nullptr)); };
     if (!f.g) return plain(f.c);
@@ -215,9 +261,11 @@ struct Ctx final : Board {
     c->CreateBitmapBrush(Draw::canvas(w, h, px.data()).get(), D2D1::BitmapBrushProperties1(), p, b.out());
     return Ref<ID2D1Brush>(std::exchange(b.p, nullptr));
   }
-  /** 섞는 방법에 맞춰 그린다. paint 는 화면의 점 좌표에서 그린다 */
-  void through(const std::function<void()> &paint) {
+  /** 섞는 방법에 맞춰 그린다. paint 는 화면의 점 좌표에서 그리고, r 은 그것이 닿는 곳이다 */
+  void through(const D2D1_RECT_F &r, const std::function<void()> &paint) {
     start();
+    if (s.mode == "source-in" || s.mode == "destination-in" || s.mode == "source-out" || s.mode == "copy" || s.mode == "destination-atop") markAll(); // 그리지 않은 곳도 바뀐다
+    else mark(r, s.filter.starts_with("blur(") ? 3 * atof(s.filter.c_str() + 5) + 2 : 0);
     const bool add = s.mode == "lighter", soft = s.filter.starts_with("blur(");
     const bool round = std::any_of(clips.begin(), clips.end(), [](const Clip &q) { return !q.flat; });
     if (!soft && (s.mode == "source-over" || (add && !round))) {
@@ -264,12 +312,15 @@ struct Ctx final : Board {
     const float kx = hypotf(m._11, m._12), ky = hypotf(m._21, m._22);
     if (kx < 1e-6 || ky < 1e-6 || s.width <= 0) return;
     const auto b = brush(s.stroke, m);
-    if (std::fabs(kx - ky) < 1e-3 * kx) { through([&] { c->DrawGeometry(g.get(), b.get(), (float)s.width * kx, pen(kx)); }); return; }
+    D2D1_RECT_F r = around(g.get());
+    const float wide = (float)(s.width * std::max(kx, ky) * (s.join == "miter" ? std::min(s.miter, 10.0) : 1.5) / 2);
+    r = {r.left - wide, r.top - wide, r.right + wide, r.bottom + wide};
+    if (std::fabs(kx - ky) < 1e-3 * kx) { through(r, [&] { c->DrawGeometry(g.get(), b.get(), (float)s.width * kx, pen(kx)); }); return; }
     Matrix3x2F back = m;
     back.Invert();
     const auto own = moved(g, back);
     const auto b2 = brush(s.stroke, Matrix3x2F::Identity());
-    through([&] { c->SetTransform(m), c->DrawGeometry(own.get(), b2.get(), (float)s.width, pen(1)), c->SetTransform(Matrix3x2F::Identity()); });
+    through(r, [&] { c->SetTransform(m), c->DrawGeometry(own.get(), b2.get(), (float)s.width, pen(1)), c->SetTransform(Matrix3x2F::Identity()); });
   }
 
   // ------------------------------------------------ 글
@@ -286,7 +337,9 @@ struct Ctx final : Board {
     const Matrix3x2F m = s.M;
     if (line) { outline(moved(Ui::outline(*r), Matrix3x2F::Translation(p.x, p.y) * m), m); return; }
     const auto b = brush(s.fill, Matrix3x2F::Identity());
-    through([&] { c->SetTransform(m), Ui::glyphs(c.get(), *r, p.x, p.y, b.get()), c->SetTransform(Matrix3x2F::Identity()); });
+    const Ui::Em e = Ui::emOf(s.face);
+    const float more = (float)(e.up + e.down); // 기운 글자와 위아래로 나가는 획까지
+    through(around(m, {p.x - more, p.y - more * 2, p.x + (float)r->w + more, p.y + more * 2}), [&] { c->SetTransform(m), Ui::glyphs(c, *r, p.x, p.y, b.get()), c->SetTransform(Matrix3x2F::Identity()); });
   }
   V measure(const string &t) {
     const auto r = Ui::shape(s.face, t);
@@ -300,14 +353,18 @@ struct Ctx final : Board {
 
   // ------------------------------------------------ 그림
   void picture(const A &a) {
+    lift();
     Ref<ID2D1Bitmap1> from;
     double fw = 0, fh = 0;
     vector<Ref<ID2D1Bitmap1>> mip;
+    bool down = false; // 위아래가 뒤집힌 그림
     if (Node *n = hostOf<Node>(a[0]); n && n->e->tag == "img") {
       if (Draw::Pic *p = Draw::pic(n->e->attr("src"))) fw = p->w, fh = p->h, mip = p->mip;
     } else if (Board *b = boardOf(a[0])) {
-      if (Ctx *q = dynamic_cast<Ctx *>(b)) { q->start(), q->stop(), from = q->bmp; }
-      else from = Draw::canvas(std::max(1, b->w), std::max(1, b->h), b->bgra().data());
+      if (Ctx *q = dynamic_cast<Ctx *>(b)) { q->lift(), q->start(), q->stop(), from = q->bmp; }
+      else if (now) now->stop(); // 앞서 빌린 그림으로 그리던 것을 먼저 마친다
+      if (!from) if (ID2D1Bitmap1 *q = b->lend()) q->AddRef(), from = Ref<ID2D1Bitmap1>(q), down = true;
+      if (!from) from = Draw::canvas(std::max(1, b->w), std::max(1, b->h), b->bgra().data());
       fw = b->w, fh = b->h, mip = {from};
     }
     if (mip.empty() || !fw || !fh) return;
@@ -321,8 +378,9 @@ struct Ctx final : Board {
     size_t lv = 0;
     while (lv + 1 < mip.size() && shrink * (1 << (lv + 1)) <= 1.0) lv++;
     const double kx = mip[lv]->GetSize().width / fw, ky = mip[lv]->GetSize().height / fh;
+    if (down) sy = fh - sy - sh;
     const D2D1_RECT_F to = D2D1::RectF((float)x, (float)y, (float)(x + w1), (float)(y + h1)), at = D2D1::RectF((float)(sx * kx), (float)(sy * ky), (float)((sx + sw) * kx), (float)((sy + sh) * ky));
-    through([&] { c->SetTransform(m), c->DrawBitmap(mip[lv].get(), &to, (float)s.alpha, s.smooth ? D2D1_INTERPOLATION_MODE_LINEAR : D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, &at), c->SetTransform(Matrix3x2F::Identity()); });
+    through(around(m, to), [&] { c->SetTransform(down ? Matrix3x2F(1, 0, 0, -1, 0, to.top + to.bottom) * m : m), c->DrawBitmap(mip[lv].get(), &to, (float)s.alpha, s.smooth ? D2D1_INTERPOLATION_MODE_LINEAR : D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, &at), c->SetTransform(Matrix3x2F::Identity()); });
   }
 
   // ------------------------------------------------ 이름들
@@ -379,12 +437,18 @@ struct Ctx final : Board {
       case A_setTransform: s.M = a.n ? Matrix3x2F(n(0), n(1), n(2), n(3), n(4), n(5)) : Matrix3x2F::Identity(); return V();
       case A_resetTransform: s.M = Matrix3x2F::Identity(); return V();
       case A_beginPath: path = {}; return V();
-      case A_fill: { const auto g = shapeOf(a, oddOf(a)); const auto b = brush(s.fill, s.M); through([&] { c->FillGeometry(g.get(), b.get()); }); return V(); }
+      case A_fill: { const auto g = shapeOf(a, oddOf(a)); const auto b = brush(s.fill, s.M); through(around(g.get()), [&] { c->FillGeometry(g.get(), b.get()); }); return V(); }
       case A_stroke: outline(shapeOf(a, false), s.M); return V();
-      case A_clip: clips.push_back({false, {}, shapeOf(a, oddOf(a))}); return V();
-      case A_fillRect: { const D2D1_RECT_F r = D2D1::RectF(n(0), n(1), n(0) + n(2), n(1) + n(3)); const auto b = brush(s.fill, Matrix3x2F::Identity()); const Matrix3x2F m = s.M; through([&] { c->SetTransform(m), c->FillRectangle(r, b.get()), c->SetTransform(Matrix3x2F::Identity()); }); return V(); }
+      case A_clip: { const auto g = shapeOf(a, oddOf(a)); clips.push_back({false, around(g.get()), g}); return V(); }
+      case A_fillRect: { const D2D1_RECT_F r = D2D1::RectF(n(0), n(1), n(0) + n(2), n(1) + n(3)); const auto b = brush(s.fill, Matrix3x2F::Identity()); const Matrix3x2F m = s.M; through(around(m, r), [&] { c->SetTransform(m), c->FillRectangle(r, b.get()), c->SetTransform(Matrix3x2F::Identity()); }); return V(); }
       case A_strokeRect: { Trail t; t.rect(s.M, num(a[0]), num(a[1]), num(a[2]), num(a[3])), outline(t.shape(false), s.M); return V(); }
-      case A_clearRect: start(), dress(), c->SetTransform(s.M), c->PushAxisAlignedClip(D2D1::RectF(n(0), n(1), n(0) + n(2), n(1) + n(3)), D2D1_ANTIALIAS_MODE_ALIASED), c->Clear(), c->PopAxisAlignedClip(), c->SetTransform(Matrix3x2F::Identity()); return V();
+      case A_clearRect: {
+        start();
+        const D2D1_RECT_F r = around(s.M, D2D1::RectF(n(0), n(1), n(0) + n(2), n(1) + n(3)));
+        if (clips.empty() && r.left <= 0.01f && r.top <= 0.01f && r.right >= w - 0.01f && r.bottom >= h - 0.01f && !s.M._12 && !s.M._21) news = Ui::unite(news, full), full = {}; // 모두 지웠다
+        else mark(r);
+      }
+        dress(), c->SetTransform(s.M), c->PushAxisAlignedClip(D2D1::RectF(n(0), n(1), n(0) + n(2), n(1) + n(3)), D2D1_ANTIALIAS_MODE_ALIASED), c->Clear(bare0()), c->PopAxisAlignedClip(), c->SetTransform(Matrix3x2F::Identity()); return V();
       case A_fillText: words(a, false); return V();
       case A_strokeText: words(a, true); return V();
       case A_measureText: return measure(str(a[0]));
@@ -415,11 +479,11 @@ struct Blob final : Host { // 그린 그림이나 받은 파일
 };
 struct Raster final : Host { // ImageBitmap
   int w = 0, h = 0;
-  vector<uint8_t> px;
+  std::shared_ptr<const vector<uint8_t>> px;
   const char *name() const override { return "ImageBitmap"; }
   V get(Atom k) override { return k == A_width ? V(w) : k == A_height ? V(h) : Host::get(k); }
   bool can(Atom k) override { return k == A_close; }
-  V call(Atom k, const A &a) override { if (k == A_close) return px.clear(), px.shrink_to_fit(), V(); return Host::call(k, a); }
+  V call(Atom k, const A &a) override { if (k == A_close) return px = nullptr, V(); return Host::call(k, a); }
 };
 } // namespace
 
@@ -428,8 +492,9 @@ vector<uint8_t> Board::pixels() {
   for (size_t i = 0; i + 3 < px.size(); i += 4) { const int a = px[i + 3]; std::swap(px[i], px[i + 2]); if (a && a < 255) for (int j = 0; j < 3; j++) px[i + j] = (uint8_t)std::min(255, (px[i + j] * 255 + a / 2) / a); }
   return px;
 }
-V context2d(Node &n) {
+V context2d(Node &n, const V &opts) {
   Ctx *q = cell<Ctx>(n);
+  if (!nullish(opts)) { const V a = get(opts, A_alpha); q->opaque = !nullish(a) && !truthy(a), q->often = q->hand = truthy(get(opts, A_willReadFrequently)); }
   q->w = n.e->hasAttr("width") ? atoi(n.e->attr("width").c_str()) : 300, q->h = n.e->hasAttr("height") ? atoi(n.e->attr("height").c_str()) : 150;
   n.e->canvas = static_cast<Board *>(q);
   return V(static_cast<Cell *>(q));
@@ -440,22 +505,21 @@ void readyBoards() {
   wet.clear();
   for (Ctx *q : list) q->ready();
 }
-bool pictureOf(const V &v, int &w, int &h, vector<uint8_t> &px) {
-  if (Raster *r = hostOf<Raster>(v)) { w = r->w, h = r->h, px = r->px; return w > 0; }
+std::shared_ptr<const vector<uint8_t>> pictureOf(const V &v, int &w, int &h) {
+  if (Raster *r = hostOf<Raster>(v)) { w = r->w, h = r->h; return r->px; }
   if (v.is(Kind::obj)) { // getImageData 로 꺼낸 점들
     const uint8_t *p;
     size_t n;
     w = toInt(num(get(v, A_width))), h = toInt(num(get(v, A_height)));
-    if (w < 1 || h < 1 || !spanOf(get(v, A_data), p, n) || n < (size_t)w * h * 4) return false;
-    return px.assign(p, p + (size_t)w * h * 4), true;
+    if (w < 1 || h < 1 || !spanOf(get(v, A_data), p, n) || n < (size_t)w * h * 4) return nullptr;
+    return std::make_shared<const vector<uint8_t>>(p, p + (size_t)w * h * 4);
   }
-  if (Board *b = boardOf(v)) { px = b->pixels(), w = b->w, h = b->h; return true; }
+  if (Board *b = boardOf(v)) { w = b->w, h = b->h; return std::make_shared<const vector<uint8_t>>(b->pixels()); }
   if (Node *n = hostOf<Node>(v); n && n->e->tag == "img") {
-    const string s = n->e->attr("src");
-    px = Draw::pixels(s, w, h);
-    return w > 0;
+    const auto px = Draw::dots(n->e->attr("src"), w, h);
+    return w > 0 ? px : nullptr;
   }
-  return false;
+  return nullptr;
 }
 V blobOf(int w, int h, vector<uint8_t> rgba) { Blob *b = cell<Blob>(); b->w = w, b->h = h, b->px = std::move(rgba); return V(static_cast<Cell *>(b)); }
 V fileBlob(const string &name, string body) { Blob *b = cell<Blob>(); b->file = name, b->body = std::move(body); return V(static_cast<Cell *>(b)); }
@@ -493,9 +557,14 @@ void openCanvas() {
     Promise *p = promised(out);
     Blob *b = hostOf<Blob>(a[0]);
     Raster *r = cell<Raster>();
-    if (b && !b->px.empty()) r->w = b->w, r->h = b->h, r->px = b->px;
-    else if (b) r->px = Draw::pixels(b->file, r->w, r->h);
-    if (r->w) settle(p, V(static_cast<Cell *>(r))); else reject(p, error(A_Error, "그림을 풀 수 없습니다: " + (b ? b->file : "")));
+    const V made = V(static_cast<Cell *>(r));
+    if (b && !b->px.empty()) { r->w = b->w, r->h = b->h, r->px = std::make_shared<const vector<uint8_t>>(b->px), settle(p, made); return out; }
+    Draw::soon(b ? b->file : "", [done = Keep(out), made = Keep(made), file = b ? b->file : string()] {
+      Raster *r = hostOf<Raster>(made.get());
+      Promise *p = static_cast<Promise *>(done.get().c());
+      r->px = Draw::dots(file, r->w, r->h);
+      if (r->w) settle(p, made.get()); else reject(p, error(A_Error, "그림을 풀 수 없습니다: " + file));
+    });
     return out;
   }));
 }

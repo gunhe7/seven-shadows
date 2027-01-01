@@ -210,7 +210,28 @@ void guarded(const char *where, const V &f, const A &a) {
 // ------------------------------------------------ 청소: 게임 코드가 모두 쉬는 때에만 한다
 static std::unordered_map<std::string_view, Atom> &names() { static std::unordered_map<std::string_view, Atom> m; return m; }
 static std::vector<Str *> &texts() { static std::vector<Str *> t; return t; }
-void sweep() {
+const char *dustA = nullptr, *dustB = nullptr;
+bool dying(const Cell *c) { const char *p = reinterpret_cast<const char *>(c); return p >= dustA && p < dustB && !c->mark && !c->forever; }
+/** 맨 앞의 칸 하나를 치운다 */
+static void dust() {
+  Block *b = reinterpret_cast<Block *>(const_cast<char *>(dustA));
+  Free *&head = frees[b->size / 16];
+  for (uint32_t i = (b->count + 63) / 64; i--;) for (uint64_t u = b->used[i]; u;) {
+    const uint32_t bit = 63 - (uint32_t)__builtin_clzll(u), k = i * 64 + bit;
+    u &= ~(1ull << bit);
+    Cell *c = reinterpret_cast<Cell *>(b->at(k));
+    if (c->mark || c->forever) { c->mark = false, cells++, total += b->size; continue; }
+    c->~Cell(), b->used[i] &= ~(1ull << bit);
+    Free *f = reinterpret_cast<Free *>(c);
+    f->next = head, head = f;
+  }
+  dustA += BLOCK;
+  if (dustA >= dustB) dustA = dustB = nullptr;
+}
+static double since(std::chrono::steady_clock::time_point t) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); }
+/** 살릴 것에 모두 표시한다 */
+static void markAll() {
+  while (dustA) dust();
   const auto t0 = std::chrono::steady_clock::now();
   Marker m;
   for (Global *g : globals()) m.v(*g);
@@ -222,28 +243,18 @@ void sweep() {
   }
   for (auto *r : gcRoots) r(m);
   while (!m.todo.empty()) { Cell *c = m.todo.back(); m.todo.pop_back(); c->trace(m); }
-  std::memset(frees, 0, sizeof frees);
-  cells = total = 0;
-  for (size_t i = blocks; i--;) {
-    Block *b = reinterpret_cast<Block *>(space + i * BLOCK);
-    Free *&head = frees[b->size / 16];
-    for (uint32_t k = b->count; k--;) {
-      uint64_t &u = b->used[k / 64];
-      const uint64_t bit = 1ull << (k % 64);
-      char *at = b->at(k);
-      if (u & bit) {
-        Cell *c = reinterpret_cast<Cell *>(at);
-        if (c->mark || c->forever) { c->mark = false, cells++, total += b->size; continue; }
-        c->~Cell(), u &= ~bit;
-      }
-      Free *f = reinterpret_cast<Free *>(at);
-      f->next = head, head = f;
-    }
-  }
-  fresh = 0, runs++;
-  lastMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), worstMs = std::max(worstMs, lastMs);
+  cells = total = fresh = 0, runs++;
+  if (blocks) dustA = space, dustB = space + blocks * BLOCK;
+  lastMs = since(t0), worstMs = std::max(worstMs, lastMs);
 }
-bool sweepIfNeeded(size_t limit) { if (fresh < limit || now) return false; sweep(); return true; }
+void sweep() { markAll(); while (dustA) dust(); }
+bool sweepIfNeeded(size_t limit) {
+  if (now) return false;
+  if (dustA) { for (const auto t0 = std::chrono::steady_clock::now(); dustA && since(t0) < 0.6;) dust(); return true; }
+  if (fresh < limit) return false;
+  markAll();
+  return true;
+}
 GcStat gcStat() { return {cells, total + fresh, runs, lastMs, worstMs}; }
 
 // ------------------------------------------------ 글과 이름표

@@ -23,6 +23,9 @@
 #include "../src/ui/panel.hpp"
 #include "../src/ui/window.hpp"
 #include <dbghelp.h>
+#include <mmsystem.h>
+#include <thread>
+#include <atomic>
 
 #include "game.gen.hpp"
 using Ui::El;
@@ -31,6 +34,7 @@ using Ui::$;
 extern double (*nowMs)();
 extern void (*afterFrame)(double now);
 extern double laps[8];
+extern void (*inkSeen)(const vector<Ui::Rect> &);
 extern void pulse(double &n, double &tick, double &gap);
 extern Glass ui;
 extern vector<Glass *> pages(size_t n);
@@ -120,8 +124,81 @@ static void monkey(std::mt19937 &r) {
 }
 static void tap(El &e) { const Ui::Rect r = e.rect(); const double x = r.x + r.w / 2, y = r.y + r.h / 2; Ui::moved(x, y), Ui::pressed(0, x, y), Ui::released(0, x, y); }
 static std::wstring wide(const string &a) { std::wstring w((size_t)MultiByteToWideChar(CP_UTF8, 0, a.c_str(), -1, nullptr, 0), 0); MultiByteToWideChar(CP_UTF8, 0, a.c_str(), -1, w.data(), (int)w.size()), w.pop_back(); return w; }
+/** 장면마다 걸린 시간을 모두 적는다 (SHADOWS_TRACE=파일). native/test/lag.mjs 가 읽는다 */
+static FILE *trace_ = nullptr;
+static void inked(const vector<Ui::Rect> &at) { double a = 0; for (const Ui::Rect &r : at) a += r.w * r.h; if (a < 40000) return; fprintf(trace_, "@ %d %.0f", frames + 1, a / 1000); for (const Ui::Rect &r : at) if (r.w * r.h > a / 12) fprintf(trace_, " %.0f,%.0f,%.0fx%.0f", r.x, r.y, r.w, r.h); fputc('\n', trace_); }
+static void trace(double now) {
+  now = nowMs();
+  static double was = 0, old[8];
+  double d[7];
+  for (int i = 0; i < 7; i++) d[i] = laps[i] >= old[i] ? laps[i] - old[i] : laps[i], old[i] = laps[i];
+  if (was) fprintf(trace_, "%d %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f %.2f\n", frames, now, now - was, d[0], d[1], d[2], d[3], d[4], d[5], d[6]);
+  was = now;
+}
+/** 멈춘 장면을 엿본다 (SHADOWS_SPY=파일): 20ms 넘게 다음 장면이 오지 않으면 다른 가닥이 4ms 마다 으뜸 가닥이 지나는 곳을 적는다 */
+struct Seen { int frame; double late; DWORD64 at[48]; int n; };
+static vector<Seen> seen;
+static std::atomic<double> passed{0};
+static HANDLE mainOne = nullptr;
+static const char *spyTo = nullptr;
+static void spy() {
+  timeBeginPeriod(1);
+  for (;;) {
+    Sleep(4);
+    const double late = nowMs() - passed;
+    if (!passed || late < 20 || seen.size() > 20000) continue;
+    Seen s{frames, late, {}, 0};
+    CONTEXT c{};
+    c.ContextFlags = CONTEXT_FULL;
+    if (SuspendThread(mainOne) == (DWORD)-1) continue;
+    if (GetThreadContext(mainOne, &c)) while (s.n < 48 && c.Rip) {
+      s.at[s.n++] = c.Rip;
+      DWORD64 base = 0, frame_;
+      PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(c.Rip, &base, nullptr);
+      if (!f) { if (IsBadReadPtr((void *)c.Rsp, 8)) break; c.Rip = *(DWORD64 *)c.Rsp, c.Rsp += 8; continue; }
+      void *data;
+      RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c.Rip, f, &c, &data, &frame_, nullptr);
+    }
+    ResumeThread(mainOne);
+    seen.push_back(s);
+  }
+}
+static void told() {
+  if (!spyTo) return;
+  SymSetOptions(SYMOPT_UNDNAME);
+  wchar_t me[MAX_PATH];
+  GetModuleFileNameW(nullptr, me, MAX_PATH);
+  std::wstring dir = me;
+  dir.resize(dir.find_last_of(L'\\'));
+  SymInitializeW(GetCurrentProcess(), dir.c_str(), TRUE);
+  std::unordered_map<DWORD64, string> names;
+  FILE *f = fopen(spyTo, "wb");
+  const size_t many = seen.size();
+  for (size_t i = 0; i < many; i++) {
+    const Seen &s = seen[i];
+    fprintf(f, "%d\t%.1f", s.frame, s.late);
+    for (int k = 0; k < s.n; k++) {
+      string &n = names[s.at[k]];
+      if (n.empty()) {
+        alignas(SYMBOL_INFO) char b[sizeof(SYMBOL_INFO) + 400]{};
+        SYMBOL_INFO *q = (SYMBOL_INFO *)b;
+        q->SizeOfStruct = sizeof *q, q->MaxNameLen = 399;
+        DWORD64 off = 0;
+        IMAGEHLP_MODULE64 m{};
+        m.SizeOfStruct = sizeof m;
+        const bool mod = SymGetModuleInfo64(GetCurrentProcess(), s.at[k], &m), sym = SymFromAddr(GetCurrentProcess(), s.at[k], &off, q);
+        n = string(mod ? m.ModuleName : "?") + "!" + (sym ? q->Name : "?");
+      }
+      fprintf(f, "\t%s", n.c_str());
+    }
+    fputc('\n', f);
+  }
+  fclose(f);
+}
 static void step(double now) {
   frames++;
+  passed = nowMs();
+  if (trace_) trace(now);
   if (slowTo) slow(now);
   while (next_ < todo.size()) {
     if (now < idle) return;
@@ -141,6 +218,7 @@ static void step(double now) {
       else { const Ui::Rect r = e->rect(); const double x = r.x + r.w / 2, y = r.y + r.h / 2; if (std::abs(x - sx) + std::abs(y - sy) > 2 || !still) { sx = x, sy = y, still = now; return; } if (now - still < 350) return; Ui::moved(x, y), Ui::pressed(0, x, y), Ui::released(0, x, y), still = 0, from = now, idle = now + 300; if (--left > 0) return; }
       left = -1;
     }
+    if (trace_) fprintf(trace_, "# %s\n", line.c_str());
     next_++;
     if (op == "until" || op == "gone" || op == "fps" || op == "monkey" || op == "coach") continue;
     if (op == "wait") idle = now + atof(a.c_str()) * 1000;
@@ -221,7 +299,7 @@ static void step(double now) {
     else if (op == "dpi") _putenv_s("SHADOWS_DPI", a.c_str()); // 화면 배율을 흉내 낸다. 다음에 창의 크기를 바꿀 때부터
     else if (op == "slow") { double sec = 0; sscanf(a.c_str(), "%lf %lf", &sec, &slowAt), slowTo = now + sec * 1000, slowWas = 0; } // 오래 걸린 장면
     else if (op == "leave") App::quit();
-    else if (op == "quit") { Web::Store::save(), say("끝\n"); ExitProcess(0); }
+    else if (op == "quit") { Web::Store::save(), told(), say("끝\n"); ExitProcess(0); }
     else say("모르는 말: %s\n", op.c_str());
   }
 }
@@ -258,7 +336,7 @@ static LONG WINAPI died(EXCEPTION_POINTERS *x) {
   ExitProcess(9);
 }
 static const bool on = [] {
-  Ui::proof = true;
+  Ui::proof = !getenv("SHADOWS_TRACE"); // 빠르기를 재는 동안에는 두 번 놓지 않는다
   Web::sealed = true; // 진짜 기록 서버와 사람들에게 닿지 않는다
   if (const char *n = getenv("SHADOWS_NAMES")) Net::names = Net::Server{string("http://127.0.0.1:") + n, string("ws://127.0.0.1:") + n}; // 시험용 이름표 서버 (names.mjs)
   if (const char *n = getenv("SHADOWS_CLOUD")) Web::stand = (unsigned short)atoi(n); // 시험용 기록 서버 (tools/fake-firebase.mjs)
@@ -269,5 +347,7 @@ static const bool on = [] {
   std::ifstream s(f ? f : "drive.txt");
   for (string t; std::getline(s, t);) { while (!t.empty() && (u8)t.back() <= 32) t.pop_back(); if (!t.empty() && t[0] != '#') todo.push_back(t); }
   SetUnhandledExceptionFilter(died), afterFrame = step;
+  if (const char *t = getenv("SHADOWS_TRACE")) trace_ = fopen(t, "wb"), inkSeen = inked;
+  if ((spyTo = getenv("SHADOWS_SPY"))) DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &mainOne, 0, FALSE, DUPLICATE_SAME_ACCESS), std::thread(spy).detach();
   return true;
 }();

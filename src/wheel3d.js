@@ -3,6 +3,7 @@
 // WebGL2 나 WebAssembly 가 없으면 null 을 돌려주고, 화면은 기존 그림 원판을 그대로 쓴다.
 import WASM_URL from './wheel.wasm?url';
 import { glImports } from './glbridge.js';
+import { etch, inFonts } from './etch.js';
 import { ORB_ART, ORB_ORDER, ORB_COLS, ORB_ROWS } from './orbart.js';
 
 export const HOLES = 7;
@@ -39,11 +40,9 @@ export function wheelKit({ gl, put, x, memory, alive, touch, slots, light }) {
     return t;
   };
 
-  // -- 새긴 글자: R = 또렷한 글자, G = 번진 글자 (높이) --
-  function engrave(w, h, blur, draw) {
-    const sheet = (b) => {
-      const g = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d', { willReadFrequently: true });
-      Object.assign(g, { fillStyle: '#fff', textAlign: 'center', textBaseline: 'alphabetic', filter: b ? `blur(${b}px)` : 'none' });
+  // -- 새긴 글자 --
+  const engrave = (w, h, blur, draw) =>
+    etch(w, h, blur, (g) =>
       draw(g, (t, font, cx, cy, wide = 1e4) => {
         g.font = font;
         const m = g.measureText(t);
@@ -53,14 +52,8 @@ export function wheelKit({ gl, put, x, memory, alive, touch, slots, light }) {
         g.scale(k, k);
         g.fillText(t, 0, 0);
         g.restore();
-      });
-      return g.getImageData(0, 0, w, h);
-    };
-    const a = sheet(0);
-    const b = sheet(blur).data;
-    for (let i = 0; i < b.length; i += 4) [a.data[i], a.data[i + 1], a.data[i + 2], a.data[i + 3]] = [a.data[i + 3], b[i + 3], 0, 255];
-    return a;
-  }
+      }),
+    );
   let tagTex = null;
   let hubTex = null;
   let hubText = ['', ''];
@@ -80,11 +73,8 @@ export function wheelKit({ gl, put, x, memory, alive, touch, slots, light }) {
     }), hubTex);
     x.wh_textures(0, 0, 0, 0, put(hubTex), 0);
   };
-  drawTags();
-  drawHub();
-  /** 글꼴이 다 오면 한 번 더 새긴다 */
-  const fonts = Promise.all([document.fonts.load(`900 104px ${DIGIT}`, '0123456789/'), document.fonts.load(`800 82px ${HAN}`, '발동턴보유구슬주머니개')]);
-  fonts.then(() => alive() && (drawTags(), drawHub()), () => {});
+  const fonts = [[`900 104px ${DIGIT}`, '0123456789/'], [`800 82px ${HAN}`, '발동턴보유구슬주머니개']];
+  inFonts(fonts, () => alive() && (drawTags(), drawHub()));
 
   // -- 칸의 빛 --
   const flashes = new Map(); // 칸 번호 -> 끝나는 때 (거절 표시)

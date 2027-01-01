@@ -116,13 +116,23 @@ struct Look {
 using Ease = std::array<float, 4>; // 첫 수가 9 이면 계단: {9, 몇 칸, 0 끝에서 오름 1 처음에 오름}
 struct Trans { string prop; float dur = 0, delay = 0; Ease ease{0.25f, 0.1f, 0.25f, 1}; bool operator==(const Trans &) const = default; };
 struct Anim { string name; float dur = 0, delay = 0, times = 1; Ease ease{0.25f, 0.1f, 0.25f, 1}; u8 dir = 0; bool before = false, after = false, held = false; bool operator==(const Anim &) const = default; }; // dir: 1 되돌아오기 2 거꾸로
-using Vars = std::unordered_map<string, string>;
+/** --이름 들. 물려받은 것은 베끼지 않고 위의 것을 가리킨다 */
+struct Vars {
+  using Map = std::unordered_map<string, string>;
+  std::shared_ptr<const Map> own;
+  std::shared_ptr<const Vars> up;
+  const string *find(const string &k) const { for (const Vars *v = this; v; v = v->up.get()) if (v->own) if (const auto i = v->own->find(k); i != v->own->end()) return &i->second; return nullptr; }
+  Map flat() const { Map m = up ? up->flat() : Map{}; if (own) for (const auto &[k, v] : *own) m[k] = v; return m; }
+  /** 같은 모양으로 쌓인 것만 같다고 본다 */
+  bool operator==(const Vars &o) const { return this == &o || ((own == o.own || (own && o.own && *own == *o.own)) && (up == o.up || (up && o.up && *up == *o.up))); }
+};
 struct Style {
   Flow f;
   Look l;
   vector<Trans> trans;
   vector<Anim> anims;
   std::shared_ptr<const Vars> vars;
+  vector<string> firm; // !important 로 정한 이름들. 움직임이 덮지 못한다
 };
 using StyleP = std::shared_ptr<const Style>;
 
@@ -144,7 +154,7 @@ struct Shaped; // 글자 한 도막의 모양 (text.cpp)
 /** 줄 안의 한 조각: 글이나 끼워 넣은 상자. x 와 base 는 담은 상자의 테두리 안쪽(border box)에서 잰다 */
 struct Piece { El *el; std::shared_ptr<const Shaped> run; float x, base, w; bool dots = false; };
 struct Playing { string name; double t0; bool told = false; StyleP of; vector<std::pair<float, StyleP>> keys; vector<vector<string>> props; };
-struct Say { string prop, val; bool imp = false; };
+struct Say { string prop, val; bool imp = false; mutable const void *how = nullptr; mutable u8 sort = 0; mutable bool vars = false; }; // how, sort, vars: css.cpp 가 처음 쓸 때 풀어 둔 것
 struct Key { float at; vector<Say> say; Ease ease{9, 0, 0, 0}; }; // ease 의 둘째 수가 0 이면 전체의 것을 따른다
 /** element.animate 로 건 움직임 */
 struct Act { int id = 0; Anim a; Playing p; vector<Key> keys; bool done = false; double rate = 1; };
@@ -180,6 +190,7 @@ struct El : std::enable_shared_from_this<El> {
   vector<const void *> hits; // 지난번에 맞았던 규칙들. 그대로이면 다시 셈하지 않는다
   StyleP hitUp;
   int hitEra = -1;
+  std::array<unsigned long long, 4> kin{}; // 윗사람들의 이름(.class, #id)을 점으로 찍은 것. 맞을 수 없는 규칙을 얼른 거른다
   unsigned long long hasBits = 0; // :has 가 지난번에 맞았는지
   void *js = nullptr; // 게임 코드가 보는 모습 (host)
   ElP parts[2]; // 밀대(range)의 홈과 손잡이
@@ -243,6 +254,8 @@ struct El : std::enable_shared_from_this<El> {
   void stir(); // 자리를 다시 잡아야 한다
   void loosen(); // 외워 둔 자리를 버린다 (위로도. 띄운 상자는 바깥에 영향을 주지 않으므로 거기까지만)
   void paint(); // 다시 그려야 한다
+  /** 안쪽 상자의 한 곳만 다시 그려야 한다. at 은 상자에 대한 비율 (0..1) */
+  void paint(const Rect &at);
   /** 화면에서의 자리 (getBoundingClientRect) */
   Rect rect();
   const Flow &f() const { return now->f; }

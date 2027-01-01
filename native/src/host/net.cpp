@@ -25,7 +25,7 @@ static bool mine(const string &url) { return url.starts_with(HOME) || url.find("
 bool assetOf(const string &url, string &out) {
   const string n = nameOf(url);
   if (n.ends_with(".wasm")) return out = n, true; // 이름만 건넨다 (gl.cpp 의 staged)
-  if (pack->has("file/" + n)) { const auto d = pack->get("file/" + n); out.assign((const char *)d.data(), d.size()); return true; }
+  if (pack->has("file/" + n)) { const auto d = pack->raw("file/" + n); out.assign((const char *)d.data(), d.size()); return true; }
   return pack->has("img/" + n);
 }
 V fileBlob(const string &name, string body);

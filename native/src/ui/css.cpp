@@ -14,7 +14,7 @@ namespace {
 struct Ctx { const Style *up; double em, vw, vh, cqw, cqh; const Flow *font = nullptr; };
 using Decl = Say;
 using Block = vector<Decl>;
-struct Rule { Rules::Complex sel; std::shared_ptr<const Block> body; int order, cond; bool fickle = false, rolls = false; }; // fickle: 속성의 값을 읽는다. rolls: --이름 을 천천히 바꾼다
+struct Rule { Rules::Complex sel; std::shared_ptr<const Block> body; int order, cond; bool fickle = false, rolls = false; std::array<unsigned long long, 4> need{}; vector<string> reads; bool mimics = false; }; // need: 윗사람에게 있어야 하는 이름들. reads: 읽는 변수들. mimics: 물려받지 않는 것을 부모에게서 가져온다(inherit). fickle: 속성의 값을 읽는다. rolls: --이름 을 천천히 바꾼다
 struct Cond { string say; bool yes = true; };
 vector<Rule> rules;
 vector<Cond> conds;
@@ -518,8 +518,8 @@ string subst(string_view v, const Vars &vars, int deep = 0) {
   while (e < v.size() && d) { if (v[e] == '(') d++; if (v[e] == ')') d--; e++; }
   const string_view in = v.substr(a + 4, e - a - 5);
   const size_t k = in.find(',');
-  const auto f = vars.find(string(trim(in.substr(0, k))));
-  string mid = f != vars.end() ? f->second : k == in.npos ? "" : subst(trim(in.substr(k + 1)), vars, deep + 1);
+  const string *f = vars.find(string(trim(in.substr(0, k))));
+  string mid = f ? *f : k == in.npos ? "" : subst(trim(in.substr(k + 1)), vars, deep + 1);
   return string(v.substr(0, a)) + mid + subst(v.substr(e), vars, deep + 1);
 }
 
@@ -564,12 +564,31 @@ Style inherit(const Style &p) {
 }
 
 // ------------------------------------------------ 고르기
+void dot(std::array<unsigned long long, 4> &to, char kind, const string &name) { const size_t h = std::hash<string>{}(name) * 31 + (size_t)kind; const size_t n = (h ^ h >> 17 ^ h >> 37) & 255; to[n >> 6] |= 1ull << (n & 63); }
+std::array<unsigned long long, 4> kinOf(const El *up) { // 부모까지의 이름들
+  std::array<unsigned long long, 4> k{};
+  if (!up) return k;
+  k = up->kin;
+  if (!up->id.empty()) dot(k, '#', up->id);
+  for (const string &c : up->cls) dot(k, '.', c);
+  return k;
+}
+/** 규칙이 맞으려면 윗사람이 가져야 하는 이름들. 형제(+ ~)로 이어진 것은 윗사람이 아니다 */
+std::array<unsigned long long, 4> needOf(const Rules::Complex &c) {
+  std::array<unsigned long long, 4> k{};
+  for (size_t i = 0; i + 1 < c.parts.size(); i++) if (const char by = c.parts[i + 1].comb; by == ' ' || by == '>') { if (!c.parts[i].id.empty()) dot(k, '#', c.parts[i].id); for (const string &q : c.parts[i].cls) dot(k, '.', q); }
+  return k;
+}
+bool mayHit(const El &e, const Rule &r) {
+  for (int i = 0; i < 4; i++) if (r.need[i] & ~e.kin[i]) { if (proof && Rules::hits(e, r.sel)) fprintf(stderr, "잘못 거른 규칙: %s .%s\n", e.tag.c_str(), e.cls.empty() ? "" : e.cls[0].c_str()); return false; }
+  return true;
+}
 void gather(const El &e, const string &pseudo, vector<std::pair<i64, const Rule *>> &out) {
   const auto look = [&](const string &k) {
     const auto &from = pseudo.empty() ? index : pseudos;
     const auto f = from.find(k);
     if (f == from.end()) return;
-    for (const int i : f->second) { const Rule &r = rules[i]; if ((r.cond < 0 || conds[r.cond].yes) && r.sel.pseudo == pseudo && Rules::hits(e, r.sel)) out.emplace_back((i64)r.sel.weight << 24 | r.order, &r); }
+    for (const int i : f->second) { const Rule &r = rules[i]; if ((r.cond < 0 || conds[r.cond].yes) && r.sel.pseudo == pseudo && mayHit(e, r) && Rules::hits(e, r.sel)) out.emplace_back((i64)r.sel.weight << 24 | r.order, &r); }
   };
   look("*"), look(e.tag);
   if (!e.id.empty()) look("#" + e.id);
@@ -578,13 +597,23 @@ void gather(const El &e, const string &pseudo, vector<std::pair<i64, const Rule 
 }
 const El *box(const El &e) { for (const El *q = e.parent; q; q = q->parent) if (q->now && q->f().sized) return q; return nullptr; }
 Ctx context(const El &e, const Style &up, double em) { const El *b = box(e); return {&up, em, doc.w, doc.h, b ? b->cqw : doc.w, b ? b->cqh : doc.h}; }
-void put(Style &s, const Decl &d, const Ctx &c, const El &e) {
+enum : u8 { Fresh, Plain, First, Var, Unknown }; // Say::sort
+u8 sortOf(const Decl &d) {
+  if (d.sort) return d.sort;
+  if (d.prop.starts_with("--")) return d.sort = Var;
   const auto f = props().find(d.prop);
-  if (f == props().end()) return;
-  string v = d.val.find("var(") == d.val.npos ? d.val : subst(d.val, *s.vars);
+  if (f == props().end()) return d.sort = Unknown;
+  d.how = &f->second, d.vars = d.val.find("var(") != d.val.npos || d.prop == "content";
+  return d.sort = first(d.prop) ? First : Plain;
+}
+void put(Style &s, const Decl &d, const Ctx &c, const El &e) {
+  if (const u8 k = sortOf(d); k != Plain && k != First) return;
+  const Put &f = *(const Put *)d.how;
+  if (!d.vars) { if (const string_view t = trim(d.val); !t.empty()) f(s, t, c); return; }
+  string v = subst(d.val, *s.vars);
   if (d.prop == "content" && v.starts_with("attr(")) v = "'" + e.attr(inside(v)) + "'";
   const string_view t = trim(v);
-  if (!t.empty()) f->second(s, t, c);
+  if (!t.empty()) f(s, t, c);
 }
 double curve(const Ease &e, double x) {
   if (e[0] == 9) return x >= 1 ? 1 : clampd((floor(x * e[1]) + e[2]) / std::max(1.f, e[1]));
@@ -609,9 +638,9 @@ void roll(El &e, Style &s, const Hits &hit, const std::function<void(const strin
     props().find("transition")->second(q, subst(t->val, *s.vars), c);
     for (const Trans &k : q.trans) {
       if (!k.prop.starts_with("--")) continue;
-      const auto f = s.vars->find(k.prop);
-      if (f == s.vars->end()) continue;
-      const double to = num(f->second, c).v;
+      const string *f = s.vars->find(k.prop);
+      if (!f) continue;
+      const double to = num(*f, c).v;
       Roll *r = nullptr;
       for (Roll &x : e.rolls) if (x.name == k.prop) r = &x;
       if (!r) { e.rolls.push_back({k.prop, to, to, -1e9, 0, 0, k.ease}); continue; }
@@ -631,15 +660,14 @@ void roll(El &e, Style &s, const Hits &hit, const std::function<void(const strin
 StyleP compute(El &e, const Style &up, const string &pseudo, const Hits &hit) {
   if (!pseudo.empty() && hit.empty()) return nullptr;
   auto s = std::make_shared<Style>(inherit(up));
-  std::shared_ptr<Vars> own;
-  const auto mineToo = [&] { if (!own) own = std::make_shared<Vars>(s->vars ? *s->vars : Vars{}), s->vars = own; };
-  const auto var = [&](const string &k, const string &v) { mineToo(); (*own)[k] = subst(v, *own); };
+  std::shared_ptr<Vars::Map> own;
+  const auto mineToo = [&] { if (!own) own = std::make_shared<Vars::Map>(), s->vars = std::make_shared<const Vars>(Vars{own, s->vars}); };
+  const auto var = [&](const string &k, const string &v) { mineToo(); (*own)[k] = subst(v, *s->vars); };
   for (const auto &[k, o] : known) { // 물려받지 않는 이름과, 아무도 적지 않은 이름의 첫 값
-    const auto f = s->vars ? s->vars->find(k) : Vars::const_iterator{};
-    const bool has = s->vars && f != s->vars->end();
-    if (!has || (!o.passes && pseudo.empty() && f->second != o.first)) mineToo(), (*own)[k] = o.first;
+    const string *f = s->vars ? s->vars->find(k) : nullptr;
+    if (!f || (!o.passes && pseudo.empty() && *f != o.first)) mineToo(), (*own)[k] = o.first;
   }
-  for (const auto &[w, r] : hit) for (const Decl &d : *r->body) if (d.prop.starts_with("--")) var(d.prop, d.val);
+  for (const auto &[w, r] : hit) for (const Decl &d : *r->body) if (sortOf(d) == Var) var(d.prop, d.val);
   Block mine;
   if (pseudo.empty()) for (const auto &[k, v] : e.inl) k.starts_with("--") ? var(k, v) : mine.push_back({k, v, false});
   if (pseudo.empty() && !known.empty()) roll(e, *s, hit, var);
@@ -649,14 +677,16 @@ StyleP compute(El &e, const Style &up, const string &pseudo, const Hits &hit) {
     const Ctx c = context(e, up, up.f.fs);
     for (const auto &[k, v] : e.attrs) if (k == "fill" || k.starts_with("stroke") || k == "opacity" || k == "fill-opacity" || k == "color") if (const auto f = props().find(k); f != props().end()) f->second(*s, v, c);
   }
+  const Ctx place = context(e, up, up.f.fs);
   const auto pass = [&](bool imp, bool early) {
-    Ctx c = context(e, up, early ? up.f.fs : s->f.fs), f = context(e, up, up.f.fs);
-    c.font = &s->f;
-    const auto each = [&](const Decl &d) { if (d.imp == imp && !d.prop.starts_with("--") && (!early || first(d.prop))) put(*s, d, first(d.prop) ? f : c, e); };
+    Ctx c = place;
+    c.em = early ? up.f.fs : s->f.fs, c.font = &s->f;
+    const auto each = [&](const Decl &d) { if (d.imp != imp) return; const u8 k = sortOf(d); if (k == First || (k == Plain && !early)) put(*s, d, k == First ? place : c, e); };
     for (const auto &[w, r] : hit) for (const Decl &d : *r->body) each(d);
     for (const Decl &d : mine) each(d);
   };
   pass(false, true), pass(false, false), pass(true, false);
+  if (!s->anims.empty()) for (const auto &[w, r] : hit) for (const Decl &d : *r->body) if (d.imp && std::find(s->firm.begin(), s->firm.end(), d.prop) == s->firm.end()) s->firm.push_back(d.prop);
   if (s->l.hasInk && s->l.ink.a <= 0 && s->l.clipText) s->l.hasInk = false, s->l.color.a = 0;
   if (pseudo.empty() && e.hidden) s->f.disp = Disp::none;
   for (int i = 0; i < 4; i++) if (!s->l.borS[i]) s->f.bor[i] = 0;
@@ -665,6 +695,47 @@ StyleP compute(El &e, const Style &up, const string &pseudo, const Hits &hit) {
   if (out) s->f.inlineOnce = s->f.disp == Disp::inl || s->f.disp == Disp::inlineBlock || s->f.disp == Disp::inlineFlex || s->f.disp == Disp::inlineGrid;
   if ((out || item) && s->f.disp != Disp::none) s->f.disp = s->f.disp == Disp::inl || s->f.disp == Disp::inlineBlock ? Disp::block : s->f.disp == Disp::inlineFlex ? Disp::flex : s->f.disp == Disp::inlineGrid ? Disp::grid : s->f.disp;
   return s;
+}
+
+// ------------------------------------------------ 나눠 쓰기
+bool alike(const Style &a, const Style &b);
+/** 규칙과 부모의 모습이 같은 것들(열두 말의 이름표, 다시 지은 목록 같은 것)은 한 번만 셈한다 */
+struct Twin { vector<const Rule *> hits; StyleP up, s; string self; double cw, ch; };
+std::unordered_map<size_t, vector<Twin>> twins;
+size_t twinCount = 0;
+int twinEra = -1;
+void forgetTwins() { twins.clear(), twinCount = 0, twinEra = doc.era; }
+StyleP share(El &e, const StyleP &up, const string &pseudo, const Hits &hit) {
+  const bool main = pseudo.empty();
+  if (!main && hit.empty()) return nullptr;
+  bool own = main && (!e.inl.empty() || !e.rolls.empty());
+  for (const auto &[w, r] : hit) own |= r->fickle || r->rolls;
+  if (own) return compute(e, *up, pseudo, hit);
+  if (twinEra != doc.era || twinCount > 6000) forgetTwins();
+  static string self;
+  self = pseudo;
+  if (main) {
+    self = e.tag, self += e.hidden ? '-' : '+';
+    if (e.tag == "input") self += e.attr("type");
+    if (e.tag == "svg" || drawn(e.tag)) for (const auto &[k, v] : e.attrs) if (k == "fill" || k.starts_with("stroke") || k == "opacity" || k == "fill-opacity" || k == "color") self += k, self += '=', self += v, self += ';';
+  } else self += ':';
+  const El *b = box(e);
+  const double cw = b ? b->cqw : doc.w, ch = b ? b->cqh : doc.h;
+  size_t h = std::hash<string>{}(self) ^ (size_t)up.get() >> 4;
+  for (const auto &[w, r] : hit) h = h * 1099511628211ull + ((size_t)r >> 3);
+  vector<Twin> &list = twins[h];
+  for (const Twin &t : list) {
+    if (t.up != up || t.cw != cw || t.ch != ch || t.self != self || t.hits.size() != hit.size()) continue;
+    bool same = true;
+    for (size_t i = 0; i < hit.size() && same; i++) same = t.hits[i] == hit[i].second;
+    if (!same) continue;
+    if (proof && !alike(*compute(e, *up, pseudo, hit), *t.s)) fprintf(stderr, "나눠 쓴 꼴이 다름: %s .%s %s\n", e.tag.c_str(), e.cls.empty() ? "" : e.cls[0].c_str(), pseudo.c_str());
+    return t.s;
+  }
+  Twin t{{}, up, compute(e, *up, pseudo, hit), self, cw, ch};
+  for (const auto &[w, r] : hit) t.hits.push_back(r);
+  twinCount++, list.push_back(t);
+  return t.s;
 }
 
 // ------------------------------------------------ 섞기
@@ -740,6 +811,11 @@ bool gives(const Style &a, const Style &b) {
   return a.l.color == b.l.color && a.l.visible == b.l.visible && a.f.ls == b.f.ls && a.f.fs == b.f.fs && a.l.hasInk == b.l.hasInk && a.l.ink == b.l.ink && a.l.fill == b.l.fill && a.l.stroke == b.l.stroke && a.l.strokeW == b.l.strokeW && a.l.dashOff == b.l.dashOff && a.l.strokeA == b.l.strokeA && a.l.text == b.l.text && a.l.events == b.l.events;
 }
 const StyleP &passing(const El &e) { return e.now == e.base || gives(*e.now, *e.base) ? e.base : e.now; }
+/** !important 는 @keyframes 를 이긴다. 줄여 쓴 이름(background)은 거기에 딸린 것(background-color)까지 */
+bool firmOn(const Style &s, const string &p) {
+  for (const string &q : s.firm) if (p.starts_with(q) && (p.size() == q.size() || p[q.size()] == '-')) return true;
+  return false;
+}
 /** 움직임 하나를 s 에 섞는다. 끝났으면 거짓 */
 bool play(El &e, Style &s, const Anim &a, Playing &p, const vector<Key> &f, double rate, bool &any) {
   const double all = (double)a.dur * a.times, t = (doc.time - p.t0) * rate - a.delay;
@@ -765,7 +841,7 @@ bool play(El &e, Style &s, const Anim &a, Playing &p, const vector<Key> &f, doub
   static vector<const string *> done;
   done.clear();
   for (const auto &l : p.props) for (const string &q : l) {
-    if (std::any_of(done.begin(), done.end(), [&](const string *d) { return *d == q; })) continue;
+    if (std::any_of(done.begin(), done.end(), [&](const string *d) { return *d == q; }) || firmOn(base, q)) continue;
     done.push_back(&q);
     const Style *from = &base, *to = &base;
     double x = 0, y = 1;
@@ -811,12 +887,24 @@ vector<std::weak_ptr<El>> lives;
 // ------------------------------------------------ 입히기
 /** 선 그림 속의 요소이면 그것을 담은 svg */
 El *sheetOf(const El &e) { if (!drawn(e.tag)) return nullptr; for (El *q = e.parent; q; q = q->parent) if (q->tag == "svg") return q; return nullptr; }
+/** 바탕이나 글의 빛깔처럼 제 몸에만 드는 것이 달라졌으면 그 자리만 더럽힌다. 속의 것들은 저마다 제 것을 챙긴다. 그 밖의 것이 달라졌으면 거짓 */
+bool lone(El &e, const Look &a, const Look &b) {
+  if (e.tag == "svg" || e.tag == "img" || e.tag == "canvas" || e.tag == "input" || drawn(e.tag)) return false;
+  Look x = a;
+  x.color = b.color, x.ink = b.ink, x.hasInk = b.hasInk, x.underC = b.underC, x.cursor = b.cursor, x.events = b.events, x.select = b.select;
+  const bool body = !(x == b);
+  if (body) { x.bg = b.bg, x.bgs = b.bgs, x.edge = b.edge, x.outC = b.outC, x.thumb = b.thumb, x.rail = b.rail; for (int i = 0; i < 4; i++) x.borC[i] = b.borC[i], x.borS[i] = b.borS[i]; if (!(x == b)) return false; }
+  for (const El *q = &e; q; q = q->parent) if (q->now && !q->isText() && (!q->l().filter.empty() || q->l().persp || std::any_of(q->l().xf.begin(), q->l().xf.end(), [](const Xf &x) { return x.k >= Xf::TurnX && x.k != Xf::Mat; }))) return false;
+  if (body || a.clipText || b.clipText) stain(e.mine);
+  if (!(a.color == b.color) || !(a.ink == b.ink) || a.hasInk != b.hasInk || !(a.underC == b.underC)) for (const ElP &k : e.kids) if (k->isText()) { stain(k->mine); if (k->anon) stain(k->anon->ink); }
+  return true;
+}
 void wear(El &e, const StyleP &was) {
   const Style &s = *e.now;
   if (was && (was == e.now || (was->f == s.f && was->l == s.l))) return;
   if (El *g = sheetOf(e)) { if (g->shown) stain(g->ink); return; }
   if (!was || !(was->f == s.f)) { const bool out = !was || was->f.disp != s.f.disp || was->f.pos != s.f.pos || s.f.pos < Pos::absolute; if (out && e.op) e.op->stir(); if (out && e.parent) e.parent->stir(); else e.stir(); }
-  if (!e.shown) return;
+  if (!e.shown || (was && was->f == s.f && lone(e, was->l, s.l))) return;
   stain(e.ink);
   if (was && was->f == s.f) { // 모습만 달라졌으면 잉크가 드는 자리만 다시 잰다
     stain(inkOf(e));
@@ -829,8 +917,48 @@ bool kept(El &at, const Hits &hit, const StyleP &up) { // 지난번과 같은 �
   return true;
 }
 void remember(El &at, const Hits &hit, const StyleP &up) { at.hits.clear(); for (const auto &[w, r] : hit) at.hits.push_back(r); at.hitUp = up, at.hitEra = doc.era; }
+/** 두 묶음에서 값이 다른 이름들 */
+void odds(const Vars *a, const Vars *b, vector<string> &out) {
+  if (a == b) return;
+  if (a && b && a->own && b->own && (a->own == b->own || *a->own == *b->own)) { // 제 것은 같고 물려받은 것만 다르다
+    const size_t n = out.size();
+    odds(a->up.get(), b->up.get(), out);
+    for (size_t i = n; i < out.size();) if (a->own->contains(out[i])) out.erase(out.begin() + (i64)i); else i++;
+    return;
+  }
+  const Vars::Map x = a ? a->flat() : Vars::Map{}, y = b ? b->flat() : Vars::Map{};
+  for (const auto &[k, v] : y) if (const auto f = x.find(k); f == x.end() || f->second != v) out.push_back(k);
+  for (const auto &[k, v] : x) if (!y.contains(k)) out.push_back(k);
+}
+/** 아이가 셈할 때 부모에게서 보는 것이 모두 같은지 */
+bool bears(const Style &a, const Style &b) { const Style x = inherit(a), y = inherit(b); return x.f == y.f && x.l == y.l && a.f.disp == b.f.disp && a.f.sized == b.f.sized; }
+/** 부모에게서 물려받은 변수만 달라졌고 그 변수를 읽지 않으면, 지난번의 값에 변수만 갈아 끼운다. 그럴 수 없으면 빈 것 */
+StyleP shifted(const El &at, const Hits &hit, const StyleP &up, bool main) {
+  static StyleP a, b; // 지난번에 견준 두 부모. 형제들은 같은 둘을 견준다
+  static vector<string> differ;
+  static bool same = false;
+  if (!at.base || !at.hitUp || at.hitUp == up || at.hitEra != doc.era || at.hits.size() != hit.size() || !at.rolls.empty() || !at.base->vars) return nullptr;
+  const bool own = at.base->vars != at.hitUp->vars; // 제 변수를 가졌다
+  if (own && at.base->vars->up != at.hitUp->vars) return nullptr;
+  for (size_t i = 0; i < hit.size(); i++) if (const Rule &r = *hit[i].second; at.hits[i] != &r || r.fickle || r.rolls || r.mimics) return nullptr;
+  if (main) for (const auto &[k, v] : at.inl) if (v.find("var(") != string::npos || v.find("inherit") != string::npos) return nullptr;
+  if (a != at.hitUp || b != up) {
+    a = at.hitUp, b = up, differ.clear();
+    if ((same = a->vars && b->vars && bears(*a, *b))) {
+      odds(a->vars.get(), b->vars.get(), differ);
+      for (const string &k : differ) if (known.contains(k)) same = false;
+    }
+  }
+  if (!same) return nullptr;
+  for (const string &k : differ) for (const auto &[w, r] : hit) if (std::find(r->reads.begin(), r->reads.end(), k) != r->reads.end()) return nullptr;
+  if (at.hitUp->vars == up->vars) return at.base;
+  auto s = std::make_shared<Style>(*at.base);
+  s->vars = own ? std::make_shared<const Vars>(Vars{at.base->vars->own, up->vars}) : up->vars;
+  return s;
+}
+bool alike(const Style &a, const Style &b) { return a.f == b.f && a.l == b.l && a.anims == b.anims && a.trans == b.trans && a.firm == b.firm && a.vars->flat() == b.vars->flat(); }
 StyleP settledOn(const StyleP &was, const StyleP &s) { // 값이 모두 같으면 예전 것을 그대로 쓴다. 자식들이 다시 셈하지 않는다
-  return was && was->f == s->f && was->l == s->l && was->anims == s->anims && was->trans == s->trans && (was->vars == s->vars || *was->vars == *s->vars) ? was : s;
+  return was && was->f == s->f && was->l == s->l && was->anims == s->anims && was->trans == s->trans && was->firm == s->firm && (was->vars == s->vars || *was->vars == *s->vars) ? was : s;
 }
 void begin(El &e, const Style &s, bool anew) { // 새로 걸린 움직임
   const bool same = !anew && e.base && e.plays.size() == s.anims.size() && [&] { for (size_t i = 0; i < s.anims.size(); i++) if (e.plays[i].name != s.anims[i].name) return false; return true; }();
@@ -844,7 +972,9 @@ void pseudo(El &e, ElP &at, const char *name) {
   if (hit.empty() && !at) return;
   const StyleP up = passing(e);
   const bool same = at && kept(*at, hit, up);
-  StyleP s = same ? at->base : compute(e, *e.now, name, hit);
+  StyleP s = same ? at->base : nullptr;
+  if (!same && at && e.now == e.base) { s = shifted(*at, hit, up, false); if (proof && s && !alike(*compute(e, *e.now, name, hit), *s)) fprintf(stderr, "갈아 끼운 꼴이 다름: %s .%s ::%s\n", e.tag.c_str(), e.cls.empty() ? "" : e.cls[0].c_str(), name); }
+  if (!s) s = e.now == e.base ? share(e, e.now, name, hit) : compute(e, *e.now, name, hit);
   if (!s || s->f.noText || s->f.disp == Disp::none || e.f().disp == Disp::none) { if (at) at->paint(), std::erase(doc.stirred, at.get()), at = nullptr, e.stir(); return; }
   if (!at) at = std::make_shared<El>(string("::") + name), at->parent = &e, e.stir();
   remember(*at, hit, up);
@@ -863,11 +993,13 @@ void dress(El &e, const StyleP &up, bool off) {
   static thread_local vector<Hits> pool;
   Hits hit;
   if (!pool.empty()) hit = std::move(pool.back()), pool.pop_back();
+  e.kin = kinOf(e.parent);
   hit.clear(), gather(e, "", hit);
   const StyleP was = e.now;
   StyleP s;
   if (kept(e, hit, up)) s = e.base;
-  else s = settledOn(e.base, compute(e, *up, "", hit)), remember(e, hit, up);
+  else if (StyleP q = shifted(e, hit, up, true)) { if (proof && !alike(*compute(e, *up, "", hit), *q)) fprintf(stderr, "갈아 끼운 꼴이 다름: %s .%s\n", e.tag.c_str(), e.cls.empty() ? "" : e.cls[0].c_str()); s = q, remember(e, hit, up); }
+  else s = settledOn(e.base, share(e, up, "", hit)), remember(e, hit, up);
   pool.push_back(std::move(hit));
   off |= s->f.disp == Disp::none;
   if (off) e.plays.clear(), e.moves.clear();
@@ -1009,7 +1141,12 @@ void sheet(string_view text) {
     }
   };
   run(s.size(), -1);
-  for (Rule &r : rules) { r.fickle = r.rolls = false; for (const Decl &d : *r.body) r.fickle |= d.val.find("attr(") != string::npos, r.rolls |= d.prop == "transition" && d.val.find("--") != string::npos; }
+  forgetTwins();
+  for (Rule &r : rules) {
+    r.reads.clear(), r.mimics = false;
+    for (const Decl &d : *r.body) r.mimics |= d.val.find("inherit") != string::npos;
+    for (const Decl &d : *r.body) for (size_t a = 0; (a = d.val.find("--", a)) != string::npos;) { size_t b = a; while (b < d.val.size() && (isalnum((u8)d.val[b]) || d.val[b] == '-' || d.val[b] == '_')) b++; r.reads.push_back(d.val.substr(a, b - a)), a = b; }
+    r.need = needOf(r.sel), r.fickle = r.rolls = false; for (const Decl &d : *r.body) r.fickle |= d.val.find("attr(") != string::npos, r.rolls |= d.prop == "transition" && d.val.find("--") != string::npos; }
 }
 
 // ------------------------------------------------ 새로 고치기
@@ -1056,6 +1193,7 @@ void tick(double time) {
     for (const ElP &k : e->kids) if (k->isText() && !k->anon) k->now = e->now;
     if (was != e->now && !e->tag.starts_with("::") && !gives(*was, *e->now)) for (const ElP &k : e->kids) if (!k->isText()) k->touch();
     if (was == e->now || (was->f == e->now->f && was->l == e->now->l)) continue;
+    if (was->f == e->now->f && lone(*e, was->l, e->now->l)) continue;
     if (was->f == e->now->f && !drawn(e->tag)) stain(e->ink), e->ink = inkOf(*e), stain(e->ink); else wear(*e, was);
   }
   settle();
@@ -1090,7 +1228,7 @@ string told(El &e, string_view p) {
   if (p == "width") return px(e.w - (f.content ? e.pad[1] + e.pad[3] + e.bor[1] + e.bor[3] : 0));
   if (p == "height") return px(e.h - (f.content ? e.pad[0] + e.pad[2] + e.bor[0] + e.bor[2] : 0));
   if (p == "cursor") return l.cursor;
-  if (p.starts_with("--") && e.now->vars) { const auto i = e.now->vars->find(string(p)); return i == e.now->vars->end() ? "" : i->second; }
+  if (p.starts_with("--") && e.now->vars) { const string *i = e.now->vars->find(string(p)); return i ? *i : ""; }
   return "";
 }
 } // namespace Ui

@@ -463,7 +463,7 @@ V idxSlow(const V &o, double i) {
   if (o.is(Kind::str)) { if (!(i >= 0 && i < (double)S(o)->size() && i == std::floor(i))) return V(); return strSlice(S(o), i, i + 1); }
   return at(o, V(i));
 }
-V setIdx(const V &o, double i, const V &v) {
+V setIdxSlow(const V &o, double i, const V &v) {
   if (o.is(Kind::arr) && i >= 0 && i == std::floor(i)) { auto &l = R(o)->v; const size_t k = (size_t)i; if (k >= l.size()) l.resize(k + 1), gcExtra(8); l[k] = v; return v; }
   if (o.is(Kind::typed)) { Typed *t = static_cast<Typed *>(o.c()); if (i >= 0 && i < (double)t->n) t->set((size_t)i, num(v)); return v; }
   return set(o, atomOf(V(i)), v);

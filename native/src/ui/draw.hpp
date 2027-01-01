@@ -4,6 +4,7 @@
 #include <d2d1_3.h>
 #include <d2d1_1helper.h>
 #include <d3d11_1.h>
+#include <wincodec.h>
 
 /** COM 물건의 손잡이 */
 template <class T> struct Ref {
@@ -20,6 +21,7 @@ template <class T> struct Ref {
   explicit operator bool() const { return p != nullptr; }
 };
 
+namespace Ui { struct El; }
 namespace Draw {
 /** 꾸러미의 그림. 작게 그릴 때 쓰는 반씩 줄인 것들도 함께 갖는다 */
 struct Pic { int w = 0, h = 0; vector<Ref<ID2D1Bitmap1>> mip; };
@@ -31,13 +33,28 @@ extern Ref<ID2D1Device> dev;
 /** 장치를 다른 가닥에서 만들기 시작한다 (0.3초쯤 걸린다). open 이 기다렸다 쓴다 */
 void ahead();
 bool open(const Pack &pack, const char *maker = nullptr); // maker = 장면을 그리는 그래픽카드의 회사
-Pic *pic(const string &name);
+/** 그림을 꺼낸다. who 를 알려 주면 큰 그림은 기다리지 않는다: 없다고 하고, 다 풀리면 who 를 다시 칠하게 한다 */
+Pic *pic(const string &name, Ui::El *who = nullptr);
+/** 곧 쓸 그림들을 다른 가닥에서 풀어 둔다. 앞의 것부터 */
+void warm(const vector<string> &names);
+/** 다 풀린 그림을 그래픽카드에 올린다. 장면마다 조금씩 */
+void tend();
+/** 푸는 가닥들을 멈춘다 */
+void close();
+extern void (*tell)(std::function<void()>); // 게임의 가닥에 맡기는 길
+/** 점 그대로의 그림 (RGBA). 여럿이 함께 본다 */
+using Dots = std::shared_ptr<const vector<u8>>;
+/** 다른 가닥에서 점으로 풀고, 다 되면 게임의 가닥에서 done 을 부른다. dots 가 가져간다 */
+void soon(const string &name, std::function<void()> done);
+Dots dots(const string &name, int &w, int &h);
 bool sizeOf(const string &name, int &w, int &h); // 풀지 않고 크기만
 /** 게임이 그려 만든 그림을 이름으로 둔다 (BGRA, 투명도를 곱한 것). 점이 비면 지운다 */
 void give(const string &name, int w, int h, vector<u8> px);
 /** 꾸러미의 그림을 점으로 푼다 (커서와 아이콘에 쓴다) */
 vector<u8> pixels(const string &name, int &w, int &h);
 Ref<ID2D1DeviceContext> context();
+/** 그래픽카드 없이 프로세서가 그리는 붓. 그린 것은 dots 에 남는다. 점을 꺼내도 그래픽카드를 기다리지 않는다 */
+Ref<ID2D1DeviceContext> byHand(int w, int h, Ref<IWICBitmap> &dots);
 Ref<ID2D1Bitmap1> canvas(int w, int h, const void *px = nullptr); // 그릴 수 있는 판
 vector<u8> read(ID2D1Bitmap1 *b, int w, int h); // 판의 점 (BGRA)
 } // namespace Draw

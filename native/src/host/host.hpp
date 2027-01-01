@@ -4,6 +4,7 @@
 #include "../js/js.hpp"
 #include "../ui/dom.hpp"
 
+struct ID2D1Bitmap1;
 namespace Web {
 // ------------------------------------------------ 게임 코드로 드나들기
 /** 바깥(타이머, 사건, 받아 온 것)에서 게임 코드를 부른다. 끝나면 밀린 약속들도 치른다 */
@@ -55,8 +56,11 @@ struct Node final : Host {
   Ears ears;
   V style, data, cls, ctx, load, fail, click; // load fail click: onload onerror onclick
   bool canvas = false;
+  int coming = 0; // 풀고 있는 그림
+  vector<Keep> after; // 그것을 기다리는 decode()
   explicit Node(Ui::ElP e) : e(std::move(e)) {}
   ~Node() override;
+  void leave(); // 요소에서 떨어진다
   const char *name() const override { return "Element"; }
   void trace(Marker &m) override;
   V get(Atom k) override;
@@ -90,14 +94,18 @@ struct Board : Host {
   virtual void ready() {}
   /** 점을 읽는다 (BGRA, 투명도를 곱한 것, 위에서 아래로) */
   virtual vector<uint8_t> bgra() = 0;
+  /** 그림판에 그린 것을 그래픽카드 안에서 바로 빌려준다. 위아래가 뒤집힌 그림이고, 다음에 빌릴 때까지만 쓸 수 있다. 없으면 점을 읽어야 한다 */
+  virtual ID2D1Bitmap1 *lend() { return nullptr; }
+  /** 투명한 곳이 없는 2D 그림판({ alpha: false })이면 그 그림을 바로 빌려준다. 없으면 점을 읽어야 한다 */
+  virtual ID2D1Bitmap1 *whole() { return nullptr; }
   /** RGBA, 투명도를 곱하지 않은 것 */
   vector<uint8_t> pixels();
 };
-V context2d(Node &n);
+V context2d(Node &n, const V &opts);
 V contextGl(Node &n, const V &opts);
 Board *boardOf(const V &v);
 /** 그림으로 쓸 수 있는 것(img, canvas, ImageBitmap)의 점. RGBA, 투명도를 곱하지 않은 것 */
-bool pictureOf(const V &v, int &w, int &h, vector<uint8_t> &px);
+std::shared_ptr<const vector<uint8_t>> pictureOf(const V &v, int &w, int &h);
 void readyBoards(); // 그리기 전에: 모든 그림판을 마무리한다
 void readyGl();     // 3D 그림판들. 바로 얹을 것과 메뉴에 섞을 것을 가린다
 void mainGl();      // 창의 OpenGL 로 돌아온다

@@ -52,9 +52,20 @@ EXPORT(mask) uint8_t* mask(int w, int h) {
   maskW = w, maskH = h;
   return maskBuf = (uint8_t*)malloc(w * h);
 }
+/** 0..n 을 나누어 한다: 윈도우 프로그램은 여러 코어가 함께(MANY), 웹은 차례로 */
+template <class F>
+static void spread(int n, int grain, F f) {
+#ifdef MANY
+  MANY(n, grain, [](void* p, int a, int b) { (*(F*)p)(a, b); }, &f);
+#else
+  for (int a = 0; a < n; a += grain) f(a, a + grain < n ? a + grain : n);
+#endif
+}
 /** 1차원 제곱 거리 변환 (Felzenszwalb & Huttenlocher) */
-static void edtLine(float* d, int n, int step, float* f, int* v, float* z) {
-  for (int q = 0; q < n; q++) f[q] = d[q * step];
+static void edtLine(float* d, int n, float* f, int* v, float* z) {
+  bool flat = true;
+  for (int q = 0; q < n; q++) f[q] = d[q], flat &= d[q] == d[0];
+  if (flat) return;
   int k = 0;
   v[0] = 0, z[0] = -1e20f, z[1] = 1e20f;
   for (int q = 1; q < n; q++) {
@@ -70,26 +81,48 @@ static void edtLine(float* d, int n, int step, float* f, int* v, float* z) {
   for (int q = 0; q < n; q++) {
     while (z[k + 1] < q) k++;
     float dx = (float)(q - v[k]);
-    d[q * step] = dx * dx + f[v[k]];
+    d[q] = dx * dx + f[v[k]];
   }
 }
-static void edt(float* d, int w, int h, float* tmp, int* v) {
-  float *f = tmp, *z = tmp + (w > h ? w : h);
-  for (int x = 0; x < w; x++) edtLine(d + x, h, w, f, v, z);
-  for (int y = 0; y < h; y++) edtLine(d + y * w, w, 1, f, v, z);
+/** 모든 세로줄, 그다음 모든 가로줄에 line(줄, 길이, 쓸 칸) 을 한다. 세로줄은 몇 개씩 눕혀 놓고 한다 */
+template <class F>
+static void lines(float* d, int w, int h, F line) {
+  constexpr int SET = 16;
+  int m = w > h ? w : h;
+  spread(w, SET * 2, [=](int from, int to) {
+    float *t = (float*)malloc((m * 3 + 4) * 4), *s = (float*)malloc(h * SET * 4);
+    for (int x = from; x < to; x += SET) {
+      int c = to - x < SET ? to - x : SET;
+      for (int y = 0; y < h; y++)
+        for (int i = 0; i < c; i++) s[i * h + y] = d[y * w + x + i];
+      for (int i = 0; i < c; i++) line(s + i * h, h, t, m);
+      for (int y = 0; y < h; y++)
+        for (int i = 0; i < c; i++) d[y * w + x + i] = s[i * h + y];
+    }
+    free(t), free(s);
+  });
+  spread(h, 32, [=](int from, int to) {
+    float* t = (float*)malloc((m * 3 + 4) * 4);
+    for (int y = from; y < to; y++) line(d + y * w, w, t, m);
+    free(t);
+  });
 }
-static void blurLine(float* d, int n, int step, float* t) {
-  for (int i = 0; i < n; i++) t[i] = d[i * step];
-  for (int i = 0; i < n; i++) {
-    float a = t[i ? i - 1 : 0], b = t[i], c = t[i < n - 1 ? i + 1 : n - 1];
-    d[i * step] = a * .25f + b * .5f + c * .25f;
-  }
+static void edt(float* d, int w, int h) {
+  lines(d, w, h, [](float* l, int n, float* t, int m) { edtLine(l, n, t, (int*)(t + m), t + m * 2); });
+}
+static void blur(float* d, int w, int h) {
+  lines(d, w, h, [](float* l, int n, float* t, int) {
+    for (int i = 0; i < n; i++) t[i] = l[i];
+    for (int i = 0; i < n; i++) {
+      float a = t[i ? i - 1 : 0], b = t[i], c = t[i < n - 1 ? i + 1 : n - 1];
+      l[i] = a * .25f + b * .5f + c * .25f;
+    }
+  });
 }
 /** 마스크를 텍스처로: r = 부호 있는 거리(px, + 안쪽), gb = 기울기, a = 높이(0~1). bevel = 빗각 폭(px), soft = 둥글림 횟수, unit > 0 이면 거리를 그 값으로 나눈다(구슬 문양) */
 EXPORT(relief) int relief(float bevel, int soft, float unit) {
-  int w = maskW, h = maskH, n = w * h, m = w > h ? w : h;
-  float *in = (float*)malloc(n * 4), *out = (float*)malloc(n * 4), *tmp = (float*)malloc((m * 2 + 4) * 4), *px = (float*)malloc(n * 16);
-  int* v = (int*)malloc((m + 2) * 4);
+  int w = maskW, h = maskH, n = w * h;
+  float *in = (float*)malloc(n * 4), *out = (float*)malloc(n * 4), *px = (float*)malloc(n * 16);
   constexpr float INF = 1e12f;
   for (int y = 0; y < h; y++)
     for (int x = 0; x < w; x++) {
@@ -98,16 +131,13 @@ EXPORT(relief) int relief(float bevel, int soft, float unit) {
       out[i] = a >= .999f ? 0 : a <= .001f ? INF : e > 0 ? e * e : 0;
       in[i] = a >= .999f ? INF : a <= .001f ? 0 : e < 0 ? e * e : 0;
     }
-  edt(out, w, h, tmp, v), edt(in, w, h, tmp, v);
+  edt(out, w, h), edt(in, w, h);
   for (int i = 0; i < n; i++) {
     float d = sqrtf(in[i]) - sqrtf(out[i]);
     px[i * 4] = d;
     in[i] = bevel > 0 ? clampf(d / bevel, 0, 1) * bevel : 0; // 지붕처럼 깎은 높이
   }
-  for (int k = 0; k < soft; k++) {
-    for (int x = 0; x < w; x++) blurLine(in + x, h, w, tmp);
-    for (int y = 0; y < h; y++) blurLine(in + y * w, w, 1, tmp);
-  }
+  for (int k = 0; k < soft; k++) blur(in, w, h);
   for (int y = 0; y < h; y++)
     for (int x = 0; x < w; x++) {
       int i = y * w + x;
@@ -124,7 +154,7 @@ EXPORT(relief) int relief(float bevel, int soft, float unit) {
   glTexParam(GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glTexParam(GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParam(GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  free(in), free(out), free(tmp), free(px), free(v), free(maskBuf);
+  free(in), free(out), free(px), free(maskBuf);
   maskBuf = nullptr;
   return t;
 }

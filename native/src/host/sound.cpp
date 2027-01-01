@@ -39,6 +39,7 @@ struct Track { // 배경 음악 하나
   std::shared_ptr<Audio::Song> song;
   std::atomic<float> want{1};
   std::atomic<bool> on{false};
+  std::atomic<int> turn{0}; // 몇 번째로 부른 것인지
 };
 std::mutex gate; // tracks 와 jobs
 vector<std::shared_ptr<Track>> tracks;
@@ -49,7 +50,7 @@ std::thread player, maker_;
 void fill(float *out, int n) {
   Graph::render(out, n);
   static vector<std::pair<std::shared_ptr<Track>, std::shared_ptr<Audio::Song>>> list;
-  if (gate.try_lock()) { list.clear(); for (const auto &t : tracks) list.emplace_back(t, t->song); gate.unlock(); }
+  if (gate.try_lock()) { list.clear(); for (const auto &t : tracks) if (t->song) list.emplace_back(t, t->song); gate.unlock(); }
   for (const auto &[t, s] : list) s->mix(out, n, t->on ? t->want.load() : 0);
 }
 void work() {
@@ -57,7 +58,7 @@ void work() {
   for (std::unique_lock<std::mutex> l(gate); going;) {
     if (!jobs.empty()) { const auto f = std::move(jobs.front()); jobs.pop_front(), l.unlock(), f(), l.lock(); continue; }
     vector<std::shared_ptr<Audio::Song>> v;
-    for (const auto &t : tracks) if (t->on || t->song->busy()) v.push_back(t->song);
+    for (const auto &t : tracks) if (t->song && (t->on || t->song->busy())) v.push_back(t->song);
     l.unlock();
     for (const auto &s : v) s->feed();
     l.lock();
@@ -261,11 +262,14 @@ struct Tune final : Host {
   ~Tune() override { std::lock_guard<std::mutex> l(gate); t->on = false, std::erase(tracks, t); }
   const char *name() const override { return "HTMLAudioElement"; }
   void load() {
-    string s;
-    assetOf(url, s);
-    auto song = std::make_shared<Audio::Song>(vector<u8>(s.begin(), s.end()));
-    std::lock_guard<std::mutex> l(gate);
-    t->song = std::move(song);
+    { std::lock_guard<std::mutex> l(gate); t->song = nullptr; }
+    ask([t = t, url = url, turn = ++t->turn] { // 큰 파일을 푸는 동안 화면이 멈추지 않게
+      string s;
+      assetOf(url, s);
+      auto song = std::make_shared<Audio::Song>(vector<u8>(s.begin(), s.end()));
+      std::lock_guard<std::mutex> l(gate);
+      if (turn == t->turn) t->song = std::move(song);
+    });
   }
   bool can(Atom k) override { return k == A_play || k == A_pause; }
   V get(Atom k) override {
