@@ -1,0 +1,13 @@
+{
+  "version": "1.0.0",
+  "setup": 77353984,
+  "notes": [
+    "윈도우용 SHADOWS가 나왔습니다. 브라우저 없이 바탕화면에서 바로 켭니다",
+    "컴퓨터와 대전, 단계 모드, 빠른 대전, 경쟁전, 친구와 대전을 웹 게임과 똑같이 할 수 있고, 웹에서 하는 사람과도 만납니다",
+    "웹에서 하던 기록은 설정의 복구 코드로 이어집니다"
+  ],
+  "files": [
+    { "name": "SHADOWS.exe", "url": "https://github.com/gunhe7/seven-shadows/releases/download/v1.0.0/SHADOWS.exe", "size": 22044672, "sha256": "b0156c0c325d85c033ae7392fc918ab304b82f5a81559afa17b51b90a442ca4f" },
+    { "name": "game.pak", "url": "https://github.com/gunhe7/seven-shadows/releases/download/v1.0.0/game.pak", "size": 54037270, "sha256": "7dd21fd0e364fa32abfbcb10541fd6f50a0a3a107c69537e09a6bcb69cec6d3a" }
+  ]
+}
