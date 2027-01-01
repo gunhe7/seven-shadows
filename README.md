@@ -268,7 +268,7 @@ native/       윈도우 프로그램 (아래 "윈도우 프로그램")
 - 라인 스캔: 구슬이 줄 위를 날며 빛의 막을 드리우고, 닿은 말과 판의 굴곡을 따라 빛줄기가 흐른 뒤 끝에서 줄 전체를 꿰뚫는 한 발을 쏜다 (`cine.hpp`).
 
 ## 배포 (GitHub Pages)
-- 예전에 브라우저 게임이 있던 https://gunhe7.github.io/seven-shadows/ 는 SHADOW 홈페이지로 넘어간다. 올리는 것은 `docs/` 폴더뿐이다.
+- 예전에 브라우저 게임이 있던 https://gunhe7.github.io/seven-shadows/ 는 SHADOW 홈페이지로 넘어간다. 올리는 것은 `docs/` 폴더뿐이다. 게임의 '링크 복사'가 이 주소에 방 코드를 붙이므로(`?room=ABCDE`), 그 링크로 온 사람에게는 넘기지 않고 코드를 보여 준다.
 - `npm run deploy` = `docs`를 `gh-pages` 브랜치로 강제 푸시 (`tools/deploy.mjs`). 저장소 설정의 Pages 소스는 `gh-pages` 브랜치 루트.
 - `docs/app.json`(새 버전 목록)과 `docs/manifest.webmanifest`(인터넷에 이어져 있는지 묻는 자리)는 설치된 게임과 SHADOW.net이 읽으므로 지우지 않는다. `docs/sw.js`는 예전에 브라우저로 하던 사람에게 저장된 게임을 치운다.
 
