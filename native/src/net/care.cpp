@@ -1,5 +1,6 @@
 // 새 버전 받기, 지우기
 #include "care.hpp"
+#include "../app/pass.hpp"
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -9,7 +10,7 @@
 
 namespace Care {
 using std::wstring;
-const char *VERSION = "1.1.0"; // 내보낼 때마다 올린다 (native/tools/app/build.ps1 이 여기서 읽는다)
+const char *VERSION = "1.2.0"; // 내보낼 때마다 올린다 (native/tools/app/build.ps1 이 여기서 읽는다)
 constexpr const wchar_t *TITLE = L"SHADOWS", *EXE = L"SHADOWS.exe", *PAK = L"game.pak", *KEY = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SHADOWS-Hex";
 static bool exists(const wstring &p) { return GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
 static vector<wstring> files(const wstring &dir, const wchar_t *what) {
@@ -42,13 +43,7 @@ static string site = "https://gunhe7.github.io/seven-shadows/app.json", from = "
 void trial(const string &s) { site = s + "app.json", from = s; }
 bool start(const wstring &folder, void *one) {
   if (one) CloseHandle((HANDLE)one);
-  STARTUPINFOW s{sizeof s};
-  PROCESS_INFORMATION p{};
-  const wstring mine = folder + EXE;
-  wstring line = L"\"" + mine + L"\"";
-  if (!CreateProcessW(mine.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, folder.c_str(), &s, &p)) return false;
-  AllowSetForegroundWindow(p.dwProcessId), CloseHandle(p.hThread), CloseHandle(p.hProcess);
-  return true;
+  return Pass::again(folder + EXE, folder);
 }
 /** 다른 프로그램(백신 따위)이 잠깐 쥐고 있을 수 있어 조금 기다려 가며 옮긴다 */
 static bool put(const wstring &a, const wstring &b) {

@@ -142,6 +142,7 @@ export function startFake(port = 0) {
     if (!docs.has(path)) return no(404, 'NOT_FOUND');
     return send(200, shape(path));
   });
+  server.keepAliveTimeout = 240000; // 진짜 서버처럼 쉬는 연결을 4분 둔다. 노드의 기본값(5초)이면 마침 그때 보낸 말의 답을 잃는다
   return new Promise((done) =>
     server.listen(port, '127.0.0.1', () => {
       const at = `http://127.0.0.1:${server.address().port}`;

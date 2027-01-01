@@ -76,6 +76,7 @@ else if (which === '취소') {
   if (which === '끊김') ok('끊기면 알리고, 다시 누르면 못 받은 것만 받는다', /#appSay: 받지 못했습니다/.test(s) && paks === 2 && exes === 1, `${exes}, ${paks}`);
   ok('새 파일로 바뀌었다', now('SHADOWS.exe') === sha(next['SHADOWS.exe']) && now('game.pak') === sha(next['game.pak']) && !fs.existsSync(at('next')));
   ok('다시 켜졌다', /다시켜짐/.test(s) && !/안바뀜/.test(s));
+  ok('SHADOW.net 을 거치지 않아도 이때만은 문을 지난다', (s.match(/문 \d/g) || []).join() === '문 0,문 1', (s.match(/문 \d/g) || []).join());
 }
 if (bad) console.log(s);
 if (look) for (const f of fs.readdirSync(look)) if (f.startsWith(path.basename(dir) + '-') && !path.extname(f)) fs.writeFileSync(path.join(look, f + '.png'), png(fs.readFileSync(path.join(look, f)))), fs.rmSync(path.join(look, f));

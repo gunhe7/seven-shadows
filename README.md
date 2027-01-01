@@ -140,7 +140,7 @@ node tools/simulate.mjs 300     # 헤드리스 AI vs AI 회귀/밸런스 테스�
 - 브라우저는 누르기 전 소리를 막을 수 있어, 그때는 로고가 소리 없이 지나간다. 설치한 앱에서는 대개 소리가 난다.
 
 ## 홈 화면
-- 위쪽 막대: 플레이 / 홈 / 구슬 도감 / 게임 방법 / 윈도우용 받기(윈도우의 브라우저), 소리, 설정. 윈도우 프로그램에서는 받기 대신 끝내기. 가운데: 차원문이 열린 3D 회랑과 제목. 오른쪽: 내 이름과 고유 코드, 티어, 친구 목록과 최근 전적(위의 갈피로 바꾼다), 친구 추가.
+- 위쪽 막대: 플레이 / 홈 / 구슬 도감 / 게임 방법, 소리, 설정. 윈도우 프로그램에는 끝내기가 더 있다. 가운데: 차원문이 열린 3D 회랑과 제목. 오른쪽: 내 이름과 고유 코드, 티어, 친구 목록과 최근 전적(위의 갈피로 바꾼다), 친구 추가.
 - 게임은 플레이를 눌러 모드 카드 5장에서 고른다. 경쟁전 카드는 내 티어 화면을 열고, 거기서 '경쟁전 시작'을 누른다.
 - 화면 안의 네 장면(홈, 모드 선택, 단계 목록, 경쟁전)은 `src/home.js`가 바꾸고 모양은 `src/home.css`에 있다. 금속 판과 글씨는 `src/forge.js`의 `api.home`이 그린다.
 - 배경은 세 번째 C++ 모듈 `src/gate.wasm`이 실시간으로 그린다: `cpp/gate.hpp` 회랑과 석상의 모양, `cpp/gate_shaders.hpp` 재질과 차원문과 빛, `cpp/gate.cpp` 장면과 카메라, `src/gate3d.js` 크기와 시간. 마우스를 따라 시점이 조금 움직인다. 홈이 안 보이면 멈추고, 느린 그래픽에서는 해상도를 낮춘다. WebGL2가 없으면 구운 그림(`home-gate.webp`)이 나온다. 이 모듈만 고칠 때는 `npm run build:3d gate`.
@@ -179,7 +179,7 @@ node tools/simulate.mjs 300     # 헤드리스 AI vs AI 회귀/밸런스 테스�
 ## 서버 저장 (Firebase)
 - **개발 서버(`npm run dev`)는 진짜 서버를 쓰지 않는다.** 시험하다가 가짜 계정이 쌓이지 않게 하려는 것이다. 친구나 저장을 시험하려면 `node tools/fake-firebase.mjs`를 켜고, 거기에 나온 설정을 브라우저의 localStorage `shadows-cloud-dev`에 넣는다.
 - `src/cloud-config.js`가 비어 있으면(null) 서버를 쓰지 않고 이 브라우저(localStorage)에만 저장한다. 프로젝트 주소를 적으면 이름, 티어, 최근 전적이 서버에 저장된다.
-- SHADOW 아이디와 비밀번호로 가입하고 로그인한다(`src/login.js`). 같은 아이디로 SHADOW.net과 Soul of Shadows에도 들어간다. 로그인하지 않아도 컴퓨터와 대전, 단계 모드, 빠른 대전, 방 코드 대전은 할 수 있고, 경쟁전과 친구는 로그인해야 한다. 서버에는 비밀번호도 개인정보도 보내지 않는다(비밀번호에서 계산한 값만 보낸다). 비밀번호를 바꾸거나 다시 정하는 일은 SHADOW.net에서 한다.
+- SHADOW 아이디와 비밀번호로 가입하고 로그인한다(`src/login.js`). 같은 아이디로 SHADOW.net과 Soul of Shadows에도 들어간다. 브라우저에서는 로그인하지 않아도 컴퓨터와 대전, 단계 모드, 빠른 대전, 방 코드 대전은 할 수 있고, 경쟁전과 친구는 로그인해야 한다. 윈도우 프로그램은 SHADOW.net에 로그인해야 켤 수 있다. 서버에는 비밀번호도 개인정보도 보내지 않는다(비밀번호에서 계산한 값만 보낸다). 비밀번호를 바꾸거나 다시 정하는 일은 SHADOW.net에서 한다.
 - 아이디 없이 하던 사람은 기록이 그대로 이어지고, 켤 때 아이디를 만들라고 권한다. 만들면 같은 기록에 아이디가 붙는다.
 - 서버에서 도는 프로그램은 없다. `firebase/firestore.rules`가 저장 요청마다 점수 계산을 검사한다: 두 사람이 함께 연 경기의 결과로만 점수가 바뀌고, 이긴 사람은 상대가 패배를 적거나 30초 동안 말이 없어야 점수를 옮길 수 있다. 서로 이겼다고 하면 무효(다섯 번까지 쌓이고, 패배를 인정하면 하나씩 줄어든다)다.
 - AI와 둔 판은 확인해 줄 상대가 없어 이겼다고 적은 말을 그대로 믿는다. 그래서 규칙이 골드까지만 받아 준다.
@@ -279,8 +279,9 @@ native/       윈도우 프로그램 (아래 "윈도우 프로그램")
   1. `native/src/net/care.cpp`의 `VERSION`을 올리고 `native/tools/app/news.txt`에 버전과 바뀐 점을 적는다(업데이트 창에 그대로 보인다).
   2. `powershell -ExecutionPolicy Bypass -File native/tools/app/build.ps1` -> `release` 폴더에 `SHADOWS-Setup.exe`, `SHADOWS.exe`, `game.pak`, `app.json`.
   3. 시험한 바로 그 파일 셋을 깃허브 릴리스 `v버전`에 올린 **다음에** `app.json`을 `public/app.json`에 넣고 배포한다. 다시 지으면 지문이 달라지므로 시험한 것을 올린다.
+- 게임은 SHADOW.net에서만 켜진다(`native/src/app/pass.cpp`). 켜질 때 자신을 켠 프로그램이 `SHADOW.net.exe`인지 보고, 아니면 게임 대신 SHADOW.net을 이 게임의 쪽으로 연다. 게임 안에서 새 버전으로 바뀌며 스스로 다시 켤 때는 한 번만 쓸 수 있는 표를 넘긴다. 시험: `node native/test/pass.mjs`.
 - 내려받는 곳은 SHADOW.net 앱 하나다. 릴리스의 `SHADOWS.exe`, `game.pak`과 `app.json`은 SHADOW.net과 켜져 있는 게임이 받아 가므로 지우지 않는다.
-- 설치하면 `%LOCALAPPDATA%\Programs\SHADOWS`에 들어가고, 저장은 그 안의 `data/save.json`, 오류는 `data/error.txt`에 남는다. 서명하지 않은 프로그램이라 처음 열 때 'Windows의 PC 보호' 창이 뜬다.
+- 설치하면 `%LOCALAPPDATA%\Programs\SHADOWS`에 들어가고, 저장은 그 안의 `data/save.json`, 오류는 `data/error.txt`에 남는다. 브라우저로 받은 `SHADOWS-Setup.exe`는 서명이 없어 처음 열 때 'Windows의 PC 보호' 창이 뜬다.
 - 웹 게임과 프로그램은 같은 PeerJS 접두사를 쓴다. 온라인에서 주고받는 모양을 바꾸면 접두사도 바꾸고 둘을 함께 낸다.
 
 ## 디자인

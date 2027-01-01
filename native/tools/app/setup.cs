@@ -25,6 +25,13 @@ static class Setup {
       return !string.IsNullOrEmpty(d) && Directory.Exists(d) ? d : Home;
     }
   }
+  /** 게임을 켜는 앱 SHADOW.net 이 설치되어 있는지 */
+  public static bool Net() {
+    using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\SHADOW.net")) {
+      string d = k == null ? null : k.GetValue("InstallLocation") as string;
+      return !string.IsNullOrEmpty(d) && File.Exists(Path.Combine(d, "SHADOW.net.exe"));
+    }
+  }
   public static Stream Part(string n) { return Me.GetManifestResourceStream(n); }
 
   [STAThread]
@@ -94,7 +101,7 @@ class SetupWindow : Form {
   readonly Image back = Image.FromStream(Setup.Part("back.jpg")), logo = Image.FromStream(Setup.Part("logo.png")), gold = Image.FromStream(Setup.Part("go.png")), bright = Image.FromStream(Setup.Part("go-hot.png")); // 단추는 게임의 금속 단추를 찍은 것이다
   readonly float k; // 화면 배율
   Rectangle go, x, spot;
-  bool hotGo, hotX, hotSpot, busy;
+  bool hotGo, hotX, hotSpot, busy, over; // over = 다 놓았는데 SHADOW.net 이 없다
   string dir = Setup.Place();
   int done = -1;
   string say = "";
@@ -139,7 +146,7 @@ class SetupWindow : Form {
       g.DrawImage(b, new Rectangle(go.X - m, go.Y - m, go.Width + m * 2, (go.Width + m * 2) * b.Height / b.Width));
     }
     bool pick = !busy && say == "";
-    Write(g, pick ? "설치 위치  " + dir + "   바꾸기" : say, 10.5f, pick && hotSpot ? FontStyle.Underline : FontStyle.Regular, pick && hotSpot ? Color.White : Color.FromArgb(222, 212, 240), new Rectangle(P(20), P(374), ClientSize.Width - P(40), P(34)));
+    Write(g, pick ? "설치 위치  " + dir + "   바꾸기" : say, 10.5f, (pick || over) && hotSpot ? FontStyle.Underline : FontStyle.Regular, (pick || over) && hotSpot ? Color.White : Color.FromArgb(222, 212, 240), new Rectangle(P(20), P(374), ClientSize.Width - P(40), P(34)));
   }
   static void Write(Graphics g, string t, float pt, FontStyle s, Color c, Rectangle r) {
     using (Font f = new Font("Malgun Gothic", pt, s)) TextRenderer.DrawText(g, t, f, r, c, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
@@ -147,7 +154,7 @@ class SetupWindow : Form {
 
   protected override void OnMouseMove(MouseEventArgs e) {
     if (e.Button == MouseButtons.Left && !grab.IsEmpty) { Location = new Point(Left + e.X - grab.X, Top + e.Y - grab.Y); return; }
-    hotGo = !busy && go.Contains(e.Location);
+    hotGo = !busy && !over && go.Contains(e.Location);
     hotX = x.Contains(e.Location);
     hotSpot = !busy && spot.Contains(e.Location);
     Cursor = hotGo || hotX || hotSpot ? Cursors.Hand : Cursors.Default;
@@ -158,6 +165,7 @@ class SetupWindow : Form {
     grab = Point.Empty;
     if (x.Contains(e.Location) && !busy) Close();
     else if (go.Contains(e.Location)) Install();
+    else if (spot.Contains(e.Location) && over) { Process.Start("https://gunhe7.github.io/shadow/#net"); Close(); }
     else if (spot.Contains(e.Location) && !busy) Pick();
   }
   /** 설치할 곳을 고른다. 고른 폴더 안에 게임 폴더를 따로 만든다 */
@@ -172,7 +180,7 @@ class SetupWindow : Form {
   protected override void OnFormClosing(FormClosingEventArgs e) { if (busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; base.OnFormClosing(e); }
 
   async void Install() {
-    if (busy) return;
+    if (busy || over) return;
     if (Setup.Running()) { say = "게임이 켜져 있습니다. 게임을 끄고 다시 눌러 주세요."; Invalidate(); return; }
     busy = true;
     hotGo = false;
@@ -182,6 +190,14 @@ class SetupWindow : Form {
     try {
       await Task.Run(() => Setup.Unpack(dir, p => { if (p != done) { done = p; BeginInvoke((Action)Invalidate); } }));
       Setup.Register(dir);
+      if (!Setup.Net()) { // 게임은 SHADOW.net 에서만 켜진다
+        busy = false;
+        over = true;
+        done = 100;
+        say = "설치를 마쳤습니다. 게임은 SHADOW.net에서 켭니다. 여기를 눌러 SHADOW.net을 받으세요.";
+        Invalidate();
+        return;
+      }
       Process.Start(new ProcessStartInfo(Path.Combine(dir, Setup.Name + ".exe")) { WorkingDirectory = dir, UseShellExecute = false });
       busy = false;
       Close();

@@ -18,6 +18,7 @@
 #include "../src/net/rtc.hpp"
 #include "../src/net/web.hpp"
 #include "../src/app/app.hpp"
+#include "../src/app/pass.hpp"
 #include "../src/ui/draw.hpp"
 #include "../src/ui/input.hpp"
 #include "../src/ui/panel.hpp"
@@ -347,6 +348,12 @@ static const bool on = [] {
   log_ = fopen(l ? l : "drive.log", "wb");
   std::ifstream s(f ? f : "drive.txt");
   for (string t; std::getline(s, t);) { while (!t.empty() && (u8)t.back() <= 32) t.pop_back(); if (!t.empty() && t[0] != '#') todo.push_back(t); }
+  if (getenv("SHADOWS_NEWS")) { // 업데이트 시험: 켜질 때 받은 말로 문(pass.cpp)을 지날 수 있는지 적는다
+    std::wstring l = GetCommandLineW();
+    l.erase(0, l[0] == L'"' ? l.find(L'"', 1) + 1 : std::min(l.find(L' '), l.size()));
+    while (!l.empty() && l[0] == L' ') l.erase(0, 1);
+    say("문 %d\n", (int)Pass::good(l));
+  }
   SetUnhandledExceptionFilter(died), afterFrame = step;
   if (const char *t = getenv("SHADOWS_TRACE")) trace_ = fopen(t, "wb"), inkSeen = inked;
   if ((spyTo = getenv("SHADOWS_SPY"))) DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &mainOne, 0, FALSE, DUPLICATE_SAME_ACCESS), std::thread(spy).detach();
