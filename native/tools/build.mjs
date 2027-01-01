@@ -29,6 +29,8 @@ TARGETS.play = { ...TARGETS.game, src: () => [...TARGETS.game.src(), path.join(H
 fs.mkdirSync(path.join(OUT, 'zig'), { recursive: true });
 const env = { ...process.env, ZIG_GLOBAL_CACHE_DIR: path.join(OUT, 'zig'), ZIG_LOCAL_CACHE_DIR: path.join(OUT, 'zig') };
 const run = (a) => new Promise((ok) => { const p = spawn(ZIG, a, { cwd: HOME, env }); try { os.setPriority(p.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* 이미 끝났다 */ } let s = ''; p.stdout.on('data', (b) => (s += b)), p.stderr.on('data', (b) => (s += b)), p.on('close', (code) => ok({ code, s })), p.on('error', (e) => ok({ code: 1, s: String(e) })); });
+/** 꾸러미의 지문(seal.hpp)이 바뀌면 main.cpp 를 반드시 다시 컴파일하게 한다. Zig 는 처음 컴파일할 때 없던 머리글이 나중에 생긴 것을 알아채지 못한다 */
+const sealed = (f) => { const s = path.join(OUT, 'seal.hpp'); return path.basename(f) === 'main.cpp' && fs.existsSync(s) ? ['-DSEALED_' + (/"(\w*)"/.exec(fs.readFileSync(s, 'utf8'))?.[1] || 'none').slice(0, 16)] : []; };
 const seen = new Map();
 /** 파일과 그 파일이 불러 쓰는 머리글 가운데 가장 나중에 고친 때 */
 const age = (f, dirs) => {
@@ -78,7 +80,7 @@ export async function build(want) {
     const todo = list.filter((f) => !fs.existsSync(name(f)) || fs.statSync(name(f)).mtimeMs < age(f, dirs)).sort((a, b) => fs.statSync(b).size - fs.statSync(a).size);
     const n = todo.length, t0 = Date.now();
     let bad = 0;
-    await Promise.all(Array.from({ length: 7 }, async () => { while (todo.length && bad < 3) { const f = todo.shift(), q = await run(['c++', ...FLAGS, `-I${gen}`, `-I${ROOT}`, ...(drawn.includes(f) ? ['-O3', '-ffast-math', '-fms-extensions', '-Wno-unused-const-variable'] : f.startsWith(gen) ? GEN : ['-O2']), '-c', f, '-o', name(f)]); if (q.s.trim()) console.log(q.s.trim().split('\n').slice(0, 40).join('\n')); if (q.code) bad++, fs.rmSync(name(f), { force: true }); } }));
+    await Promise.all(Array.from({ length: 7 }, async () => { while (todo.length && bad < 3) { const f = todo.shift(), q = await run(['c++', ...FLAGS, `-I${gen}`, `-I${ROOT}`, ...(drawn.includes(f) ? ['-O3', '-ffast-math', '-fms-extensions', '-Wno-unused-const-variable'] : f.startsWith(gen) ? GEN : ['-O2', ...sealed(f)]), '-c', f, '-o', name(f)]); if (q.s.trim()) console.log(q.s.trim().split('\n').slice(0, 40).join('\n')); if (q.code) bad++, fs.rmSync(name(f), { force: true }); } }));
     if (bad) return false;
     const exe = path.join(OUT, `${T.name}.exe`), res = path.join(OUT, 'app.res');
     const q = await run(['c++', '-target', 'x86_64-windows-gnu', ...(t === 'game' ? ['-s'] : []), ...list.map(name), ...(t === 'game' && fs.existsSync(res) ? [res] : []), '-o', exe, ...(T.more || []), ...LIBS.map((l) => `-l${l}`)]);

@@ -30,7 +30,7 @@ export const SOCIAL_HTML = /* html */ `
 </div></div>
 <div id="summons" class="summons" aria-live="assertive"></div>`;
 
-export function createSocial(root, ctl, { toast, confirm }) {
+export function createSocial(root, ctl, { toast, confirm, login }) {
   const $ = (s) => root.querySelector(s);
   const box = $('#lbFriends');
   const sheet = $('#friendSheet');
@@ -72,7 +72,9 @@ export function createSocial(root, ctl, { toast, confirm }) {
     const pals = all.filter((x) => x.ok);
     const on = pals.filter((x) => x.state);
     const why = f.trouble();
-    const html = all.some((x) => x.ok || !x.mine)
+    const html = !Cloud.account()
+      ? '<li class="fr-none">로그인하면 친구를 만나고<br>경쟁전을 할 수 있습니다.<button class="fr-btn hot" data-lg="in">로그인</button></li>'
+      : all.some((x) => x.ok || !x.mine)
       ? group('받은 요청', asks, askRow) + group('접속 중', on, row) + group('오프라인', pals.filter((x) => !x.state), row)
       : `<li class="fr-none">${why ? `${Cloud.errorText(why)}<button class="fr-btn" data-fr="retry">다시 시도</button>` : f.ready() ? '아직 친구가 없습니다.<br>친구의 고유 코드로<br>요청을 보내 보세요.' : '친구 목록을 불러오는 중'}</li>`;
     if (html !== drawn) box.innerHTML = drawn = html;
@@ -186,7 +188,7 @@ export function createSocial(root, ctl, { toast, confirm }) {
         show(fr.slice(4));
         return F().look();
       case 'add':
-        return open();
+        return Cloud.account() ? open() : login();
       case 'close':
         return close();
       case 'send':

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { OUT } from '../tools/build.mjs';
-import { stored } from './play.mjs';
+import { stored, someone } from './play.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), SITE = path.join(OUT, 'web');
 const CHROME = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find((f) => fs.existsSync(f));
@@ -30,7 +30,7 @@ function swapped(names, cloud) {
 }
 export async function web(lines, dir, { size = '1920x1080', name = 'web', storage = {}, site = SITE, names = 0, cloud = 0 } = {}) {
   if (site === SITE) await pack();
-  storage = { ...stored(lines), ...storage }, lines = lines.filter((l) => !l.startsWith('store '));
+  storage = someone({ ...stored(lines), ...storage }, cloud), lines = lines.filter((l) => !l.startsWith('store '));
   fs.mkdirSync(dir, { recursive: true });
   const server = http.createServer((q, r) => {
     const f = path.join(site, decodeURIComponent(q.url.split('?')[0]).replace(/\/$/, '/index.html'));

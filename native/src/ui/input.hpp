@@ -18,6 +18,7 @@ bool keyed(bool down, const string &code, bool repeat, bool shift, bool ctrl, bo
 void typed(const std::wstring &s);          // 글자가 들어왔다
 void composed(const std::wstring &s);       // 한글을 짓는 중
 bool writing();                             // 글 칸에 글을 쓰는 중인지
+bool hangul();                              // 그 칸에 한글을 쓸 수 있는지
 bool caret(double &x, double &y, double &h); // 글자 막대의 자리 (한글 창을 놓을 곳)
 /** 한 장면마다: 타이머, 굴림, 깜박임, 마우스 아래의 요소 */
 void pulse(double ms);

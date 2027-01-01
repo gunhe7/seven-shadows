@@ -22,6 +22,7 @@ import './desk.css';
 import './coach.css';
 import './social.css';
 import './app.css';
+import './login.css';
 import { hasScene, SCENE_MS, CARD_MS } from './cine.js';
 import { mountRotateNotice } from './mobile.js';
 import { AI_TUNING, CONFIG } from './config.js';
@@ -72,7 +73,6 @@ const ui = createUI(document.getElementById('app'), {
   friends: () => friends,
   invite,
   answerInvite,
-  codeSeen: () => note(CODE_NEWS, false),
   /** 지금 판의 종류와 두 사람 소개 (위쪽 판에 이름 / 티어를 적을 때) */
   match: () => (net ? { kind: net.kind, me: Rank.card(), foe: net.foe } : null),
 });
@@ -88,7 +88,7 @@ function flush() {
 function startMode(mode) {
   if (mode === 'online') return ui.openLobby();
   if (mode === 'match' || mode === 'ranked') {
-    if (Rank.unlocked()) return ui.openMatching(mode);
+    if (Rank.unlocked()) return mode === 'ranked' && Cloud.on() && !Cloud.account() ? ui.login() : ui.openMatching(mode); // 티어는 아이디에 적는다
     ui.toast('단계 모드를 모두 깨면 열립니다', 'warn');
     return ui.showScreen('menu', 'trial');
   }
@@ -166,25 +166,6 @@ function restart() {
   ui.toast('방장에게 다시 하기를 요청했습니다');
 }
 
-const CODE_NEWS = 'shadows-code-news'; // 계정이 새로 생겨 복구 코드를 알려야 한다는 표시. 창을 닫았다 켜도 남는다
-/** 이 브라우저에 적어 두는 표시: on 이 없으면 켜져 있는지 돌려준다 */
-function note(k, on) {
-  try {
-    if (on === undefined) return !!localStorage.getItem(k);
-    if (on) localStorage.setItem(k, '1');
-    else localStorage.removeItem(k);
-  } catch {
-    /* 저장 공간을 못 쓰는 환경 */
-  }
-  return false;
-}
-/** 지킬 기록이 생긴 뒤에, 매칭이나 결과 창을 가리지 않게 홈이 보일 때 한 번만 알린다 */
-function tellCode() {
-  if (!note(CODE_NEWS) || !(Rank.profile().history.length || Rank.profile().trial) || !ui.homeFree()) return;
-  note(CODE_NEWS, false);
-  ui.toast('기록을 서버에 저장했습니다. 다른 컴퓨터에서 이어 하려면 설정에서 복구 코드를 확인하세요', 'good');
-}
-
 /** 홈으로. tab = 홈의 어느 화면을 펼칠지 */
 function toMenu(tab = 'main') {
   if (rankedOpen()) settle(false, true); // 경쟁전 도중에 나가면 패배
@@ -195,7 +176,6 @@ function toMenu(tab = 'main') {
   view = { viewer: null, locked: true };
   ui.closeOverlays();
   ui.showScreen('menu', tab);
-  tellCode();
 }
 
 async function beginSetup(p) {
@@ -492,7 +472,6 @@ async function sendResult(ranked, win, left) {
   }
   await Cloud.save().catch(() => {}); // 전적은 다음에 켤 때 다시 올린다
   ui.refreshHome();
-  tellCode();
 }
 
 // -- 온라인 대전 -----------------------------------
@@ -1073,14 +1052,15 @@ const abandoned = Cloud.on() ? null : Rank.settleAbandoned();
 ui.showScreen('menu');
 if (abandoned) tellAbandoned(abandoned);
 // 서버에 저장된 기록을 가져온다. 연결이 안 되면 이 브라우저의 기록으로 계속한다
-Cloud.whenNew(() => (note(CODE_NEWS, true), tellCode()));
+Cloud.whenGone(() => ui.loginGone());
 Cloud.start()
   .then((change) => {
     ui.refreshHome();
     if (change) tellAbandoned(change);
   })
   .catch(() => {})
-  .then(() => friends.start());
+  .then(() => (ui.friendsChanged(), friends.start()));
+ui.homeReady.catch(() => {}).then(() => ui.greet());
 /** 시작 로고가 끝난 뒤에 알린다. 그사이 게임을 시작했으면 짧게만 */
 async function tellAbandoned(change) {
   await ui.homeReady.catch(() => {});

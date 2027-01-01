@@ -109,6 +109,7 @@ static void monkey(std::mt19937 &r) {
     }
     for (const ElP &k : e.kids) go(*k);
   };
+  if (El *q = $("[data-app=\"quit\"]")) q->hide(true); // 끝내기를 누르면 시험이 거기서 끝난다
   Ui::settle(), go(*Ui::doc.body);
   const int what = roll(100);
   const auto spot = [&](double &x, double &y) { if (can.empty() || roll(6) == 0) { x = roll((int)Ui::doc.w), y = roll((int)Ui::doc.h); return; } const Ui::Rect q = can[(size_t)roll((int)can.size())]->rect(); x = q.x + q.w * (0.1 + 0.8 * roll(100) / 100), y = q.y + q.h * (0.1 + 0.8 * roll(100) / 100); };

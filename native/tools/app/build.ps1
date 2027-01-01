@@ -50,6 +50,7 @@ $pak = Join-Path $made 'game.pak'; $seal = Join-Path $made 'seal.hpp'; $line = "
 if (!(Test-Path $seal) -or [IO.File]::ReadAllText($seal) -ne $line) { [IO.File]::WriteAllText($seal, $line, $utf) }
 node (Join-Path $native 'tools\build.mjs') game | Select-Object -Last 1
 if ($LASTEXITCODE) { throw '게임을 컴파일하지 못했습니다' }
+if (![Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $made 'SHADOWS.exe'))).Contains((& $hash $pak))) { throw '꾸러미의 지문이 게임에 들어 있지 않습니다' }
 Copy-Item (Join-Path $made 'SHADOWS.exe'), $pak $out -Force
 $exe = Join-Path $out 'SHADOWS.exe'; $pak = Join-Path $out 'game.pak'; $papers = Join-Path $native 'licenses.txt'
 
@@ -63,7 +64,7 @@ $parts = @("/resource:$exe,app.exe", "/resource:$pak,game.pak", "/resource:$pape
 & $csc '/nologo' '/target:winexe' '/platform:x64' '/optimize+' '/codepage:65001' "/win32icon:$ico" "/win32manifest:$(Join-Path $here 'app.manifest')" '/r:System.Windows.Forms.dll' '/r:System.Drawing.dll' '/r:Microsoft.CSharp.dll' "/out:$setup" $parts $info (Join-Path $here 'setup.cs')
 if ($LASTEXITCODE) { throw '설치 파일을 만들지 못했습니다' }
 
-# 게임과 웹의 받기 창이 보는 목록. 파일은 깃허브의 릴리스(v버전)에 올리고, 이 목록은 public\app.json 에 넣어 공개한다
+# 게임과 SHADOW.net 이 보는 목록. 파일은 깃허브의 릴리스(v버전)에 올리고, 이 목록은 public\app.json 에 넣어 공개한다
 $from = "https://github.com/gunhe7/seven-shadows/releases/download/v$version"
 $file = { param($f) "    { `"name`": `"$(Split-Path $f -Leaf)`", `"url`": `"$from/$(Split-Path $f -Leaf)`", `"size`": $((Get-Item $f).Length), `"sha256`": `"$(& $hash $f)`" }" }
 $notes = ($news | ForEach-Object { '    "' + $_.Replace('\', '\\').Replace('"', '\"') + '"' }) -join ",`n"

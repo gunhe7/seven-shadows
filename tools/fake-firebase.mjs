@@ -80,18 +80,28 @@ export function startFake(port = 0) {
     if (down) return no(503, 'UNAVAILABLE');
     const q = body ? JSON.parse(body) : null;
     const url = decodeURIComponent(req.url.split('?')[0]);
-    const open = (uid) => ({ localId: uid, user_id: uid, idToken: `t:${uid}`, id_token: `t:${uid}`, refreshToken: `r:${uid}`, refresh_token: `r:${uid}`, expiresIn: '3600', expires_in: '3600' });
+    const verOf = (uid) => [...users.values()].find((u) => u.uid === uid)?.ver ?? 0; // 비밀번호를 바꾸면 전에 연 로그인은 풀린다
+    const open = (uid) => ({ localId: uid, user_id: uid, idToken: `t:${uid}`, id_token: `t:${uid}`, refreshToken: `r:${uid}:${verOf(uid)}`, refresh_token: `r:${uid}:${verOf(uid)}`, expiresIn: '3600', expires_in: '3600' });
     if (url.endsWith('accounts:signUp')) {
       if (users.has(q.email)) return no(400, 'EMAIL_EXISTS');
       const uid = `u${Math.random().toString(36).slice(2, 14).padEnd(16, 'x')}${users.size}`;
-      users.set(q.email, { uid, password: q.password });
+      users.set(q.email, { uid, password: q.password, ver: 0 });
       return send(200, open(uid));
     }
     if (url.endsWith('accounts:signInWithPassword')) {
       const u = users.get(q.email);
       return u && u.password === q.password ? send(200, open(u.uid)) : no(400, 'INVALID_LOGIN_CREDENTIALS');
     }
-    if (url.endsWith('/token')) return send(200, open(q.refresh_token.slice(2)));
+    if (url.endsWith('accounts:update')) {
+      const u = [...users.values()].find((x) => `t:${x.uid}` === q.idToken);
+      if (!u) return no(400, 'INVALID_ID_TOKEN');
+      if (q.password) (u.password = q.password), u.ver++;
+      return send(200, open(u.uid));
+    }
+    if (url.endsWith('/token')) {
+      const [, uid, ver] = q.refresh_token.split(':');
+      return Number(ver) === verOf(uid) ? send(200, open(uid)) : no(400, 'TOKEN_EXPIRED');
+    }
     const uid = /^Bearer t:(.+)$/.exec(req.headers.authorization || '')?.[1] || null;
     const root = '/databases/(default)/documents';
     const rest = url.slice(url.indexOf(root) + root.length);

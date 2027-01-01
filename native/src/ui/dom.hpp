@@ -315,6 +315,7 @@ extern bool awake; // 움직이는 것이 있는지
 struct Metrics { double asc, desc, xh = 0; }; // xh: 소문자 x 의 키
 Metrics metrics(const Flow &f);
 std::shared_ptr<const Shaped> shape(const Flow &f, string_view s);
+std::shared_ptr<const Shaped> written(const El &e); // 글 칸에 쓴 글. 비밀번호 칸이면 글자마다 같은 너비의 점
 struct Em { double up, down; }; // 글자 한 칸의 위와 아래 (canvas 의 textBaseline)
 Em emOf(const Flow &f);
 double widthOf(const Shaped &s);

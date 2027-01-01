@@ -86,7 +86,7 @@ export const HOME_HTML = (soundIcon) => /* html */ `
         <button class="lb-tab" data-open-rules><span class="ft">게임 방법</span></button>
       </nav>
       <div class="lb-tools">
-        ${NATIVE ? '' : WINDOWS ? `<button class="v-btn fp lb-get" data-install title="윈도우용 프로그램 받기">${ICONS.download()}<span class="ft">윈도우용 받기</span></button>` : `<button class="v-round fp v-install" data-install title="앱 설치">${ICONS.download()}</button>`}
+        ${NATIVE || WINDOWS ? '' : `<button class="v-round fp v-install" data-install title="앱 설치">${ICONS.download()}</button>`}
         <button class="v-round fp" data-sound title="소리 켜기/끄기">${soundIcon}</button>
         <button class="v-round fp" data-open-settings title="설정">${ICONS.gear()}</button>
         ${NATIVE ? `<button class="v-round fp" data-app="quit" title="게임 끝내기">${ICON.power}</button>` : ''}
@@ -175,7 +175,7 @@ function rankedHTML(p) {
     <li>${ICON.shield}<b>강등 보호</b><small>0%에서 한 번은 버텨 줍니다</small></li>
     <li>${ICON.exit}<b>나가면 패배</b><small>도중에 나가면 진 것으로 칩니다</small></li>
   </ul>
-  <p class="rk-note low">${Cloud.on() ? '티어와 전적은 서버에 저장됩니다. 다른 컴퓨터에서는 설정의 복구 코드로 이어집니다.' : `티어와 전적은 ${HERE}에만 저장됩니다.`} 상대는 티어와 관계없이 먼저 만난 사람과 이어집니다.</p>
+  <p class="rk-note low">${Cloud.on() ? '티어와 전적은 SHADOW 아이디에 저장되어 다른 컴퓨터에서도 이어집니다.' : `티어와 전적은 ${HERE}에만 저장됩니다.`} 상대는 티어와 관계없이 먼저 만난 사람과 이어집니다.</p>
 </div>`;
 }
 

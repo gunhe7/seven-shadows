@@ -1,11 +1,10 @@
-// 윈도우 프로그램 (native/). 웹에서는 프로그램을 받는 창을, 프로그램 안에서는 새 버전 창과 전체 화면, 끝내기를 맡는다.
+// 윈도우 프로그램 (native/) 안에서 새 버전 창과 전체 화면, 끝내기를 맡는다. 처음 설치하는 일은 SHADOW.net 앱이 한다.
 // 프로그램 쪽의 일은 globalThis.nativeApp 이 한다 (native/src/app/app.cpp)
 export const NATIVE = !!import.meta.env.NATIVE;
 export const WINDOWS = !NATIVE && /Windows/.test(navigator.userAgent);
 /** 이름, 전적을 적어 두는 곳을 부르는 말 */
 export const HERE = NATIVE ? '이 컴퓨터' : '이 브라우저';
 
-const SETUP = 'https://github.com/gunhe7/seven-shadows/releases/latest/download/SHADOWS-Setup.exe'; // 늘 가장 새 릴리스의 설치 파일
 const LOOK_MS = 30 * 60000; // 켜 둔 동안 새 버전을 다시 묻는 간격
 const mega = (b) => `${(b / 1048576).toFixed(b < 10485760 ? 1 : 0)}MB`;
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -26,18 +25,7 @@ export const APP_HTML = NATIVE
       `<div class="app-bar hidden" id="appBar"><i></i><span></span></div><p id="appSay" role="status"></p>
       <div class="app-btns"><button class="btn primary" data-app="take"></button><button class="btn" data-app="later">나중에</button></div>`,
     )
-  : sheet(
-      'appSheet',
-      '윈도우용 SHADOWS',
-      `<p class="app-lead">브라우저 없이 바탕화면에서 바로 켜는 프로그램입니다. 새 버전이 나오면 게임 안에서 받습니다.</p>
-      <ol class="app-steps">
-        <li><i>1</i><span>받은 <b>SHADOWS-Setup.exe</b>를 엽니다.</span></li>
-        <li><i>2</i><span>'Windows의 PC 보호' 창이 뜨면 <b>추가 정보</b>를 누르고 <b>실행</b>을 누릅니다. 널리 알려지지 않은 프로그램에 뜨는 창입니다.</span></li>
-        <li><i>3</i><span><b>설치</b>를 누르면 바탕화면에 아이콘이 생기고 게임이 켜집니다.</span></li>
-      </ol>
-      <div class="app-carry"><span>여기서 하던 이름, 티어, 전적은 프로그램의 설정에 <b>복구 코드</b>를 넣으면 이어집니다.</span><button class="btn" data-app="code">코드 보기</button></div>`,
-      `<div class="app-btns"><a class="btn primary" id="appGet" href="${SETUP}" download>다운로드</a></div>`,
-    );
+  : '';
 
 /** 설정 창에 더하는 줄 (프로그램에서만) */
 export const APP_SETTINGS = NATIVE
@@ -49,23 +37,8 @@ export const APP_SETTINGS = NATIVE
 export function createApp(root, on) {
   const $ = (s) => root.querySelector(s);
   const box = $('#appSheet');
-  const close = () => box.classList.add('hidden');
+  const close = () => box?.classList.add('hidden');
   const app = globalThis.nativeApp;
-
-  // -- 웹: 받는 창 ------------------------------
-  let sized = false;
-  async function offer() {
-    box.classList.remove('hidden');
-    if (sized) return;
-    sized = true;
-    try {
-      const r = await fetch(new URL(`${import.meta.env.BASE_URL}app.json`, document.baseURI).href, { cache: 'no-store' });
-      const j = await r.json();
-      $('#appGet').innerHTML = `다운로드<small>버전 ${esc(j.version)}, ${mega(j.setup)}</small>`;
-    } catch {
-      sized = false; // 크기를 모를 뿐 받을 수는 있다
-    }
-  }
 
   // -- 프로그램: 새 버전 ------------------------
   let news = null;
@@ -142,14 +115,12 @@ export function createApp(root, on) {
     setTimeout(() => look(false), 3000);
     setInterval(() => !news && look(false), LOOK_MS);
   }
-  box.addEventListener('click', (e) => e.target === box && !taking && close());
+  box?.addEventListener('click', (e) => e.target === box && !taking && close());
 
   return {
-    offer,
     close: () => taking || close(),
     press(what) {
       if (what === 'close') return close();
-      if (what === 'code') return close(), on.settings(true);
       if (what === 'look') return look(true);
       if (what === 'take') return take();
       if (what === 'later') return taking ? ((stopped = true), app.halt()) : close();

@@ -16,6 +16,9 @@ Later<bool> save(string url, std::wstring to, string sha256, std::shared_ptr<Flo
 /** 파일의 해시. 없으면 빈 글 */
 Later<string> hash(std::wstring path);
 
+/** 새 가닥에서 일을 맡긴다. 받는 것은 WinHTTP 의 이음. 프로그램이 끝나는 중이면 거짓 */
+bool work(std::function<void(void *)> f);
+
 struct Socket {
   std::function<void()> opened, closed; // closed 는 한 번만, 내가 닫으면 부르지 않는다
   std::function<void(const string &)> text;

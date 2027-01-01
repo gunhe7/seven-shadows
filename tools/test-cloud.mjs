@@ -22,7 +22,16 @@ if (!isMainThread) {
     profile: () => Rank.profile(),
     setProfile: (p) => Rank.saveProfile(Rank.sanitize(p)),
     uid: () => Cloud.account()?.uid,
-    code: () => Cloud.showCode(),
+    account: () => Cloud.account(),
+    /** 아이디 없이 하던 사람: 무작위 값으로 연 계정만 있다. 진짜 서버에서도 쓰고 지울 수 있게 아이디는 만들지 않는다 */
+    guest: async () => {
+      const code = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
+      const sha = async (s) => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))).toString('hex');
+      const r = await (await fetch(`${HOST.auth}/accounts:signUp?key=${workerData.key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: `${(await sha(`shadows-id:${code}`)).slice(0, 24)}@players.shadows.invalid`, password: (await sha(`shadows-key:${code}`)).slice(0, 48), returnSecureToken: true }) })).json();
+      mem.set('shadows-account', JSON.stringify({ uid: r.localId, code, refresh: r.refreshToken }));
+    },
+    /** 다른 기기의 계정을 그대로 옮겨 온다 */
+    be: (a) => void mem.set('shadows-account', JSON.stringify(a)),
     name: (n) => Rank.setName(n),
     record: (r) => Rank.record(r),
     /** 규칙을 어기는 요청을 그대로 보내 본다. 응답 번호를 돌려준다 */
@@ -35,7 +44,7 @@ if (!isMainThread) {
     bye: async () => (await fetch(`${HOST.auth}/accounts:delete?key=${workerData.key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: (await bearer()).slice(7) }) })).status,
     memory: () => [...mem],
   };
-  for (const k of ['save', 'start', 'restore', 'prepare', 'open', 'openBot', 'confirm', 'drop', 'finish', 'myTag', 'findByTag', 'links', 'askLink', 'acceptLink', 'cutLink']) ops[k] = Cloud[k];
+  for (const k of ['save', 'rename', 'start', 'signIn', 'signUp', 'signOut', 'findId', 'prepare', 'open', 'openBot', 'confirm', 'drop', 'finish', 'myTag', 'findByTag', 'links', 'askLink', 'acceptLink', 'cutLink']) ops[k] = Cloud[k];
   parentPort.on('message', async ({ id, op, args }) => {
     try {
       parentPort.postMessage({ id, value: await ops[op](...args) });
@@ -95,6 +104,7 @@ if (!isMainThread) {
   const [A, B] = await Promise.all([device(), device()]);
   await A.name('방장');
   await B.name('손님');
+  await Promise.all([A.guest(), B.guest()]);
   /** 경기를 열고 둘 다 들어간다 */
   const begin = async (a = A, b = B) => {
     await Promise.all([a.prepare(), b.prepare()]);
@@ -115,23 +125,89 @@ if (!isMainThread) {
     return now;
   };
 
-  await test('자동 계정, 복구 코드, 이름과 전적 저장', async () => {
+  await test('이름과 전적 저장, 같은 계정을 쓰는 다른 기기', async () => {
     await A.record({ mode: 'ai', win: true, turns: 12 });
     await A.save();
     await B.save();
-    const code = await A.code();
-    assert.match(code, /^([A-Z2-9]{4}-){3}[A-Z2-9]{4}$/);
     const C = await device();
     await C.name('새기기');
-    await assert.rejects(C.restore('ABCD'), type('code'));
-    await assert.rejects(C.restore('ABCD-EFGH-JKLM-NPQR'), type('code'));
-    await C.restore(code.toLowerCase());
+    await C.be(await A.account());
+    await C.start();
     const p = await C.profile();
     assert.equal(p.name, '방장');
     assert.equal(p.history.length, 1);
     assert.equal(await C.uid(), await A.uid());
-    if (F) assert.ok(![...F.users.keys(), ...[...F.docs.values()].map((d) => JSON.stringify(d))].some((x) => x.includes(code.replaceAll('-', ''))), '서버에는 코드가 남지 않는다');
   });
+
+  if (F)
+    await test('켤 때 인터넷이 없었으면 지어낸 이름은 올리지 않고, 바꾼 이름만 올린다', async () => {
+      const named = async () => F.docs.get(`players/${await A.uid()}`).name;
+      const [C, D] = await Promise.all([device(), device()]);
+      for (const x of [C, D]) await x.be(await A.account());
+      F.offline(true);
+      await assert.rejects(C.start(), type('offline'));
+      assert.match((await C.profile()).name, /^그림자\d{4}$/);
+      await D.name('바꾼이');
+      await assert.rejects(D.rename(), type('offline'));
+      F.offline(false);
+      await C.record({ mode: 'ai', win: true, turns: 3, at: 1735600000001 });
+      await C.save();
+      assert.deepEqual([await named(), (await C.profile()).name], ['방장', '방장']);
+      await D.save();
+      assert.deepEqual([await named(), (await D.profile()).name], ['바꾼이', '바꾼이']);
+      await D.name('방장');
+      await D.rename();
+      assert.equal(await named(), '방장');
+    });
+
+  if (F)
+    await test('SHADOW 아이디: 가입, 로그인, 로그아웃, 옛 기록에 아이디 붙이기', async () => {
+      const [X, Y, G, H] = await Promise.all([device(), device(), device(), device()]);
+      // 로그인하지 않으면 서버에 아무것도 만들지 않는다
+      await X.name('새사람');
+      await X.record({ mode: 'ai', win: true, turns: 9 });
+      const users = F.users.size;
+      assert.equal(await X.start(), null);
+      await X.save();
+      assert.equal(F.users.size, users);
+      await assert.rejects(X.prepare(), type('nobody'));
+      await assert.rejects(X.signUp('ab', 'password-1'), type('id'));
+      await X.signUp('New_One', 'password-1');
+      assert.equal((await X.account()).id, 'new_one');
+      assert.equal((await X.profile()).name, '새사람');
+      assert.match(await X.myTag(), /^[1-9]\d{4,6}$/);
+      await X.save();
+      // 다른 기기
+      await assert.rejects(Y.signIn('new_one', 'password-2'), type('login'));
+      await assert.rejects(Y.signIn('nobody_here', 'password-1'), type('login'));
+      await assert.rejects(Y.signUp('new_one', 'password-2'), type('taken'));
+      await Y.signIn(' NEW_one ', 'password-1');
+      assert.equal(await Y.uid(), await X.uid());
+      assert.deepEqual([(await Y.profile()).name, (await Y.profile()).history.length], ['새사람', 1]);
+      // 로그아웃하면 기기에는 아무것도 남지 않는다
+      await Y.signOut();
+      assert.equal(await Y.uid(), undefined);
+      assert.equal((await Y.profile()).history.length, 0);
+      assert.notEqual((await Y.profile()).name, '새사람');
+      await Y.signIn('new_one', 'password-1');
+      assert.equal(await Y.uid(), await X.uid());
+      // 아이디 없이 하던 사람은 같은 기록에 아이디가 붙는다
+      await G.name('옛사람');
+      await G.guest();
+      await G.start();
+      const before = await G.account();
+      assert.equal(await G.findId(), false);
+      await G.signUp('old_one', 'password-3');
+      assert.equal(await G.uid(), before.uid);
+      // 같은 옛 기록을 쓰는 다른 기기는 그 아이디를 따르고, 다른 아이디를 또 만들 수 없다
+      await H.be(before);
+      await H.start();
+      await assert.rejects(H.signUp('old_two', 'password-3'), type('linked'));
+      assert.equal(await H.findId(), true);
+      assert.equal((await H.account()).id, 'old_one');
+      const kept = [...[...F.docs.values()].map((d) => JSON.stringify(d)), ...[...F.users].map((u) => JSON.stringify(u))];
+      for (const secret of [(await X.account()).code, before.code, 'password-1', 'password-3']) assert.ok(!kept.some((x) => x.includes(secret)), '서버에는 비밀번호도 계정을 여는 값도 남지 않는다');
+    });
 
   await test('고유 코드: 하나씩만, 서로 다르게, 바꾸거나 빼앗을 수 없다', async () => {
     const [a, b] = [await A.uid(), await B.uid()];
@@ -175,6 +251,7 @@ if (!isMainThread) {
     await refused(A.raw([up(`links/${id}`, { ok: { booleanValue: false } })]), '친구를 요청으로 되돌리기');
 
     const C = await device();
+    await C.guest();
     await C.save();
     const c = await C.uid();
     const W = (x, y) => ({ arrayValue: { values: [S(x), S(y)] } });
@@ -220,6 +297,7 @@ if (!isMainThread) {
   await test('AI 와 둔 경쟁전: 배치부터 골드까지 혼자 적고, 도중에 나가면 패배', async () => {
     const D = await device();
     await D.name('홀로');
+    await D.guest();
     const solo = async (win) => {
       await D.prepare();
       await D.openBot();
@@ -353,7 +431,8 @@ if (!isMainThread) {
     assert.equal(await A.finish(true, true), 'done');
     assert.equal((await A.profile()).wins, a0.wins + 1);
     const again = await device(); // 창을 닫았다가 같은 계정으로 다시 켠다
-    await again.restore(await B.code());
+    await again.be(await B.account());
+    await again.start();
     const p = await again.profile();
     assert.equal(p.losses, b0.losses + 1);
     await B.prepare();

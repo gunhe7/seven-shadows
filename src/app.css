@@ -5,18 +5,10 @@
 .app-sheet .sheet-body { padding-top: 18px; padding-bottom: 6px; }
 .app-sheet h4 { margin: 0 0 4px; font-family: var(--serif); font-weight: 800; font-size: 22px; color: #ffe2a4; }
 .app-lead { margin: 0 0 14px; font-size: 14px; line-height: 1.65; color: #cfc5e4; word-break: keep-all; }
-.app-steps, .app-notes { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
-.app-steps li { display: flex; align-items: flex-start; gap: 12px; font-size: 14px; line-height: 1.6; color: #e6def4; word-break: keep-all; }
-.app-steps li i { flex: none; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: linear-gradient(180deg, #6b4fc8, #35207a); box-shadow: inset 0 0 0 1px #d9b26a, 0 2px 5px rgba(0, 0, 0, 0.5); font-family: var(--serif); font-style: normal; font-weight: 800; font-size: 13px; line-height: 1; color: #ffe9bd; }
-.app-steps li span { flex: 1; min-width: 0; }
-.app-steps b { color: #ffe2a4; }
+.app-notes { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
 .app-notes li { position: relative; padding-left: 20px; font-size: 14px; line-height: 1.6; color: #e6def4; word-break: keep-all; }
 .app-notes li::before { content: ''; position: absolute; left: 3px; top: 8px; width: 7px; height: 7px; transform: rotate(45deg); background: linear-gradient(135deg, #ffe9ae, #b97f35); box-shadow: 0 0 6px rgba(255, 205, 120, 0.5); }
 .app-notes:empty { display: none; }
-.app-carry { display: flex; align-items: center; gap: 14px; margin-top: 16px; padding: 12px 14px; border-radius: 4px; background: rgba(8, 5, 20, 0.55); box-shadow: inset 0 0 0 1px rgba(214, 178, 112, 0.22); font-size: 13px; line-height: 1.55; color: #bdb2d4; word-break: keep-all; }
-.app-carry span { flex: 1; min-width: 0; }
-.app-carry b { color: #ffe2a4; }
-.app-carry .btn { flex: none; min-width: 104px; }
 .app-foot { flex: none; padding: 14px 24px 20px; }
 .app-foot p { margin: 0 0 10px; font-size: 13px; text-align: center; color: #bdb2d4; }
 .app-foot p:empty { display: none; }
@@ -34,5 +26,3 @@
 .set-app .btn { flex: none; min-width: 124px; white-space: nowrap; }
 
 /* 홈 위쪽 띠의 받기 단추 */
-.v-home .lb-get { width: auto; height: calc(var(--top) * 0.58); margin: 0; padding: 0 22px; display: inline-flex; align-items: center; justify-content: center; gap: 9px; font-size: clamp(13px, 1vw, 16px); white-space: nowrap; }
-.v-home .lb-get .ic { position: static; width: 18px; height: 18px; }

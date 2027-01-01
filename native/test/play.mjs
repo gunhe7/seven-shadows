@@ -20,15 +20,18 @@ export function png(raw) {
 }
 /** store 로 시작하는 줄들을 모은다 */
 export const stored = (lines) => Object.fromEntries(lines.filter((l) => l.startsWith('store ')).map((l) => l.match(/^store (\S+) (.*)$/).slice(1)));
+/** 계정을 따로 적지 않은 시험에 넣는, 이미 로그인해 둔 사람. 서버에는 없는 사람이라 인터넷이 끊긴 것과 같다 */
+export const someone = (kept, cloud) => { if (!cloud && !('shadows-account' in kept)) kept['shadows-account'] = JSON.stringify({ uid: 'tester0000', code: 'TESTTESTTESTTEST', refresh: 'x', id: 'tester' }); return kept; };
 /** lines 를 시키고 { log, err, code } 를 준다. 찍은 것은 dir 에 이름.png 로 남는다 */
 export async function play(lines, dir, { size = '1920x1080', sec = 60, env = {}, name = 'run' } = {}) {
   fs.mkdirSync(dir, { recursive: true });
   const shots = [];
-  const kept = stored(lines), text = lines.filter((l) => !l.startsWith('store ')).map((l) => l.replace(/^((?:keep|fill) .* \| )(\S+)$/, (_, q, n) => q + path.join(dir, n + '.word'))).map((l) => l.replace(/^(shot|pages|wav) (\S+)$/, (_, op, n) => { if (op === 'shot') shots.push(n); return `${op} ${path.join(dir, n)}${op === 'wav' ? '.wav' : ''}`; }));
+  const kept = someone(stored(lines), env.SHADOWS_CLOUD), text = lines.filter((l) => !l.startsWith('store ')).map((l) => l.replace(/^((?:keep|fill) .* \| )(\S+)$/, (_, q, n) => q + path.join(dir, n + '.word'))).map((l) => l.replace(/^(shot|pages|wav) (\S+)$/, (_, op, n) => { if (op === 'shot') shots.push(n); return `${op} ${path.join(dir, n)}${op === 'wav' ? '.wav' : ''}`; }));
   const file = path.join(dir, `${name}.run`), log = path.join(dir, `${name}.log`), data = path.join(dir, `${name}-save.json`);
   fs.writeFileSync(file, [...text, 'quit'].join('\n'));
   if (!env.SHADOWS_DATA) fs.rmSync(data, { force: true }), Object.keys(kept).length && fs.writeFileSync(data, JSON.stringify(kept));
-  const p = spawn(path.join(OUT, 'play.exe'), [], { env: { ...process.env, SHADOWS_TEST: '1', SHADOWS_DRIVE: file, SHADOWS_LOG: log, SHADOWS_SIZE: size, SHADOWS_DATA: data, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  // 가짜 서버를 주지 않으면 아무도 없는 문으로 보낸다. 시험이 진짜 기록 서버에 닿지 않게
+  const p = spawn(path.join(OUT, 'play.exe'), [], { env: { ...process.env, SHADOWS_TEST: '1', SHADOWS_DRIVE: file, SHADOWS_LOG: log, SHADOWS_SIZE: size, SHADOWS_DATA: data, SHADOWS_CLOUD: process.env.SHADOWS_CLOUD || '9', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let err = '';
   p.stderr.on('data', (b) => (err += b)), p.stdout.on('data', (b) => (err += b));
   const late = setTimeout(() => ((err += '\n시간이 다 되어 껐다'), p.kill()), sec * 1000);

@@ -1,13 +1,14 @@
 // 서버 저장: Firebase 의 로그인(Identity Toolkit)과 Firestore 를 주소로 바로 부른다 (SDK 없음, DOM 없음).
 //
-// 계정: 가입 화면이 없다. 무작위 복구 코드 하나를 만들고, 그 코드에서 계산한 값으로 계정을 연다.
-//       서버에는 코드 자체도, 이메일 같은 개인정보도 보내지 않는다. 다른 기기에서는 코드만 넣으면 이어진다.
-// 고유 코드: 계정마다 하나뿐인 숫자. 남에게 알려 주는 코드이고, 비밀인 복구 코드와는 아무 관계가 없다. 친구 화면은 friends.js.
+// 계정: 게임 계정은 무작위 값(code) 하나에서 계산한 이름과 암호로 연다. 그 값은 SHADOW 아이디로 로그인할 때 받는다 (아래 'SHADOW 아이디').
+//       서버에는 비밀번호도, 그 값도, 이메일 같은 개인정보도 보내지 않는다. 로그인하지 않아도 경쟁전과 친구 말고는 모두 할 수 있다.
+// 고유 코드: 계정마다 하나뿐인 숫자. 남에게 알려 주는 코드이다. 친구 화면은 friends.js.
 // 점수: 서버 규칙(firebase/firestore.rules)이 검사한다. 두 사람이 함께 경기를 열고(open, confirm),
 //       끝나면 각자 승패를 적은 뒤(finish) 자기 점수를 옮긴다. 이긴 사람은 상대가 인정하거나 30초가 지나야 옮길 수 있다.
 //       AI 와 두는 판(openBot)은 확인해 줄 상대가 없어 혼자 열고 혼자 적는다. 그래서 서버는 골드까지만 받아 준다.
 import { CLOUD } from './cloud-config.js';
 import * as Rank from './rank.js';
+import { vault } from './vault.js';
 
 let cfg = CLOUD;
 if (import.meta.env?.DEV) {
@@ -24,7 +25,8 @@ export const configure = (c) => ((cfg = c), (me = null), (server = null), (job =
 /** 서버를 쓰도록 설정돼 있는지. 아니면 예전처럼 이 브라우저에만 저장한다 */
 export const on = () => !!cfg;
 
-const KEY = 'shadows-account'; // { uid, code, refresh, tag }
+const KEY = 'shadows-account'; // { uid, code, refresh, tag, id: SHADOW 아이디, login: 그 아이디로 로그인한 표 }
+const LEFT = 'shadows-accounts-left'; // 아이디 없이 하다가 다른 아이디로 로그인했을 때, 그때까지의 계정
 const RESULT = 'shadows-result'; // { id, win, left } 서버에 아직 다 적지 못한 경쟁전 결과
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 헷갈리는 0/O, 1/I 제외
 const CODE_LEN = 16;
@@ -50,18 +52,17 @@ const store = {
   },
 };
 
-let me = null; // { uid, code, refresh, tag, token, until }
+let me = null; // { uid, code, refresh, tag, id, login, token, until }
 let server = null; // 서버에 있는 내 점수 (마지막으로 읽거나 쓴 값)
 let job = null; // 아직 끝나지 않은 결과 정산
 export const account = () => (me ||= store.get());
-let born = () => {};
-/** 계정이 처음 만들어졌을 때 알려 줄 곳 */
-export const whenNew = (fn) => (born = fn);
+/** 그 계정의 SHADOW 아이디. 로그인하지 않았거나 아이디 없이 하던 사람이면 '' */
+export const id = () => account()?.id || '';
+let onGone = () => {};
+/** 다른 곳에서 비밀번호가 바뀌어 로그인이 풀렸을 때 알려 줄 곳 */
+export const whenGone = (fn) => (onGone = fn);
 /** 지난 경쟁전 결과를 아직 서버와 맞추는 중인지 */
 export const settling = () => !!job;
-/** 네 글자씩 끊어 읽기 쉽게 */
-export const showCode = () => (account()?.code || '').replace(/(.{4})(?=.)/g, '$1-');
-export const cleanCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 // -- 통신 -----------------------------------
 async function call(url, body, headers = {}) {
@@ -78,6 +79,7 @@ async function call(url, body, headers = {}) {
   const data = await res.json().catch(() => ({}));
   if (res.ok) return data;
   const text = data.error?.message || String(res.status);
+  if (/TOO_MANY_ATTEMPTS/.test(text)) throw fail('many', text);
   if (res.status === 403) throw fail('denied', text);
   if (res.status === 404) throw fail('missing', text);
   if (res.status === 409 || res.status === 412) throw fail('conflict', text);
@@ -86,34 +88,36 @@ async function call(url, body, headers = {}) {
 }
 
 const hex = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
-const keep = () => store.set({ uid: me.uid, code: me.code, refresh: me.refresh, tag: me.tag });
+const random = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => ALPHABET[b % ALPHABET.length]).join('');
+const keep = () => store.set({ uid: me.uid, code: me.code, refresh: me.refresh, tag: me.tag, id: me.id, login: me.login });
 /** 코드 -> 계정 이름과 암호 (되돌릴 수 없는 값이라 서버는 코드를 알 수 없다) */
 async function keysOf(code) {
   return { email: `${(await hex(`shadows-id:${code}`)).slice(0, 24)}@players.shadows.invalid`, password: (await hex(`shadows-key:${code}`)).slice(0, 48) };
 }
 function signed(code, d) {
   const uid = d.localId || d.user_id;
-  const was = account();
-  me = { uid, code, tag: was?.uid === uid ? was.tag : undefined, refresh: d.refreshToken || d.refresh_token, token: d.idToken || d.id_token, until: Date.now() + (Number(d.expiresIn || d.expires_in) - 120) * 1000 };
+  const was = account()?.uid === uid ? account() : {};
+  me = { uid, code, tag: was.tag, id: was.id, login: was.login, refresh: d.refreshToken || d.refresh_token, token: d.idToken || d.id_token, until: Date.now() + (Number(d.expiresIn || d.expires_in) - 120) * 1000 };
   keep();
   return me;
 }
-const signIn = async (code) => signed(code, await call(`${cfg.hosts?.auth || HOSTS.auth}/accounts:signInWithPassword?key=${cfg.key}`, { ...(await keysOf(code)), returnSecureToken: true }));
-async function signUp() {
-  const code = Array.from(crypto.getRandomValues(new Uint8Array(CODE_LEN)), (b) => ALPHABET[b % ALPHABET.length]).join('');
-  return signed(code, await call(`${cfg.hosts?.auth || HOSTS.auth}/accounts:signUp?key=${cfg.key}`, { ...(await keysOf(code)), returnSecureToken: true }));
-}
+const url = (host, rest) => `${cfg.hosts?.[host] || HOSTS[host]}/${rest}?key=${cfg.key}`;
+const enter = async (keys) => call(url('auth', 'accounts:signInWithPassword'), { ...keys, returnSecureToken: true });
+const create = async (keys) => call(url('auth', 'accounts:signUp'), { ...keys, returnSecureToken: true });
+const renew = async (refresh) => call(url('token', 'token'), { grant_type: 'refresh_token', refresh_token: refresh });
 async function token() {
   const a = account();
   if (!a) throw fail('nobody');
   if (a.token && Date.now() < a.until) return a.token;
+  let d;
   try {
-    const d = await call(`${cfg.hosts?.token || HOSTS.token}/token?key=${cfg.key}`, { grant_type: 'refresh_token', refresh_token: a.refresh });
-    return signed(a.code, d).token;
+    d = await renew(a.refresh);
   } catch (e) {
     if (e.type !== 'bad') throw e;
-    return (await signIn(a.code)).token; // 오래된 로그인은 코드로 다시 연다
+    d = await enter(await keysOf(a.code)); // 오래된 로그인은 처음부터 다시 연다
   }
+  if (me?.uid !== a.uid) throw fail('nobody'); // 그사이 로그아웃했다
+  return signed(a.code, d).token;
 }
 
 // -- 문서 읽고 쓰기 --------------------------
@@ -175,45 +179,51 @@ async function claimTag() {
 /** 두 곳의 전적을 시각 순서로 합친다 */
 const merge = (a, b) => [...new Map([...b, ...a].map((h) => [`${h.at}|${h.mode}`, h])).values()].sort((x, y) => y.at - x.at);
 
-/** 계정을 (없으면 만들어) 열고 서버의 기록을 가져온다 */
+/** 로그인한 계정을 열고 서버의 기록을 가져온다. 처음 쓰는 계정이면 기록을 만든다 */
 async function ensure() {
   if (server) return;
-  const isNew = !account();
-  if (isNew) await signUp();
+  if (!account()) throw fail('nobody');
+  const own = me.uid;
+  await alive();
   let doc;
+  let kept = [];
   try {
-    if (isNew) throw fail('missing');
-    doc = await read(`players/${me.uid}`);
+    doc = await read(`players/${own}`);
+    kept = await readLog(own);
   } catch (e) {
     if (e.type !== 'missing') throw e;
     doc = asDoc();
-    await commit(put(`players/${me.uid}`, doc, { now: ['made'], isNew: true }));
+    await commit(put(`players/${own}`, doc, { now: ['made'], isNew: true }));
   }
+  if (me?.uid !== own) throw fail('nobody'); // 그사이 로그아웃했거나 다른 아이디로 들어왔다
   const old = Rank.profile().history;
   adopt(doc);
-  const kept = isNew ? [] : await readLog(me.uid);
   Rank.saveProfile(Rank.sanitize({ ...Rank.profile(), history: merge(old, kept), trial: Math.max(Rank.profile().trial, trialIn(kept)) }));
   if (!server.tag) await claimTag().catch(() => {}); // 코드가 없어도 게임은 할 수 있다. 다음에 다시 받는다
+  if (me?.uid !== own) throw fail('nobody');
   if (server.tag !== me.tag) (me.tag = server.tag), keep();
-  if (isNew) born();
 }
 let opening = null;
 const ready = () => (opening ||= ensure().finally(() => (opening = null)));
 
 let savedLog = '';
 let saving = null;
+let renamed = false; // 이름을 바꿨는데 아직 서버에 올리지 못했다
+/** 이름을 바꿨을 때 서버에도 올린다 */
+export const rename = () => ((renamed = true), save());
 /** 이름과 최근 전적을 올린다. 실패하면 다음에 다시 올린다 */
 export async function save() {
-  if (!on()) return;
+  if (!on() || !account()) return;
   if (saving) return void (await saving.catch(() => 0), await save());
   saving = (async () => {
-    const mine = Rank.profile().name;
+    const mine = renamed || server ? Rank.profile().name : ''; // 서버의 이름을 받기 전이면 지금 이름은 지어낸 것일 수 있다
     await ready();
-    if (mine !== server.name) {
+    if (mine && mine !== server.name) {
       await commit(put(`players/${me.uid}`, { name: mine }));
       server.name = mine;
       Rank.saveProfile({ ...Rank.profile(), name: mine });
     }
+    if (mine === Rank.profile().name) renamed = false; // 올리는 사이 또 바꿨으면 다음 차례에 올린다
     const log = JSON.stringify(withTrial(Rank.profile()));
     if (log === savedLog) return;
     // 처음이면 만들고, 있으면 덮어쓴다
@@ -227,35 +237,183 @@ export async function save() {
   }
 }
 
-/** 게임을 켰을 때: 계정을 (없으면 만들어) 열고 기록을 맞춘다. 지난번에 끝내지 않은 경기가 있으면 패배로 적고 바뀐 내용을 돌려준다 */
+/** 게임을 켰을 때: 로그인해 둔 계정을 열고 기록을 맞춘다. 지난번에 끝내지 않은 경기가 있으면 패배로 적고 바뀐 내용을 돌려준다 */
 export async function start() {
-  if (!on()) return null;
+  if (!on() || !account()) return null;
   await ready();
   const gone = await resume();
   save().catch(() => {});
   return gone;
 }
 
-/** 다른 기기의 복구 코드로 바꾼다. 이 브라우저의 기록은 그 계정의 기록으로 바뀐다 */
-export async function restore(raw) {
-  const code = cleanCode(raw);
-  if (code.length !== CODE_LEN) throw fail('code');
-  const before = account();
-  if (before?.code === code) return;
-  if (job) throw fail('busy');
+// -- SHADOW 아이디 ---------------------------
+// 아이디와 비밀번호 하나로 SHADOW.net 과 두 게임이 같은 계정을 연다 (shadow-net/src/cloud.js 와 같은 계산).
+//   로그인 계정  아이디에서 만든 이름, 비밀번호에서 만든 암호(auth).  logs/{나} = 비밀번호에서 만든 열쇠(key)로 봉한 code
+//   되찾는 계정  code 에서 만든 이름과 암호.  logs/{나} = code 로 봉한 { id, auth }. 비밀번호를 다시 정할 때 SHADOW.net 이 읽는다
+const ROUNDS = 600000;
+export const ID = /^[a-z][a-z0-9_]{3,15}$/;
+export const cleanId = (s) => String(s || '').replace(/\s+/g, '').toLowerCase();
+const mail = async (salt, v) => `${(await hex(`${salt}:${v}`)).slice(0, 24)}@players.shadows.invalid`;
+const loginKeys = async (who, auth) => ({ email: await mail('shadow-net-id', who), password: auth });
+const backKeys = async (code) => ({ email: await mail('shadow-net-back-id', code), password: (await hex(`shadow-net-back-key:${code}`)).slice(0, 48) });
+const backBox = (code) => hex(`shadow-net-back-box:${code}`);
+const label = (who) => `shadow-net-vault:${who}`;
+const derive = async (who, word) => vault.derive(word, await hex(`shadow-net-salt:${who}`), ROUNDS);
+const sealed = async (who, key, code) => vault.seal(key, JSON.stringify({ code }), label(who));
+async function unsealed(who, key, box) {
+  const s = box ? await vault.unseal(key, box, label(who)) : null;
+  return s ? JSON.parse(s).code : '';
+}
+/** 잠깐 연 계정의 글 (logs/{나}) */
+const noteAt = (d) => `${root()}/logs/${d.localId}`;
+async function note(d) {
   try {
-    await signIn(code);
+    return JSON.parse(plain(await call(`${cfg.hosts?.db || HOSTS.db}/${noteAt(d)}`, null, { Authorization: `Bearer ${d.idToken}` })).log);
   } catch (e) {
-    throw e.type === 'bad' ? fail('code') : e;
+    if (e.type === 'missing' || e instanceof SyntaxError) return null;
+    throw e;
   }
-  server = null;
-  savedLog = '';
-  Rank.saveProfile({ ...Rank.fresh(), name: Rank.profile().name, trial: Rank.profile().trial }); // 여기서 깬 단계는 그대로 둔다
+}
+const keepNote = (d, o) => call(`${cfg.hosts?.db || HOSTS.db}/${root()}:commit`, { writes: [{ update: { name: noteAt(d), fields: { log: enc(JSON.stringify(o)) } } }] }, { Authorization: `Bearer ${d.idToken}` });
+/** 이 기록으로 만든 아이디. 없으면 '' */
+async function idOf(code) {
+  let r;
+  try {
+    r = await enter(await backKeys(code));
+  } catch (e) {
+    if (e.type === 'bad') return '';
+    throw e;
+  }
+  const n = await note(r);
+  const s = n ? await vault.unseal(await backBox(code), n.box, 'shadow-net-back') : null;
+  return s ? JSON.parse(s).id : '';
+}
+/** 되찾는 계정에 아이디를 적고, 로그인 계정에 다 됐다고 적는다 */
+async function settleId(who, code, d, login) {
+  const keys = await backKeys(code);
+  let r;
+  try {
+    r = await enter(keys);
+  } catch (e) {
+    if (e.type !== 'bad') throw e;
+    r = await create(keys);
+  }
+  await keepNote(r, { v: 1, box: await vault.seal(await backBox(code), JSON.stringify({ id: who, auth: d.auth, next: '' }), 'shadow-net-back') });
+  await keepNote(login, { v: 1, box: await sealed(who, d.key, code), back: true });
+}
+/** 이 값으로 여는 게임 계정으로 들어온다. 없으면 만든다 */
+async function take(code, who, login) {
+  if (account()?.code !== code) {
+    if (job) throw fail('busy');
+    if (opening) await opening.catch(() => {});
+    const keys = await keysOf(code);
+    let d;
+    try {
+      d = await enter(keys);
+    } catch (e) {
+      if (e.type !== 'bad') throw e;
+      d = await create(keys);
+    }
+    const was = account();
+    if (was) {
+      // 아이디 없이 하던 기록은 이 컴퓨터에 따로 남겨 둔다. 여기서 깬 단계는 그대로 쓴다
+      if (!was.id) store.set([...(store.get(LEFT) || []), { uid: was.uid, code: was.code, refresh: was.refresh, tag: was.tag }], LEFT);
+      Rank.saveProfile({ ...Rank.fresh(), name: Rank.profile().name, trial: was.id ? 0 : Rank.profile().trial });
+    }
+    server = null;
+    savedLog = '';
+    renamed = false;
+    signed(code, d);
+  }
+  Object.assign(me, { id: who, login });
+  keep();
   await ready();
   await resume();
+  save().catch(() => {});
 }
-/** 코드를 보려고 계정을 먼저 만든다 */
-export const makeAccount = () => ready();
+export async function signIn(raw, word) {
+  const who = cleanId(raw);
+  if (!ID.test(who)) throw fail('login');
+  const d = await derive(who, word);
+  let login;
+  try {
+    login = await enter(await loginKeys(who, d.auth));
+  } catch (e) {
+    throw e.type === 'bad' ? fail('login') : e;
+  }
+  const n = await note(login);
+  if (!n) throw fail('half');
+  const code = (await unsealed(who, d.key, n.box)) || (await unsealed(who, d.key, n.old));
+  if (!code) throw fail('broken');
+  await take(code, who, login.refreshToken);
+  if (!n.back || n.old) settleId(who, code, d, login).catch(() => {}); // 지난번에 다 적지 못한 것을 마저 적는다
+}
+/** 새 아이디. 아이디 없이 하던 기록이 있으면 그 기록에 붙이고, 없으면 새 기록을 만든다 */
+export async function signUp(raw, word) {
+  const who = cleanId(raw);
+  if (!ID.test(who)) throw fail('id');
+  const had = !!account() && !id();
+  let code = had ? me.code : random(CODE_LEN);
+  const was = had ? await idOf(code) : '';
+  if (was && was !== who) throw Object.assign(fail('linked'), { id: was });
+  const d = await derive(who, word);
+  const keys = await loginKeys(who, d.auth);
+  let login;
+  try {
+    login = await create(keys);
+  } catch (e) {
+    if (e.type !== 'bad') throw e;
+    try {
+      login = await enter(keys); // 내가 만들다 만 아이디면 이어서 마무리한다
+    } catch (x) {
+      throw x.type === 'bad' ? fail('taken') : x;
+    }
+    const n = await note(login);
+    const kept = n ? (await unsealed(who, d.key, n.box)) || (await unsealed(who, d.key, n.old)) : '';
+    if (n && (!kept || (had && kept !== code))) throw fail('taken');
+    if (kept) code = kept; // 금고까지 만들고 끊겼다. 비밀번호가 맞으니 그 기록의 주인이다
+  }
+  await keepNote(login, { v: 1, box: await sealed(who, d.key, code), back: false });
+  await take(code, who, login.refreshToken);
+  await settleId(who, code, d, login).catch(() => {}); // 못 적었으면 다음에 로그인할 때 적는다
+}
+/** 아이디 없이 하던 기록으로 SHADOW.net 에서 이미 아이디를 만들었으면 그 아이디를 따른다. 아이디가 없으면 false */
+export async function findId() {
+  const { code } = account();
+  const who = await idOf(code);
+  if (!who || account()?.code !== code) return false;
+  me.id = who;
+  keep();
+  return true;
+}
+/** 다른 곳에서 비밀번호가 바뀌었는지 본다. 바뀌었으면 로그인을 푼다 */
+async function alive() {
+  const { login } = me;
+  if (!login) return;
+  let d = null;
+  try {
+    d = await renew(login);
+  } catch (e) {
+    if (e.type !== 'bad') throw e;
+    if (!/TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_NOT_FOUND|USER_DISABLED/.test(e.message) || me?.login !== login) return;
+    signOut();
+    onGone();
+    throw fail('nobody');
+  }
+  if (me?.login !== login || !d.refresh_token || d.refresh_token === login) return;
+  me.login = d.refresh_token;
+  keep();
+}
+/** 로그아웃: 이 컴퓨터에 적어 둔 이름, 티어, 전적도 지운다. 모두 서버에 있다 */
+export function signOut() {
+  me = null;
+  server = null;
+  savedLog = '';
+  renamed = false;
+  store.set(null);
+  Rank.saveProfile(Rank.fresh());
+  Rank.reload();
+}
 
 // -- 고유 코드와 친구 ------------------------
 /** 내 고유 코드 (숫자만). 아직 못 받았으면 '' */
@@ -299,7 +457,7 @@ export async function links() {
 export async function askLink(uid) {
   await ready();
   const who = [me.uid, uid].sort();
-  const key = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => ALPHABET[b % ALPHABET.length]).join('');
+  const key = random(32);
   await commit(put(`links/${who.join('_')}`, { who, from: me.uid, ok: false, key }, { now: ['at'], isNew: true }));
 }
 export const acceptLink = (id) => commit(put(`links/${id}`, { ok: true }));
@@ -325,7 +483,7 @@ export async function prepare() {
   if (server.open) throw fail('busy');
 }
 const BOT = 'ai'; // AI 와 둔 경기의 상대 자리에 적는 이름
-const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(20)), (b) => ALPHABET[b % ALPHABET.length]).join('');
+const newId = () => random(20);
 const known = (d) => ({ uid: d.uid, name: Rank.cleanName(d.name) || '상대', points: d.points, rating: d.hidden });
 
 /** 방장: 경기를 연다. 상대의 이름과 점수는 상대가 보낸 말이 아니라 서버에서 읽는다 */
@@ -468,8 +626,22 @@ export function errorText(e) {
   switch (e?.type) {
     case 'offline':
       return '기록 서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.';
-    case 'code':
-      return '맞는 기록이 없습니다. 코드를 다시 확인하세요.';
+    case 'many':
+      return '너무 여러 번 시도했습니다. 몇 분 뒤에 다시 시도하세요.';
+    case 'nobody':
+      return 'SHADOW 아이디로 로그인해 주세요.';
+    case 'login':
+      return '아이디나 비밀번호가 맞지 않습니다.';
+    case 'half':
+      return '만들다 만 아이디입니다. 새 아이디에서 같은 아이디와 비밀번호를 넣으면 이어집니다.';
+    case 'broken':
+      return '이 아이디에 저장된 기록을 열지 못했습니다. SHADOW.net에서 비밀번호를 다시 정해 주세요.';
+    case 'id':
+      return '아이디는 영문 소문자로 시작하는 4~16자입니다. 숫자와 밑줄도 쓸 수 있습니다.';
+    case 'taken':
+      return '이미 있는 아이디입니다. 다른 아이디를 넣어 주세요.';
+    case 'linked':
+      return `이 기록은 이미 아이디 ${e.id}에 이어져 있습니다. 그 아이디로 로그인하세요.`;
     case 'tag':
       return '그 코드를 쓰는 사람이 없습니다. 숫자를 다시 확인하세요.';
     case 'busy':

@@ -1055,12 +1055,13 @@ struct Painter {
     const Style &st = empty && e.anon && e.anon->now ? *e.anon->now : *e.now;
     string say = empty ? e.attr("placeholder") : e.value;
     if (!empty && st.f.upper == 1) for (char &q : say) if (q >= 'a' && q <= 'z') q -= 32;
-    if (!empty && type == "password") say = string(say.size(), '*');
-    const auto run = shape(st.f, say);
+    const bool secret = !empty && type == "password";
+    const auto run = secret ? written(e) : shape(st.f, say);
     double x = in.x + (st.f.align == 1 ? std::max(0.0, (in.w - run->w) / 2) : 0) - e.scroll;
     pushClip({in.x, p.y, in.w, e.h}, NONE);
     if (e.focus && !empty && doc.pickA != doc.pickB) { const auto to = [&](int b) { double v = run->w; for (const auto &[i, q] : run->stops) if ((int)i >= b) { v = q; break; } return b <= 0 ? 0 : v; }; const double a = to(std::min(doc.pickA, doc.pickB)), z = to(std::max(doc.pickA, doc.pickB)); c->FillRectangle(box({x + a, p.y + e.flowBase - e.f().fs, z - a, e.f().fs * 1.3}), of(css("rgba(120, 160, 255, .55)"))); }
-    if (!say.empty()) words(run, st, x, p.y + e.flowBase, nullptr);
+    if (secret) { const float r = st.f.fs * 0.17f, step = st.f.fs * 0.72f, y = (float)(p.y + e.flowBase - st.f.fs * 0.33); const auto ink = of(st.l.color); for (size_t i = 0; i < e.value.size(); i++) c->FillEllipse({{(float)x + step * ((float)i + 0.45f), y}, r, r}, ink); }
+    else if (!say.empty()) words(run, st, x, p.y + e.flowBase, nullptr);
     if (e.focus && doc.blink) { double v = 0; if (!empty) { v = run->w; for (const auto &[i, q] : run->stops) if ((int)i >= doc.pickB) { v = q; break; } } c->FillRectangle(box({dot(x + v), p.y + e.flowBase - e.f().fs * 0.95, 1, e.f().fs * 1.2}), of(e.l().color)); }
     popClip(NONE);
   }

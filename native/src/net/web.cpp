@@ -27,7 +27,7 @@ static std::wstring wide(const string &s) {
   return w;
 }
 /** 새 가닥에서 f 를 한다. 게임이 끝나는 중이면 아무것도 하지 않는다 */
-static bool work(std::function<void(HINTERNET)> f) {
+bool work(std::function<void(HINTERNET)> f) {
   std::lock_guard<std::mutex> l(gate);
   if (over) return false;
   if (!root) {

@@ -193,7 +193,7 @@ double startOf(const El &e, const Shaped &s) { const Rect in = innerOf(e); retur
 double caretX(const Shaped &s, int at) { for (const auto &[i, x] : s.stops) if ((int)i >= at) return x; return s.w; }
 int nearest(const El &e, double x) {
   if (e.value.empty()) return 0;
-  const auto s = shape(e.f(), e.value);
+  const auto s = written(e);
   x -= startOf(e, *s);
   int best = (int)e.value.size();
   double d = std::fabs(s->w - x);
@@ -202,7 +202,7 @@ int nearest(const El &e, double x) {
 }
 void showCaret(El &e) { // 글자 막대가 칸 밖으로 나가면 글을 민다
   doc.blink = true;
-  const auto s = shape(e.f(), e.value);
+  const auto s = written(e);
   const double w = innerOf(e).w, x = caretX(*s, doc.pickB);
   if (s->w <= w) e.scroll = 0; else e.scroll = clampd(e.scroll, std::max(0.0, x - w + 2), std::min(x, s->w - w + 2));
   e.paint();
@@ -220,12 +220,14 @@ void slide(El &e, double x) { // 막대를 끈다
   fire(&e, ev);
 }
 bool texty(const El &e) { return e.edit || (e.tag == "input" && e.attr("type") != "range" && e.attr("type") != "checkbox"); }
+bool plain(const El &e) { return e.attr("type") == "password" || e.hasAttr("data-plain"); }
 size_t units(string_view s) { size_t n = 0; for (size_t i = 0; i < s.size();) n += decode(s, i) >= 0x10000 ? 2 : 1; return n; }
 void insert(El &e, const string &s, bool making) { // 고른 곳을 s 로 바꾼다
   int a = std::min(doc.pickA, doc.pickB), b = std::max(doc.pickA, doc.pickB);
   if (made.a >= 0) a = made.a, b = made.b;
   a = std::min<int>(a, (int)e.value.size()), b = std::min<int>(b, (int)e.value.size());
   string put = s;
+  if (plain(e)) std::erase_if(put, [](char c) { return c <= 32 || c > 126; }); // 아이디와 비밀번호에는 영문과 숫자, 기호만
   if (const int cap = atoi(e.attr("maxlength").c_str()); cap > 0) while (!put.empty() && units(e.value) - units(string_view(e.value).substr(a, b - a)) + units(put) > (size_t)cap) { size_t i = put.size() - 1; while (i && ((u8)put[i] & 0xC0) == 0x80) i--; put.resize(i); }
   e.value = e.value.substr(0, a) + put + e.value.substr(b);
   if (e.edit) e.say(e.value), settle();
@@ -374,10 +376,11 @@ bool dragging() { return M.dragging; }
 
 // ------------------------------------------------ 글 넣기
 bool writing() { return doc.focus && texty(*doc.focus); }
+bool hangul() { return writing() && !plain(*doc.focus); }
 bool caret(double &x, double &y, double &h) {
   if (!writing()) return false;
   const El &e = *doc.focus;
-  const auto s = shape(e.f(), e.value);
+  const auto s = written(e);
   const Rect in = innerOf(e);
   x = startOf(e, *s) + caretX(*s, doc.pickB), y = in.y, h = in.h;
   return true;

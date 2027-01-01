@@ -137,6 +137,14 @@ int decode(string_view s, size_t &i) {
   for (int k = 0; k < n && i < s.size(); k++) v = v << 6 | (s[i++] & 63);
   return v;
 }
+std::shared_ptr<const Shaped> written(const El &e) {
+  if (e.attr("type") != "password") return shape(e.f(), e.value);
+  auto s = std::make_shared<Shaped>();
+  const float step = e.f().fs * 0.72f;
+  for (size_t i = 0; i < e.value.size(); i++) s->stops.emplace_back((u32)i, step * (float)i);
+  s->w = step * (double)e.value.size();
+  return s;
+}
 Em emOf(const Flow &f) { const double t = Text::first(f.family, f.weight).top; return {t * f.fs, (1 - t) * f.fs}; }
 Metrics metrics(const Flow &f) { const Text::Face &a = Text::first(f.family, f.weight); return {jround(a.up * f.fs), jround(a.down * f.fs), a.xh * f.fs}; }
 

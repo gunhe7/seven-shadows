@@ -238,7 +238,7 @@ export function createFriends({ state, onChange, onAsk, onAccepted, onMessage })
   let starting = null;
   /** 내 코드를 받고 친구를 찾기 시작한다. 이미 하고 있으면 아무 일도 없다 */
   function start() {
-    if (me || !Cloud.on()) return Promise.resolve();
+    if (me || !Cloud.on() || !Cloud.account()) return Promise.resolve(); // 친구는 로그인한 사람만
     return (starting ||= (async () => {
       try {
         await Cloud.ensureTag();
@@ -255,7 +255,7 @@ export function createFriends({ state, onChange, onAsk, onAccepted, onMessage })
       }
     })());
   }
-  /** 다른 기록을 불러왔다: 그 계정의 친구로 바꾼다 */
+  /** 다른 계정이 되었거나 로그아웃했다: 그 계정의 친구로 바꾼다 */
   function restart() {
     me = '';
     clearTimeout(plugTimer);
@@ -264,6 +264,7 @@ export function createFriends({ state, onChange, onAsk, onAccepted, onMessage })
     peer = null;
     rows = [];
     cards = new Map();
+    trouble = null;
     loaded = false;
     backoff = 4000;
     onChange();
