@@ -1,0 +1,13 @@
+{
+  "version": "1.2.0",
+  "setup": 77452800,
+  "notes": [
+    "이제 게임은 SHADOW.net에서 켭니다. 바탕 화면의 아이콘을 누르면 SHADOW.net이 이 게임의 화면으로 열립니다",
+    "SHADOW.net에는 SHADOW 아이디로 로그인합니다. 아이디가 없으면 그 자리에서 만들고, 이 컴퓨터에서 하던 기록을 이어 갈 수 있습니다",
+    "SHADOW.net이 없으면 홈페이지에서 받아 설치하세요"
+  ],
+  "files": [
+    { "name": "SHADOWS.exe", "url": "https://github.com/gunhe7/seven-shadows/releases/download/v1.2.0/SHADOWS.exe", "size": 22141952, "sha256": "36510c43d6ad538785b89def626c47242e501b591aff43d633d39bce8fc37d10" },
+    { "name": "game.pak", "url": "https://github.com/gunhe7/seven-shadows/releases/download/v1.2.0/game.pak", "size": 54037540, "sha256": "6090a4bebcff0a7172edd9fb1f250c58538427aefa4bf69aaa76c093203aca0b" }
+  ]
+}

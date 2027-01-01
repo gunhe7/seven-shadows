@@ -4,6 +4,8 @@
 말은 두건 쓴 그림자 실루엣(SVG)으로 그리고, 본체는 금빛 눈과 테두리로 표시됩니다.
 
 ## 실행
+공개하는 게임은 윈도우 프로그램 하나다(아래 '윈도우 프로그램'). 브라우저 판은 공개하지 않고, 프로그램의 원본인 `src/`를 고치고 시험할 때 이 컴퓨터에서만 연다.
+
 가장 간단한 방법: 폴더에서 **`게임 실행.bat`** 더블클릭 -> 브라우저가 자동으로 열림.
 (`index.html`을 직접 더블클릭하면 빈 화면이 나옵니다. Vite 서버를 거쳐야 실행됩니다.)
 
@@ -179,7 +181,7 @@ node tools/simulate.mjs 300     # 헤드리스 AI vs AI 회귀/밸런스 테스�
 ## 서버 저장 (Firebase)
 - **개발 서버(`npm run dev`)는 진짜 서버를 쓰지 않는다.** 시험하다가 가짜 계정이 쌓이지 않게 하려는 것이다. 친구나 저장을 시험하려면 `node tools/fake-firebase.mjs`를 켜고, 거기에 나온 설정을 브라우저의 localStorage `shadows-cloud-dev`에 넣는다.
 - `src/cloud-config.js`가 비어 있으면(null) 서버를 쓰지 않고 이 브라우저(localStorage)에만 저장한다. 프로젝트 주소를 적으면 이름, 티어, 최근 전적이 서버에 저장된다.
-- SHADOW 아이디와 비밀번호로 가입하고 로그인한다(`src/login.js`). 같은 아이디로 SHADOW.net과 Soul of Shadows에도 들어간다. 브라우저에서는 로그인하지 않아도 컴퓨터와 대전, 단계 모드, 빠른 대전, 방 코드 대전은 할 수 있고, 경쟁전과 친구는 로그인해야 한다. 윈도우 프로그램은 SHADOW.net에 로그인해야 켤 수 있다. 서버에는 비밀번호도 개인정보도 보내지 않는다(비밀번호에서 계산한 값만 보낸다). 비밀번호를 바꾸거나 다시 정하는 일은 SHADOW.net에서 한다.
+- SHADOW 아이디와 비밀번호로 가입하고 로그인한다(`src/login.js`). 같은 아이디로 SHADOW.net과 Soul of Shadows에도 들어간다. 게임은 SHADOW.net에 로그인해야 켤 수 있다. 서버에는 비밀번호도 개인정보도 보내지 않는다(비밀번호에서 계산한 값만 보낸다). 비밀번호를 바꾸거나 다시 정하는 일은 SHADOW.net에서 한다.
 - 아이디 없이 하던 사람은 기록이 그대로 이어지고, 켤 때 아이디를 만들라고 권한다. 만들면 같은 기록에 아이디가 붙는다.
 - 서버에서 도는 프로그램은 없다. `firebase/firestore.rules`가 저장 요청마다 점수 계산을 검사한다: 두 사람이 함께 연 경기의 결과로만 점수가 바뀌고, 이긴 사람은 상대가 패배를 적거나 30초 동안 말이 없어야 점수를 옮길 수 있다. 서로 이겼다고 하면 무효(다섯 번까지 쌓이고, 패배를 인정하면 하나씩 줄어든다)다.
 - AI와 둔 판은 확인해 줄 상대가 없어 이겼다고 적은 말을 그대로 믿는다. 그래서 규칙이 골드까지만 받아 준다.
@@ -266,11 +268,12 @@ native/       윈도우 프로그램 (아래 "윈도우 프로그램")
 - 라인 스캔: 구슬이 줄 위를 날며 빛의 막을 드리우고, 닿은 말과 판의 굴곡을 따라 빛줄기가 흐른 뒤 끝에서 줄 전체를 꿰뚫는 한 발을 쏜다 (`cine.hpp`).
 
 ## 배포 (GitHub Pages)
-- `vite.config.js`의 `base: './'`로 하위 경로(`https://<user>.github.io/<repo>/`)에서도 동작.
-- `npm run deploy` = 빌드 후 `dist`를 `gh-pages` 브랜치로 강제 푸시 (`tools/deploy.mjs`). 저장소 설정의 Pages 소스는 `gh-pages` 브랜치 루트.
+- 예전에 브라우저 게임이 있던 https://gunhe7.github.io/seven-shadows/ 는 SHADOW 홈페이지로 넘어간다. 올리는 것은 `docs/` 폴더뿐이다.
+- `npm run deploy` = `docs`를 `gh-pages` 브랜치로 강제 푸시 (`tools/deploy.mjs`). 저장소 설정의 Pages 소스는 `gh-pages` 브랜치 루트.
+- `docs/app.json`(새 버전 목록)과 `docs/manifest.webmanifest`(인터넷에 이어져 있는지 묻는 자리)는 설치된 게임과 SHADOW.net이 읽으므로 지우지 않는다. `docs/sw.js`는 예전에 브라우저로 하던 사람에게 저장된 게임을 치운다.
 
 ## 윈도우 프로그램 (native/)
-브라우저 엔진 없이 도는 C++ 프로그램이다. 게임 코드는 따로 쓰지 않는다. `src/`의 자바스크립트를 `native/tools/js2cpp.mjs`가 C++로 옮겨 컴파일하고, `cpp/`의 3D 엔진을 그대로 함께 컴파일한다. 그래서 **웹 게임을 고치면 프로그램에도 똑같이 들어간다.** 웹에서 하는 사람과 프로그램에서 하는 사람이 서로 만난다.
+브라우저 엔진 없이 도는 C++ 프로그램이다. 게임 코드는 따로 쓰지 않는다. `src/`의 자바스크립트를 `native/tools/js2cpp.mjs`가 C++로 옮겨 컴파일하고, `cpp/`의 3D 엔진을 그대로 함께 컴파일한다. 그래서 **`src/`를 고치면 프로그램에 그대로 들어간다.**
 - `native/src/js` 자바스크립트의 값과 기본 함수, `ui` HTML/CSS 엔진(Direct2D), `host` 문서, 그림판, WebGL2(OpenGL), 소리, 통신, `net` WebRTC와 PeerJS, 업데이트(`care.cpp`), `app` 창. 바깥 라이브러리는 쓰지 않는다.
 - 만들기: Zig 0.17. `node native/tools/pack.mjs`(그림, 글꼴, 소리를 `game.pak`에 담기), `node native/tools/build.mjs game`. 결과는 `native/build`에 생긴다(다른 곳에 두려면 `native/out.txt`에 폴더를 적는다).
 - 옮기지 못하는 문법: 느슨한 `==`, 라벨, `class`, 제너레이터, `this`. 새 CSS나 브라우저 기능을 썼으면 프로그램에서도 되는지 본다.
@@ -278,11 +281,11 @@ native/       윈도우 프로그램 (아래 "윈도우 프로그램")
 - 새 버전 내기:
   1. `native/src/net/care.cpp`의 `VERSION`을 올리고 `native/tools/app/news.txt`에 버전과 바뀐 점을 적는다(업데이트 창에 그대로 보인다).
   2. `powershell -ExecutionPolicy Bypass -File native/tools/app/build.ps1` -> `release` 폴더에 `SHADOWS-Setup.exe`, `SHADOWS.exe`, `game.pak`, `app.json`.
-  3. 시험한 바로 그 파일 셋을 깃허브 릴리스 `v버전`에 올린 **다음에** `app.json`을 `public/app.json`에 넣고 배포한다. 다시 지으면 지문이 달라지므로 시험한 것을 올린다.
+  3. 시험한 바로 그 파일 셋을 깃허브 릴리스 `v버전`에 올린 **다음에** `app.json`을 `docs/app.json`에 넣고 `npm run deploy`로 배포한다. 다시 지으면 지문이 달라지므로 시험한 것을 올린다.
 - 게임은 SHADOW.net에서만 켜진다(`native/src/app/pass.cpp`). 켜질 때 자신을 켠 프로그램이 `SHADOW.net.exe`인지 보고, 아니면 게임 대신 SHADOW.net을 이 게임의 쪽으로 연다. 게임 안에서 새 버전으로 바뀌며 스스로 다시 켤 때는 한 번만 쓸 수 있는 표를 넘긴다. 시험: `node native/test/pass.mjs`.
 - 내려받는 곳은 SHADOW.net 앱 하나다. 릴리스의 `SHADOWS.exe`, `game.pak`과 `app.json`은 SHADOW.net과 켜져 있는 게임이 받아 가므로 지우지 않는다.
 - 설치하면 `%LOCALAPPDATA%\Programs\SHADOWS`에 들어가고, 저장은 그 안의 `data/save.json`, 오류는 `data/error.txt`에 남는다. 브라우저로 받은 `SHADOWS-Setup.exe`는 서명이 없어 처음 열 때 'Windows의 PC 보호' 창이 뜬다.
-- 웹 게임과 프로그램은 같은 PeerJS 접두사를 쓴다. 온라인에서 주고받는 모양을 바꾸면 접두사도 바꾸고 둘을 함께 낸다.
+- 온라인에서 주고받는 모양을 바꾸면 PeerJS 접두사(`src/net.js`의 `PREFIX`)도 바꾼다. 옛 버전과는 만나지 않게 된다.
 
 ## 디자인
 - 다크 판타지 테마: `src/theme-dark.css` (기본 스타일 `src/style.css` 위를 덮어씀). 배경 그림은 `src/ui.js`의 `GOTHIC_BG` SVG.

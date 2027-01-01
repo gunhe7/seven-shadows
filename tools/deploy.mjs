@@ -1,7 +1,8 @@
-// GitHub Pages 배포: 빌드한 dist 폴더를 gh-pages 브랜치로 통째로 올린다.
+// GitHub Pages 배포: docs 폴더를 gh-pages 브랜치로 통째로 올린다. 브라우저에서 하는 게임은 올리지 않는다.
+// 설치된 게임과 SHADOW.net 이 app.json 과 manifest.webmanifest 를 읽으므로 둘은 꼭 있어야 한다.
 // 사용법: npm run deploy  (origin 원격 저장소가 있어야 함)
 import { execSync } from 'node:child_process';
-import { writeFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, rmSync } from 'node:fs';
 
 const run = (cmd, opts = {}) => execSync(cmd, { stdio: 'inherit', ...opts });
 const out = (cmd) => execSync(cmd).toString().trim();
@@ -11,11 +12,13 @@ const name = out('git config user.name');
 const email = out('git config user.email');
 const rev = out('git rev-parse --short HEAD');
 
-run('npx vite build --outDir dist --emptyOutDir');
-writeFileSync('dist/.nojekyll', ''); // 밑줄로 시작하는 파일도 그대로 서비스
+for (const f of ['.nojekyll', 'index.html', 'sw.js', 'manifest.webmanifest', 'app.json']) if (!existsSync(`docs/${f}`)) throw new Error(`docs/${f} 이 없습니다`);
+const list = JSON.parse(readFileSync('docs/app.json', 'utf8'));
+if (!/^\d+\.\d+\.\d+$/.test(list.version) || list.files?.length !== 2) throw new Error('docs/app.json 이 잘못되었습니다');
+rmSync('dist', { recursive: true, force: true });
+cpSync('docs', 'dist', { recursive: true });
 
 const opts = { cwd: 'dist' };
-rmSync('dist/.git', { recursive: true, force: true });
 run('git init -q -b gh-pages', opts);
 run(`git config user.name "${name}"`, opts);
 run(`git config user.email "${email}"`, opts);
