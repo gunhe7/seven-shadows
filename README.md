@@ -93,7 +93,8 @@ node tools/simulate.mjs 300     # 헤드리스 AI vs AI 회귀/밸런스 테스�
 ## 그림 에셋
 - `public/assets/wheel-obsidian.webp` - 게임 방법 창에서 3D 원판이 열리기 전에 잠깐 보이는 그림 원판. `tools/bake-wheel.html`이 돌/금 재질로 구운 그림이고, 구멍 자리는 처음 그림(`wheel.webp`)과 같다.
 - `public/assets/orbs-17.webp` - 구슬 17종 (2304 x 1152, 6 x 3칸). `tools/bake-orbs.html`이 C++ 렌더러로 굽는다. 화면의 작은 구슬은 두 번에 나눠 곱게 줄인 `orbs-17-s.webp`(한 칸 128px)를 쓰고, 큰 그림은 발동 카드와 주머니 장면에 쓴다. 순서는 `src/orbart.js`의 `ORB_ORDER`. (예전 그림 `orbs.webp`는 이제 쓰지 않는다)
-- `public/assets/logo.webp`, `logo-bar.webp`, `logo-full.webp` - 화면 곳곳의 SHADOWS 글자. 시작 로고와 같은 금속 글자를 `tools/bake-ui.html`이 굽는다.
+- `public/assets/logo.webp`, `logo-bar.webp` - 화면 곳곳의 SHADOWS 글자. 금속 글자를 `tools/bake-ui.html`이 굽는다.
+- `public/assets/intro-a.webp`, `intro-n.webp`, `intro-i.webp` - 시작 로고의 밑그림 세 장(은은한 빛, 법선과 거칠기, 글자와 깊이). 블렌더로 굽는다. `intro-still.webp`는 그래픽 장치를 쓸 수 없을 때 대신 보여 주는 정지 그림이다.
 - `public/assets/ui-*.webp` - 게임 위쪽의 판. `tools/bake-ui.html`이 C++ 렌더러로 굽는다. 위쪽 차례판(`ui-crest*`: 내 차례 금색 / 상대 차례 빨강 / 준비 보라), 이름표(`ui-tab`), 안내 띠(`ui-band`), 시간 막대(`ui-bar`)는 양 끝이 뾰족해 좌우만 나누는 3조각이다.
 - `public/assets/ui-reveal-blue / -red.webp` - 게임이 끝났을 때 본체 위에 뜨는 왕관 명패 (`tools/bake-ui.html`).
 - `public/assets/kit-*.webp` - 두께가 있는 화면 부품. `tools/bake-scene.html`의 `bakeKit`이 `tools/scene/kit.glsl`을 빛 추적으로 굽는다 (`await bakeKit('plates' | 'hex' | 'small' | 'hero' | 'trap')`). 앞에서 비스듬히 내려다본 모습이라 아래쪽에 옆면이 보인다.
@@ -136,9 +137,11 @@ node tools/simulate.mjs 300     # 헤드리스 AI vs AI 회귀/밸런스 테스�
 
 ## 시작 로고
 
-- 게임을 켜면 어둠 속에서 SHADOWS 로고가 드러난 뒤 홈으로 넘어간다. 아무 곳이나 누르거나 아무 키나 누르면 건너뛴다.
-- 그림은 `cpp/forge_shaders.hpp`의 `FG_INTRO`와 `cpp/forge.cpp`의 `intro`(시간 흐름), 순서는 `src/intro.js`, 소리는 `public/assets/intro.m4a`를 `src/sound.js`의 `introSound`가 효과음 크기로 튼다. 음악이 터지는 순간(1.67초)에 로고가 켜지도록 `src/intro.js`의 `HIT`, `SWELL`로 맞춘다.
-- 흰 화면이 번쩍이지 않도록 어둠은 `index.html`이 먼저 깐다. 움직임 줄이기 설정이나 WebGL2 가 없는 기기에서는 글자만 잠깐 보여 준다.
+- 게임을 켜면 안개 속에서 돌기둥 SHADOW 가 드러난 뒤 홈으로 넘어간다. SHADOW 홈페이지의 첫 화면과 같은 장면이고, Soul of Shadows 도 똑같은 것을 쓴다. 아무 곳이나 누르거나 아무 키나 누르면 건너뛴다.
+- 보랏빛 하나가 글자 뒤를 왼쪽에서부터 스쳐 와, 음악이 터지는 순간(1.67초) O 의 눈에서 금빛으로 터진다. 그 뒤로는 들리는 소리의 크기만큼 밝아지고, 음악이 다시 차오르는 4.2초에 한 번 더 밝아졌다가 꺼진다.
+- 그림과 시간 흐름은 `cpp/dawn.hpp`, 순서는 `src/intro.js`, 소리는 `public/assets/intro.m4a`를 `src/sound.js`의 `introSound`가 효과음 크기로 튼다. 음악을 바꾸면 `src/intro.js`의 `HIT`, `SWELL`과 `cpp/dawn.hpp`의 `LOUD`(50ms 마다 잰 소리 크기)를 다시 잰다.
+- 첫 장면을 어둠 속에서 미리 그려 보고, 한 장에 10ms 가 넘게 걸리는 그래픽카드에서는 해상도를 낮춘다.
+- 흰 화면이 번쩍이지 않도록 어둠은 `index.html`이 먼저 깐다. 움직임 줄이기 설정에서는 멈춘 장면을, WebGL2 가 없는 기기에서는 정지 그림을 잠깐 보여 준다.
 - 브라우저는 누르기 전 소리를 막을 수 있어, 그때는 로고가 소리 없이 지나간다. 설치한 앱에서는 대개 소리가 난다.
 
 ## 홈 화면

@@ -5,8 +5,9 @@
 import WASM_URL from './forge.wasm?url';
 import { glImports } from './glbridge.js';
 import { ORB_ART, ORB_ORDER } from './orbart.js';
+import { asset } from './icons.js';
 
-const KIND = { relief: 0, plate: 1, glow: 2, band: 3, coin: 4, orb: 5, intro: 6, logo: 7 };
+const KIND = { relief: 0, plate: 1, glow: 2, band: 3, coin: 4, orb: 5, logo: 6 };
 const GROUP = { fix: 0, front: 1, back: 2, behind: 3, slide: 4, band: 5, slab: 6, ring: 7 };
 const SCENE = { flat: 0, card: 1, coin: 2 };
 const MAT = { gold: 0, ivory: 1, ink: 2, metal: 3, glow: 4 };
@@ -39,13 +40,14 @@ async function start() {
   if (!gl) return null;
   let x = null;
   const memory = () => x.memory.buffer;
-  const { env } = glImports(gl, memory);
+  const { env, put } = glImports(gl, memory);
   const bytes = await (await fetch(WASM_URL)).arrayBuffer();
   const { instance } = await WebAssembly.instantiate(bytes, { env });
   x = instance.exports;
   x._initialize?.();
   x.init();
-  for (const k of ['intro', 'glow', 'relief', 'plate']) x.warm(KIND[k]);
+  x.dawn_warm(); // 시작 로고
+  for (const k of ['glow', 'relief', 'plate']) x.warm(KIND[k]);
   if (gl.isContextLost()) return null;
 
   // -- 마스크 -> 돋을새김 텍스처 (같은 글자는 다시 만들지 않는다) --
@@ -206,7 +208,7 @@ async function start() {
     c.closePath();
     c.fill();
   };
-  // -- SHADOWS 로고: 시작 로고와 같은 자료 --
+  // -- SHADOWS 로고 (홈의 제목과 게임 위쪽) --
   const LATIN = "800 100px Cinzel, 'Times New Roman', serif";
   const HAN = "800 100px 'Nanum Myeongjo', serif";
   const logoFonts = (ms = 2000) => Promise.race([Promise.all([document.fonts.load(LATIN, 'SHADOWS'), document.fonts.load(HAN, '섀도우즈')]).catch(() => 0), new Promise((r) => setTimeout(r, ms))]);
@@ -231,7 +233,7 @@ async function start() {
       c.restore();
       return total * q;
     };
-    const tex = relief(sub ? 'intro' : `logo${Math.round(wide)}`, w, h, k, fs * 0.075, 1, (c) => {
+    const tex = relief(sub ? 'title' : `logo${Math.round(wide)}`, w, h, k, fs * 0.075, 1, (c) => {
       const m = w / 2;
       row(c, LATIN, fs, 'SHADOWS', 0.05, m, base, lw);
       if (wide) {
@@ -380,18 +382,37 @@ async function start() {
   // ================================================================ 홈 화면
   const shown = (el) => !!el && el.getClientRects().length > 0;
   // ================================================================ 시작 로고
-  /** host 를 가득 채운 어둠에서 SHADOWS 가 드러난다. hit = 타격 순간(초), swell = 빛이 한 번 더 지나가는 순간(초), end = 사라지기 시작(초). skip = 건너뛰기 약속. 화면이 완전히 어두워지면 끝난다 */
+  /** 밑그림 세 장을 미리 받는다: 은은한 빛, 법선과 거칠기, 글자와 깊이 */
+  const intro = {
+    art: Promise.all(['intro-a.webp', 'intro-n.webp', 'intro-i.webp'].map(async (n) => {
+      const r = await fetch(asset(n));
+      if (!r.ok) throw new Error(`${r.status} ${n}`);
+      return createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+    })),
+  };
+  intro.art.catch(() => 0); // 못 받으면 api.intro 가 알린다
+  /** host 를 가득 채운 어둠에서 돌기둥 SHADOW 가 드러난다 (cpp/dawn.hpp). hit = 음악이 터지는 순간(초), swell = 다시 차오르는 꼭대기(초), end = 어두워지기 시작(초). skip = 건너뛰기 약속. 화면이 완전히 어두워지면 끝난다 */
   api.intro = async (host, { hit, swell, end, still = false, skip, onStart }) => {
-    await logoFonts();
+    const art = await intro.art;
+    gl.getExtension('EXT_color_buffer_float');
+    const ids = art.map((pic) => {
+      const t = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, pic);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+      pic.close();
+      return put(t);
+    });
+    x.dawn_art(...ids);
     const keep = detail;
-    let logo = null;
+    let fine = 1; // 첫 장면을 재 보고 무거우면 줄인다
     const layout = () => {
       const box = host.getBoundingClientRect();
-      center = null;
-      mount(host, box, 2.6e6);
-      x.begin(SCENE.flat, box.width, box.height, 0);
-      const lw = Math.min(box.width * 0.62, box.height * 1.3);
-      logo = logoMask(lw, K * 1.1);
+      mount(host, box, Math.min(box.width * box.height * devicePixelRatio ** 2, 3.7e6) * fine); // 화면의 점 그대로. 밑그림(2560x1440)보다 곱게는 그리지 않는다
     };
     layout();
     api.onDetail = layout;
@@ -399,12 +420,18 @@ async function start() {
     let quit = 0; // 건너뛴 순간 (초)
     let t0 = 0;
     skip.then(() => (quit = Math.max((performance.now() - t0) / 1000, 0.001)));
-    api.introAt = (t, dt, light = 1) => x.intro(t, dt, hit, swell, light, logo.tex, logo.hw, logo.hh, logo.k, logo.split, canvas.width, canvas.height); // 정지 화면 확인용
+    api.introAt = (t, light = 1) => x.dawn(t, hit, swell, light, canvas.width, canvas.height); // 정지 화면 확인용
     if (import.meta.env.DEV) window.__intro = api;
-    // 처음 그릴 때 그래픽 카드가 셰이더를 준비하느라 멈춘다. 시계를 켜기 전에 어둠 속에서 미리 겪는다
-    api.introAt(hit + 0.01, 0.02, 0);
-    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-    layout();
+    // 처음 그릴 때 그래픽 카드가 셰이더를 준비하느라 멈춘다. 시계를 켜기 전에 어둠 속에서 미리 겪고, 이어서 한 장 그리는 데 걸리는 시간을 잰다
+    const trial = () => {
+      const from = performance.now();
+      api.introAt(hit + 0.4, 0);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      return performance.now() - from;
+    };
+    trial();
+    const ms = Math.min(trial(), trial());
+    if (ms > 10) (fine = Math.max(10 / ms, 0.25)), layout();
     await new Promise((done) => {
       run((dt, now) => {
         if (!t0) {
@@ -415,13 +442,14 @@ async function start() {
         const t = (now - t0) / 1000;
         const out = quit ? (t - quit) / 0.28 : (t - end) / 0.6;
         const light = Math.min(1, Math.max(0, 1 - out));
-        still ? api.introAt(hit + 1.12, 0.016, light * Math.min(1, t / 0.5)) : api.introAt(t, dt, light);
+        still ? api.introAt(hit + 1.3, light * Math.min(1, t / 0.5)) : api.introAt(t, light);
         if (out >= 1) done();
       });
       skip.then(() => setTimeout(done, 700)); // 창이 가려져 그리기가 멈춰 있어도 넘어간다
     });
     window.removeEventListener('resize', layout);
     api.stop();
+    x.dawn_end();
     detail = keep;
   };
 

@@ -134,7 +134,7 @@ void main(){ float H=uA.y*max(uA.z,.001), y=vP.y, d=abs(y)-H; float x=vP.x/uA.x,
   float fw=max(fwidth(y),.3)*.6, e=1.-smoothstep(-fw,fw,d); c=tone(c); float gl=exp(-max(d,0.)/26.)*.30*uA.z; o=vec4(c*e*a*end+uTint*gl*(1.-e)*end,e*a*end)*uAlpha; }
 )";
 
-/** SHADOWS 로고의 금속: 시작 로고(FG_INTRO)와 홈 / 게임 위쪽의 로고(FG_LOGO)가 함께 쓴다. logo(p) = 그 자리의 돋을새김 자료 */
+/** SHADOWS 로고의 금속 (홈과 게임 위쪽). logo(p) = 그 자리의 돋을새김 자료 */
 #define LOGO_FN R"(
 /** 광낸 금에 비치는 것: 거의 검은 방에 조명 띠 몇 줄과 지평선. 어둠과 빛의 차이가 커야 금속으로 보인다. ro = 거칠기, a = 방이 도는 각 */
 vec3 studio(vec3 R,float ro,float a){
@@ -150,8 +150,8 @@ vec3 studio(vec3 R,float ro,float a){
 /** 모서리에서 터지는 네 갈래 반짝임 */
 float glint(vec2 q,float r){ q=abs(q)/r; return exp(-q.x*26.-q.y*2.6)+exp(-q.y*26.-q.x*2.6)+.9*exp(-dot(q,q)*34.); }
 const vec2 GLINTS[6]=vec2[6](vec2(-.772,.405),vec2(-.318,.44),vec2(-.10,.405),vec2(.215,.43),vec2(.700,.41),vec2(.845,.385)); // 반짝이는 자리 (로고 반크기 기준)
-/** 글자 한 점의 금. p = 화면 자리(솔질 결), lp = 로고 안 자리, turn = 비치는 방이 도는 각, flash = 타격의 번쩍임, s = 시작 로고 크기에 대한 배율(작게 그려도 모서리와 결의 비율이 같게). g = 고른 기울기(밖에서도 쓴다) */
-vec3 gilt(vec2 p,vec2 lp,vec4 t,float sd,float turn,float flash,float s,out vec2 g){ float stroke=539./s/2.745;
+/** 글자 한 점의 금. p = 화면 자리(솔질 결), lp = 로고 안 자리, turn = 비치는 방이 도는 각, s = 크게 그렸을 때에 대한 배율(작게 그려도 모서리와 결의 비율이 같게) */
+vec3 gilt(vec2 p,vec2 lp,vec4 t,float sd,float turn,float s){ float stroke=539./s/2.745; vec2 g;
   // 단면을 둥글게 깎아(가장자리는 가파르고 등줄기는 완만하게) 한 획 안에서도 비치는 것이 흐른다
   float wear=fbm(p*.16*s), sc=vnoise(p*s*vec2(.22,2.6))-.5, x=clamp(sd/(stroke*.0755),0.,1.); g=t.gb*.6; float gw=.6; p*=s; sd*=s;
   for(int i=0;i<12;i++){ float a=float(i)*2.3999632, r=uA.x*.0023*sqrt(float(i)+1.); vec2 b=r*vec2(cos(a),sin(a)); vec4 k=logo(p/s+b); float w=smoothstep(-.5,1.5,k.r/uA.z); g+=k.gb*w; gw+=w; } // 기울기 자료의 계단을 고른다
@@ -163,48 +163,15 @@ vec3 gilt(vec2 p,vec2 lp,vec4 t,float sd,float turn,float flash,float s,out vec2
   vec3 K=normalize(uKey-vW); m+=f0*vec3(1.2,1.05,.88)*max(dot(N,K),0.)*(.05+min(ggx(max(dot(N,normalize(K+V)),0.),max(ro*ro,.012))*.10,5.));
   float sw=(lp.x+lp.y*.55)/uA.x-uSweep, face=.30+1.1*pow(max(dot(N,vec3(-.36,.48,.80)),0.),4.); m+=vec3(1.45,1.20,.82)*(exp(-sw*sw*900.)*4.2+exp(-sw*sw*60.)*.55)*face*(1.+sc*.8); // 훑고 가는 빛
   m*=mix(.30,1.,smoothstep(.2,2.4,sd)); m+=vec3(1.3,1.0,.62)*smoothstep(1.3,.5,abs(sd-1.5))*max(N.y*.9+.25,0.)*.55; // 바깥 모서리의 가는 빛줄
-  return m+GOLD*flash*1.5*(.25+max(N.y,0.)+face*.5); }
+  return m; }
 )"
 
-/** 시작 로고: 화면 전체를 한 장으로 그린다. 글자 뒤의 빛이 글자 사이로 새어 나오고(빛살), 타격 뒤에는 앞빛이 금속을 드러낸다.
- *  uTex = 로고 돋을새김 / uA = 로고 반너비, 반높이, 자료 배율, 세로 위치 / uB = 뒤빛, 앞빛, 번쩍임, 부제 열림 / uC = 뒤빛 x, y, 확대, 전체 밝기 / uD = 타격 뒤 시간, 부제 경계(아래에서 0~1), 흔들림, 등불 감쇠 */
-static const char FG_INTRO[] = NOISE_FN FG_COMMON R"(
-uniform vec2 uHalf;
-vec4 logo(vec2 p){ return textureLod(uTex,(p-vec2(0.,uA.w))/(uC.z*uA.xy)*.5+.5,0.); } // 그림 밖은 가장자리(글자 없음)가 이어진다
-float occ(vec2 p){ vec2 q=(p-vec2(0.,uA.w))/(uC.z*uA.xy)*.5+.5; return clamp(textureLod(uTex,q,0.).r*.33+.5,0.,1.)*mix(uB.w,1.,step(uD.y,q.y)); }
-float motes(vec2 p,float s,float sp){ p=p/s+vec2(uTime*sp*.35,-uTime*sp); vec2 id=floor(p), f=fract(p)-.5; float h=hash12(id), h2=hash12(id+7.7); vec2 q=f-vec2(h-.5,h2-.5)*.6-.08*vec2(sin(uTime+h*20.),cos(uTime*.8+h2*20.)); return step(.80,h2)*exp(-dot(q,q)*mix(500.,2200.,h))*(.55+.45*sin(uTime*2.+h*30.)); }
-)" LOGO_FN R"(
-void main(){
-  vec2 p=vP, L=uC.xy; float W=uHalf.x, H=uHalf.y; vec2 d=L-p; float R=W*mix(.17,.24,uB.y);
-  float j=hash12(gl_FragCoord.xy+vec2(fract(uTime*7.3)*91.,fract(uTime*3.1)*37.)), ray=0., wt=0.;
-  for(int i=0;i<30;i++){ float u=(float(i)+j)/30., w=1.-.55*u; vec2 q=p+d*u*.96; ray+=(1.-occ(q))*exp(-length((q-L)*vec2(1.,1.35))/R)*w; wt+=w; }
-  ray/=wt; float near=exp(-length(d*vec2(1.,1.5))/R), fog=fbm(p*.0042+vec2(uTime*.10,-uTime*.05)+.9*fbm(p*.0065-uTime*.06)), fg2=fbm(p*.011+vec2(-uTime*.16,uTime*.07));
-  vec3 cold=vec3(.22,.085,1.0), warm=vec3(1.1,.40,.10), hue=mix(cold,mix(cold,warm,smoothstep(.05,.75,p.x/W+.35*(fog-.4))),uB.y*.8);
-  float vol=ray*(.16+2.3*fog*fog*fog+.22*fg2*fg2); vec3 c=hue*vol*uB.x*1.15+vec3(.62,.50,1.15)*pow(ray,2.6)*uB.x*1.7*(1.-.62*uB.y);
-  c+=mix(cold,warm,.35)*pow(fog,3.)*uB.y*.045*smoothstep(1.1,.0,length(p/vec2(W,H)));
-  float ring=length(p*vec2(1.,1.25))/W-uD.x*1.25; c+=mix(cold,vec3(1.2,.8,.5),.5)*exp(-ring*ring*260.)*exp(-uD.x*3.2)*step(.001,uD.x)*(.1+fog)*.30; // 타격 고리
-  c+=(motes(p,95.,.32)+motes(p+313.,61.,.21)*.7)*(hue*.8+.16)*(.03+1.5*ray+.06*uB.y);
-  vec4 t=logo(p); float sd=t.r/uA.z, fw=max(fwidth(sd),1e-4)*.62, sub=step((p.y-uA.w)/(uC.z*uA.y)*.5+.5,uD.y);
-  float show=mix(1.,smoothstep(0.,.10,uB.w*1.08-abs(p.x)/(uA.x*uC.z)),sub), cov=smoothstep(-fw,fw,sd)*show;
-  c*=1.-.72*exp(-max(-sd,0.)/7.)*uB.y*show; // 글자 둘레의 그늘
-  if(cov>.001){
-    vec2 lp=(p-vec2(0.,uA.w))/uC.z, g; vec3 m=gilt(p,lp,t,sd,-.62+uD.x*.30,uB.z,1.,g);
-    float on=clamp(uB.y*1.9-abs(p.x)/W*1.1,0.,1.); on=on*on*(3.-2.*on);
-    vec3 B=normalize(vec3(d,-W*.10)); float edge=pow(max(dot(normalize(vec3(-g*1.8,.18)),B),0.),1.6)*near; // 뒤에서 넘어온 테두리 빛
-    vec3 s=vec3(.0025,.0016,.006)+(hue*3.2+.5)*edge*uB.x*(1.-.88*uB.y); c=mix(c,s+m*on,cov); }
-  // 빛이 지나는 순간 글자 모서리가 반짝인다 (자리는 로고 반크기 기준)
-  if(uB.y>0.){ vec2 lp=(p-vec2(0.,uA.w))/uC.z;
-    for(int i=0;i<6;i++){ vec2 a=GLINTS[i]*uA.xy; float q=(a.x+a.y*.55)/uA.x-uSweep, k=exp(-q*q*130.)+.55*exp(-uD.x*4.5)*step(.001,uD.x); if(k>.004) c+=vec3(1.5,1.22,.80)*glint(lp-a,uA.x*(.10+.05*fract(float(i)*.618))*(.5+.5*k))*k*1.7; } }
-  float fl=exp(-abs(p.y-uA.w)/(H*.016))*exp(-abs(p.x)/(W*.42)); c+=vec3(1.,.80,.55)*uB.z*(fl*1.3+exp(-length(p/vec2(W,H*1.2))*5.5)*.42);
-  c*=smoothstep(1.30,.25,length(p/vec2(W,H))); o=vec4(max(tone(max(c,0.)*uC.w)*smoothstep(0.,.08,uC.w)+(j-.5)*.014,0.),1.)*uAlpha; }
-)";
-
-/** 로고 조각: 홈과 게임 위쪽의 SHADOWS. 금속은 시작 로고와 같다. uA = 반너비, 반높이, 자료 배율, 그림자 / uB = 방이 도는 각, 반짝임 세기, 그림자 번짐, 그림자 내림 / uC = 바깥 빛 rgb, 반경 */
+/** 로고 조각: 홈과 게임 위쪽의 SHADOWS. uA = 반너비, 반높이, 자료 배율, 그림자 / uB = 방이 도는 각, 반짝임 세기, 그림자 번짐, 그림자 내림 / uC = 바깥 빛 rgb, 반경 */
 static const char FG_LOGO[] = NOISE_FN FG_COMMON R"(
 vec4 logo(vec2 p){ return textureLod(uTex,p/uA.xy*.5+.5,0.); }
 )" LOGO_FN R"(
-void main(){ vec2 p=vP; vec4 t=logo(p); float sd=t.r/uA.z, fw=max(fwidth(sd),1e-4)*.62, cov=smoothstep(-fw,fw,sd); vec3 c=vec3(0.); vec2 g;
-  if(cov>.001) c=tone(gilt(p,p,t,sd,uB.x+.10*sin(uTime*.23),0.,uD.x,g)*uD.y+GOLD*.04*uHot);
+void main(){ vec2 p=vP; vec4 t=logo(p); float sd=t.r/uA.z, fw=max(fwidth(sd),1e-4)*.62, cov=smoothstep(-fw,fw,sd); vec3 c=vec3(0.);
+  if(cov>.001) c=tone(gilt(p,p,t,sd,uB.x+.10*sin(uTime*.23),uD.x)*uD.y+GOLD*.04*uHot);
   float d=max(-sd,0.), sh=uA.w*max(smoothstep(-uB.z,uB.z*.35,logo(p+vec2(-uB.w*.25,uB.w)).r/uA.z),.94*exp(-pow(d/2.6,2.))); sh=max(sh,uA.w*.62*exp(-d/uB.z*1.2)); // 글자 바로 둘레는 어둡게 눌러 어떤 배경에서도 또렷하다
   float gl=uC.w>0.?exp(-d/uC.w):0.; vec3 a=uC.rgb*gl*(1.-cov);
   if(uB.y>0.) for(int i=0;i<6;i++){ vec2 q=GLINTS[i]*uA.xy; float z=(q.x+q.y*.55)/uA.x-uSweep, k=exp(-z*z*130.); if(k>.004) a+=vec3(1.5,1.22,.80)*glint(p-q,uA.x*(.08+.04*fract(float(i)*.618))*(.5+.5*k))*k*uB.y; }
