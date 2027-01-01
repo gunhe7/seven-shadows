@@ -226,7 +226,7 @@ src/
   cloud.js    서버 저장: SHADOW 아이디, 고유 코드, 친구 관계, 경쟁전 결과 올리기 (DOM 없음)
   friends.js  친구의 접속 여부와 지금 하는 일, 친구 확인, 대전 신청 주고받기 (DOM 없음)
   social.js   친구 목록, 친구 추가 창, 대전 신청 알림 (모양은 social.css)
-  app.js      윈도우 프로그램: 웹의 받기 창, 프로그램의 업데이트 창과 전체 화면, 끝내기 (모양은 app.css)
+  app.js      윈도우 프로그램: 업데이트 창과 전체 화면, 끝내기 (모양은 app.css)
   main.js     흐름 컨트롤러 (모드 선택 -> 본체와 함정 지정 -> 턴 루프 / 핫시트 가림막 / AI 턴)
   style.css   굵은 외곽선 카툰 스타일 + CSS 애니메이션 (100dvh, 스크롤 없음)
 tools/
@@ -274,7 +274,7 @@ native/       윈도우 프로그램 (아래 "윈도우 프로그램")
 - `native/src/js` 자바스크립트의 값과 기본 함수, `ui` HTML/CSS 엔진(Direct2D), `host` 문서, 그림판, WebGL2(OpenGL), 소리, 통신, `net` WebRTC와 PeerJS, 업데이트(`care.cpp`), `app` 창. 바깥 라이브러리는 쓰지 않는다.
 - 만들기: Zig 0.17. `node native/tools/pack.mjs`(그림, 글꼴, 소리를 `game.pak`에 담기), `node native/tools/build.mjs game`. 결과는 `native/build`에 생긴다(다른 곳에 두려면 `native/out.txt`에 폴더를 적는다).
 - 옮기지 못하는 문법: 느슨한 `==`, 라벨, `class`, 제너레이터, `this`. 새 CSS나 브라우저 기능을 썼으면 프로그램에서도 되는지 본다.
-- 시험: `node native/test/rules.mjs`(웹과 프로그램의 대전이 한 수까지 같은지), `sound.mjs`(효과음), `same.mjs <할 일 파일> <폴더>`(웹과 프로그램의 화면을 나란히 찍기), `online.mjs`(이 컴퓨터 안의 가짜 서버로 둘을 붙이기), `update.mjs 받기|끊김|취소|고침`. 시험용 `play.exe`는 바깥 인터넷에 닿지 않는다. `SHADOWS.exe`를 그냥 켜면 진짜 서버에 계정이 생긴다.
+- 시험: `node native/test/rules.mjs`(웹과 프로그램의 대전이 한 수까지 같은지), `sound.mjs`(효과음), `same.mjs <할 일 파일> <폴더>`(웹과 프로그램의 화면을 나란히 찍기), `online.mjs`(이 컴퓨터 안의 가짜 서버로 둘을 붙이기), `update.mjs 받기|끊김|취소|고침`. 시험용 `play.exe`는 바깥 인터넷에 닿지 않는다. `SHADOWS.exe`는 진짜 서버를 쓰므로 시험에 쓰지 않는다.
 - 새 버전 내기:
   1. `native/src/net/care.cpp`의 `VERSION`을 올리고 `native/tools/app/news.txt`에 버전과 바뀐 점을 적는다(업데이트 창에 그대로 보인다).
   2. `powershell -ExecutionPolicy Bypass -File native/tools/app/build.ps1` -> `release` 폴더에 `SHADOWS-Setup.exe`, `SHADOWS.exe`, `game.pak`, `app.json`.
