@@ -21,6 +21,7 @@ import './pouch.css';
 import './desk.css';
 import './coach.css';
 import './social.css';
+import './app.css';
 import { hasScene, SCENE_MS, CARD_MS } from './cine.js';
 import { mountRotateNotice } from './mobile.js';
 import { AI_TUNING, CONFIG } from './config.js';

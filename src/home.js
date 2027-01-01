@@ -7,6 +7,7 @@ import { STAGES } from './trial.js';
 import { gems } from './coach.js';
 import * as Cloud from './cloud.js';
 import { createGate } from './gate3d.js';
+import { NATIVE, WINDOWS, HERE } from './app.js';
 
 const L = 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
 const ic = (d) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -23,6 +24,7 @@ export const ICON = {
   copy: ic(`<path d="M9 8.500h10.500V20H9z" ${L}/><path d="M15 8.500V4H4.500v11.500H9" ${L}/>`),
   add: ic(`<circle cx="9.500" cy="8.500" r="3.500" ${L}/><path d="M3.500 19.500c0-3.300 2.500-5.500 6-5.500 1.600 0 3 .4 4 1.200M17.500 13.500v7M14 17h7" ${L}/>`),
   exit: ic(`<path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9" ${L}/>`),
+  power: ic(`<path d="M12 3.500v8" ${L}/><path d="M7.200 6.800a7.300 7.300 0 1 0 9.600 0" ${L}/>`),
 };
 
 // -- 티어 휘장 ------------------------------
@@ -84,9 +86,10 @@ export const HOME_HTML = (soundIcon) => /* html */ `
         <button class="lb-tab" data-open-rules><span class="ft">게임 방법</span></button>
       </nav>
       <div class="lb-tools">
-        <button class="v-round fp v-install" data-install title="앱 설치">${ICONS.download()}</button>
+        ${NATIVE ? '' : WINDOWS ? `<button class="v-btn fp lb-get" data-install title="윈도우용 프로그램 받기">${ICONS.download()}<span class="ft">윈도우용 받기</span></button>` : `<button class="v-round fp v-install" data-install title="앱 설치">${ICONS.download()}</button>`}
         <button class="v-round fp" data-sound title="소리 켜기/끄기">${soundIcon}</button>
         <button class="v-round fp" data-open-settings title="설정">${ICONS.gear()}</button>
+        ${NATIVE ? `<button class="v-round fp" data-app="quit" title="게임 끝내기">${ICON.power}</button>` : ''}
       </div>
     </header>
     <main class="lb-main">
@@ -172,7 +175,7 @@ function rankedHTML(p) {
     <li>${ICON.shield}<b>강등 보호</b><small>0%에서 한 번은 버텨 줍니다</small></li>
     <li>${ICON.exit}<b>나가면 패배</b><small>도중에 나가면 진 것으로 칩니다</small></li>
   </ul>
-  <p class="rk-note low">${Cloud.on() ? '티어와 전적은 서버에 저장됩니다. 다른 컴퓨터에서는 설정의 복구 코드로 이어집니다.' : '티어와 전적은 이 브라우저에만 저장됩니다.'} 상대는 티어와 관계없이 먼저 만난 사람과 이어집니다.</p>
+  <p class="rk-note low">${Cloud.on() ? '티어와 전적은 서버에 저장됩니다. 다른 컴퓨터에서는 설정의 복구 코드로 이어집니다.' : `티어와 전적은 ${HERE}에만 저장됩니다.`} 상대는 티어와 관계없이 먼저 만난 사람과 이어집니다.</p>
 </div>`;
 }
 

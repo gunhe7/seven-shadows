@@ -57,7 +57,7 @@ void main(){
     float a=atan(vG.x,-vG.z), da=abs(mod(a-uRing.x+PI,2.*PI)-PI), hd=uRing.z*exp(-pow((da-uRing.y)/.10,2.)), tr=uRing.z*.55*step(da,uRing.y)*exp(-(uRing.y-da)*1.6);
     float br=.62+.26*sin(uTime*1.3+floor(k)*.9)+uRing.w; vec3 vi=vec3(.46,.20,1.30); c+=vi*(ru*1.25+hl*.16)*br+(uGlow*1.6+.5)*(ru*2.2+hl*.5)*(hd*1.7+tr)+sp*.12; }
   else if(m==3){ // 구슬이 앉는 그릇
-    float k=vUv.y, pr=uHole[id].z; vec4 h=uHi[id]; float sh=mix(1.,.28,pr); vec3 alb=mix(vec3(.007,.005,.016),vec3(.030,.018,.066),n); N=normalize(N+(n2-.5)*.05);
+    float k=max(vUv.y,0.), pr=uHole[id].z; vec4 h=uHi[id]; float sh=mix(1.,.28,pr); vec3 alb=mix(vec3(.007,.005,.016),vec3(.030,.018,.066),n); N=normalize(N+(n2-.5)*.05);
     c=alb*(.12+.9*max(dot(N,L),0.))*sh+hall(reflect(-V,N),.13+.10*n2)*(.032+.6*pow(1.-nv,4.))*sh*.8+vec3(.10,.045,.30)*pow(k,3.)*.42*mix(1.,.4,pr); c*=mix(.35,1.,smoothstep(1.04,.80,k)); c+=uCol[id].rgb*pr*exp(-(1.-k)*5.)*.8; c+=h.rgb*h.a*(.035+.62*pow(k,7.)); }
   else if(m==4){ // 옆벽: 세로로 골을 판 쇠
     float k=fract(vUv.x*98.); N=bump(N,vW,.012*sin(k*PI),1.); c=metal(N,V,vW,vec3(.115,.080,.155),.34)*(.35+.65*sin(k*PI))*ao; }

@@ -2,6 +2,7 @@
 
 /** C++ 가 부르는 WebGL 함수들. 객체는 번호로 바꿔 넘긴다 */
 export function glImports(gl, memory) {
+  if (import.meta.env.NATIVE) return globalThis.nativeGl(gl); // 윈도우 프로그램: 그림판의 번호를 그대로 쓴다
   const objs = [null];
   const put = (o) => objs.push(o) - 1;
   const del = (i) => {

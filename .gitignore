@@ -8,3 +8,5 @@ Thumbs.db
 firebase-debug.log
 firestore-debug.log
 __pycache__/
+native/build/
+native/out.txt

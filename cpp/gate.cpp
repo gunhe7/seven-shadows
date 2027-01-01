@@ -7,7 +7,9 @@
 #include "gate.hpp"
 #include "gate_shaders.hpp"
 
+#ifndef EXPORT
 #define EXPORT(name) extern "C" __attribute__((export_name(#name)))
+#endif
 
 // ---------------------------------------------------------------- 셰이더 프로그램
 enum Uni { U_VP, U_Eye, U_Time, U_Mirror, U_Refl, U_ReflOn, U_Res, U_Go, U_Tile, U_Right, U_Up, U_T, U_Px, U_First, U_K, U_Bloom, U_Shaft, U_C, U_Exposure, U_Flash, U_Blur, U_COUNT };

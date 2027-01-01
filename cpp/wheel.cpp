@@ -1,6 +1,8 @@
 // SHADOWS 공용 원판을 제 캔버스에 혼자 그린다 (게임 방법 창, 그림 굽기 도구). 원판의 몸은 wheel.hpp.
 // 빌드: npm run build:3d  (결과물 src/wheel.wasm 은 저장소에 함께 둔다). 부르는 쪽은 src/wheel3d.js.
+#ifndef EXPORT
 #define EXPORT(name) extern "C" __attribute__((export_name(#name)))
+#endif
 #include "wheel.hpp"
 
 static wh::Cam cam;

@@ -1,5 +1,5 @@
 // 설치한 앱이 인터넷 없이도 열리도록: 같은 사이트 파일을 저장해 두고, 접속되면 새 파일로 갱신한다
-const CACHE = 'shadows-v56';
+const CACHE = 'shadows-v57';
 
 /** 받은 파일을 저장한다. 사본은 여기서 바로 떠야 한다 (페이지가 먼저 읽어 버리면 사본을 뜰 수 없다) */
 function keep(key, res) {
@@ -39,6 +39,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  if (req.url.endsWith('/app.json')) return; // 윈도우용 프로그램의 새 버전 목록은 늘 새로 받는다
   // 배경음처럼 나눠 받는 소리 파일은 브라우저에 그대로 맡긴다
   if (req.headers.has('range') || req.destination === 'audio') return;
   // 페이지는 새 버전을 먼저(오프라인이면 저장본), 나머지 파일은 저장본을 먼저 쓰고 뒤에서 갱신

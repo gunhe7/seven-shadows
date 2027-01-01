@@ -13,7 +13,9 @@
 #include "piece_shaders.hpp"
 #include "hall_shaders.hpp"
 
+#ifndef EXPORT
 #define EXPORT(name) extern "C" __attribute__((export_name(#name)))
+#endif
 #include "desk.hpp"
 
 // ---------------------------------------------------------------- 셰이더 프로그램

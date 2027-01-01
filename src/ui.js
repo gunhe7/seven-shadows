@@ -14,6 +14,7 @@ import { GO_MS } from './gate3d.js';
 import { rankOf, profile } from './rank.js';
 import { recordHTML, whoName, josa } from './record.js';
 import { SOCIAL_HTML, createSocial } from './social.js';
+import { NATIVE, WINDOWS, HERE, APP_HTML, APP_SETTINGS, createApp } from './app.js';
 import { sfx, skillSound, sprungSound, slaySound, finaleSound, portalSound, duckMusic, coinSound, isMuted, setMuted, initMusic, setMusic, getMusicVolume, setMusicVolume, getSfxVolume, setSfxVolume } from './sound.js';
 import {
   N,
@@ -357,7 +358,7 @@ ${HOME_HTML(isMuted() ? ICONS.soundOff() : ICONS.soundOn())}
       <button class="log-tab" id="logTab" type="button" data-log-toggle title="전투 기록 열기 (L)">${ICONS.back()}<span>전투 기록</span></button>
     </aside>
   </main>
-  <div class="no3d hidden" id="no3d" role="alert"><b>3D 화면을 켤 수 없습니다</b><p>이 게임은 그래픽 카드로 3D 테이블을 그립니다. 브라우저 설정의 시스템 메뉴에서 '그래픽 가속 사용'을 켜고 다시 시도해 주세요.</p><button class="btn primary" type="button">다시 시도</button></div>
+  <div class="no3d hidden" id="no3d" role="alert"><b>3D 화면을 켤 수 없습니다</b><p>이 게임은 그래픽 카드로 3D 테이블을 그립니다. ${NATIVE ? '그래픽 드라이버를 새로 설치하고 다시 시도해 주세요.' : "브라우저 설정의 시스템 메뉴에서 '그래픽 가속 사용'을 켜고 다시 시도해 주세요."}</p><button class="btn primary" type="button">다시 시도</button></div>
 </section>
 
 <div id="curtain" class="overlay curtain hidden"><div class="curtain-inner"><span class="curtain-bar"></span><h2></h2><p></p><span class="btn primary">준비 완료</span></div></div>
@@ -386,6 +387,7 @@ ${HOME_HTML(isMuted() ? ICONS.soundOff() : ICONS.soundOn())}
     <div class="set-vol"><span><b>효과음</b><small>구슬, 이동, 처형 등의 소리</small></span><input type="range" id="setSfxVol" min="0" max="100" step="1" /><output id="setSfxVal"></output></div>
     <label class="set-row"><span><b>능력 발동 연출</b><small>나와 상대가 구슬을 쓸 때 카메라가 판으로 날아가 보여 주기</small></span><input type="checkbox" id="setCutin" /><i class="set-sw"></i></label>
     <label class="set-row"><span><b>턴 시작 표시</b><small>내 턴 / 상대 턴 큰 글씨</small></span><input type="checkbox" id="setBanner" /><i class="set-sw"></i></label>
+    ${APP_SETTINGS}
     <section class="set-code hidden" id="setCode">
       <span><b>복구 코드</b><small>다른 컴퓨터에서 이 코드를 넣으면 이름, 티어, 전적, 친구가 이어집니다. 남에게 보여 주지 마세요. (친구에게 알려 주는 #숫자 코드와 다릅니다)</small></span>
       <div class="code-line"><output id="myCode"></output><button class="btn" data-code-show>코드 보기</button></div>
@@ -420,6 +422,7 @@ ${HOME_HTML(isMuted() ? ICONS.soundOff() : ICONS.soundOn())}
   </div>
 </div></div>
 ${SOCIAL_HTML}
+${APP_HTML}
 <div id="toasts" class="toasts"></div>
 `;
 
@@ -2588,6 +2591,13 @@ export function createUI(root, ctl) {
     confirm: (title, body, label, onClick) => (plainAlert(), modal(title, body, [{ label, cls: 'danger', onClick }, { label: '취소', cls: 'ghost' }], true)),
   });
 
+  const app = createApp(root, {
+    toast,
+    modal: (...a) => (plainAlert(), modal(...a)),
+    free: () => !entry && !el.menu.classList.contains('hidden') && el.pill.classList.contains('hidden') && !root.querySelector('.overlay:not(.hidden)'),
+    settings: (open) => (open ? openSettings() : el.settings.classList.add('hidden')),
+  });
+
   root.addEventListener('click', (e) => {
     const t = e.target.closest('button');
     if (!t) return;
@@ -2607,6 +2617,7 @@ export function createUI(root, ctl) {
     }
     if (!t.disabled) sfx(t.dataset.card || t.dataset.slot !== undefined ? 'select' : 'click');
     if (t.dataset.fr) return social.press(t);
+    if (t.dataset.app) return app.press(t.dataset.app);
     if (t.dataset.mode) return ctl.startMode(t.dataset.mode);
     if (t.dataset.trial) return ctl.startTrial(Number(t.dataset.trial));
     if (t.hasAttribute('data-trial-list')) return ctl.toTrials();
@@ -2633,7 +2644,7 @@ export function createUI(root, ctl) {
       showScreen('menu');
       return homeView(t.dataset.nav);
     }
-    if (t.hasAttribute('data-install')) return installApp();
+    if (t.hasAttribute('data-install')) return WINDOWS ? app.offer() : installApp();
     if (t.hasAttribute('data-open-rules')) {
       guide.reset();
       return el.rules.classList.remove('hidden');
@@ -2854,7 +2865,7 @@ export function createUI(root, ctl) {
     if (Cloud.cleanCode(code) === Cloud.account()?.code) return codeStatus('이미 이 코드의 기록을 쓰고 있습니다.');
     const mine = Cloud.showCode();
     plainAlert();
-    modal('이 코드의 기록을 불러올까요?', `이 브라우저의 이름, 티어, 전적이 불러온 기록으로 바뀝니다.${mine ? `<br>지금 기록으로 돌아오려면 이 코드가 필요합니다: <b class="keep-code">${mine}</b>` : ''}`, [
+    modal('이 코드의 기록을 불러올까요?', `${HERE}의 이름, 티어, 전적이 불러온 기록으로 바뀝니다.${mine ? `<br>지금 기록으로 돌아오려면 이 코드가 필요합니다: <b class="keep-code">${mine}</b>` : ''}`, [
       {
         label: '불러오기',
         cls: 'primary',
@@ -3019,6 +3030,7 @@ export function createUI(root, ctl) {
       el.rules.classList.add('hidden');
       closeCodex();
       social.close();
+      app.close();
       el.settings.classList.add('hidden');
       hideOrbInfo();
       ui.memoMode = false;

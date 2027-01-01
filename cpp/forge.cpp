@@ -10,7 +10,9 @@
 #include "math3d.hpp"
 #include "forge_shaders.hpp"
 
+#ifndef EXPORT
 #define EXPORT(name) extern "C" __attribute__((export_name(#name)))
+#endif
 JS(texFloat) void glTexFloat(int ifmt, int w, int h, const float* p);
 JS(uniformMatrices) void glUniformMatrices(int u, const float* m, int n);
 

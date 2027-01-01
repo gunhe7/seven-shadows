@@ -38,7 +38,7 @@ void main(){
 )";
 static const char SCULPT_DEPTH_FS[] = NOISE_FN R"(
 in vec3 vL; flat in vec4 vA;
-void main(){ float dz=vA.z; if(dz>0.&&noise3(vL*vec3(9.,7.,9.)+vA.w*31.)*.75+vL.y*.22<dz*1.1) discard; }
+void main(){ float dz=vA.z; if(dz>0.&&grain3(vL*vec3(9.,7.,9.)+vA.w*31.)*.75+vL.y*.22<dz*1.1) discard; }
 )";
 static const char SCULPT_FS[] = NOISE_FN LIGHT_FN SCAN_FN R"(
 in vec3 vP,vN,vT,vL; in vec2 vUv,vAo; flat in float vM; flat in vec4 vA,vI; out vec4 o; uniform float uMirror; uniform sampler2D uRelief;
@@ -46,7 +46,7 @@ void main(){
   if(uMirror>.5&&vP.y<.0) discard;
   float m=vM, red=vA.x, real=vA.y>1.5?vA.y-2.:vA.y; vec3 V=normalize((uMirror>.5?vec3(uEye.x,-uEye.y,uEye.z):uEye)-vP), N=normalize(vN);
   bool front=gl_FrontFacing!=(uMirror>.5);
-  float dz=vA.z, dn=noise3(vL*vec3(9.,7.,9.)+vA.w*31.)*.75+vL.y*.22; if(dz>0.&&dn<dz*1.1) discard;
+  float dz=vA.z, dn=grain3(vL*vec3(9.,7.,9.)+vA.w*31.)*.75+vL.y*.22; if(dz>0.&&dn<dz*1.1) discard;
   vec3 team=mix(vec3(.10,.24,1.),vec3(1.,.055,.045),red), teamHi=mix(vec3(.36,.62,1.),vec3(1.,.34,.22),red);
   vec3 cloth=mix(vec3(.040,.042,.150),vec3(.165,.017,.030),red);
   const vec3 GOLD=vec3(1.,.70,.33); float thread=0., silk=1.; Surf s; s.emis=vec3(0.); s.wrap=0.; s.metal=0.; s.alb=cloth; s.rough=.7; s.spec=1.; vec3 extra=vec3(0.);

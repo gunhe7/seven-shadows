@@ -10,7 +10,7 @@ vec2 hash22(vec2 p){ vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); p3+=dot
 float vnoise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*f*(f*(f*6.-15.)+10.);
   return mix(mix(hash12(i),hash12(i+vec2(1,0)),f.x),mix(hash12(i+vec2(0,1)),hash12(i+vec2(1,1)),f.x),f.y); }
 float fbm(vec2 p){ float s=0.,a=.5; mat2 m=mat2(.8,.6,-.6,.8); for(int i=0;i<5;i++){ s+=a*vnoise(p); p=m*p*2.03+17.1; a*=.5; } return s/.97; }
-float noise3(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); vec2 o=vec2(37.,17.);
+float grain3(vec3 p){ vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); vec2 o=vec2(37.,17.);
 
   float n0=mix(mix(hash12(i.xy+o*i.z),hash12(i.xy+vec2(1,0)+o*i.z),f.x),mix(hash12(i.xy+vec2(0,1)+o*i.z),hash12(i.xy+vec2(1,1)+o*i.z),f.x),f.y);
   float n1=mix(mix(hash12(i.xy+o*(i.z+1.)),hash12(i.xy+vec2(1,0)+o*(i.z+1.)),f.x),mix(hash12(i.xy+vec2(0,1)+o*(i.z+1.)),hash12(i.xy+vec2(1,1)+o*(i.z+1.)),f.x),f.y);
@@ -285,7 +285,7 @@ void main(){
   float m=floor(vMat.x+.5), red=vA.x, real=vA.y>1.5?vA.y-2.:vA.y; vec3 V=normalize(uEye-vP), N=normalize(vN);
   if(uMirror>.5) V=normalize(vec3(uEye.x,-uEye.y,uEye.z)-vP);
   bool front=gl_FrontFacing!=(uMirror>.5);
-  float dz=vA.z, dn=noise3(vL*vec3(9.,7.,9.)+vA.w*31.)*.75+vL.y*.22; if(dz>0.&&dn<dz*1.1) discard;
+  float dz=vA.z, dn=grain3(vL*vec3(9.,7.,9.)+vA.w*31.)*.75+vL.y*.22; if(dz>0.&&dn<dz*1.1) discard;
   vec3 team=mix(vec3(.10,.24,1.),vec3(1.,.055,.045),red), teamHi=mix(vec3(.36,.62,1.),vec3(1.,.34,.22),red);
   vec3 cloth=mix(vec3(.036,.034,.120),vec3(.125,.014,.026),red);
   vec3 GOLD=vec3(1.,.70,.33); Surf s; s.emis=vec3(0.); s.wrap=0.; s.metal=0.; s.ao=vMat.z; s.alb=cloth; s.rough=.7; s.spec=1.; vec3 extra=vec3(0.);
@@ -319,10 +319,10 @@ void main(){
   else if(m==7.){ s.alb=vec3(.02); s.rough=.2; vec3 g=mix(team,vec3(1.,.62,.14),real); float p=.65+.35*sin(uTime*1.8+vA.w*30.); if(vL.y<.0985&&vL.y>.05) extra=g*(1.8+1.6*p)*(1.+2.*vI.x); }
   else if(m==13.){ float n=fbm(vL.xz*16.+vL.y*31.); s.alb=mix(vec3(.022,.018,.034),vec3(.060,.050,.085),n); s.rough=.16+.3*n; s.metal=.35; }
   else if(m==9.){ // 흑수정: 속에서 보랏빛이 번진다
-    float n=noise3(vL*7.), v=1.-smoothstep(.0,.09,abs(noise3(vL*4.3+5.)-.5)), f=pow(1.-max(dot(N,V),0.),2.5), low=smoothstep(.75,.0,vL.y);
+    float n=grain3(vL*7.), v=1.-smoothstep(.0,.09,abs(grain3(vL*4.3+5.)-.5)), f=pow(1.-max(dot(N,V),0.),2.5), low=smoothstep(.75,.0,vL.y);
     s.alb=mix(vec3(.012,.008,.026),vec3(.050,.024,.105),n); s.rough=.07+.12*n; float p=.7+.3*sin(uTime*1.4+vL.y*4.+vA.w*9.);
     extra=vec3(.40,.10,1.35)*(low*low*.42*p+v*.60*p*low+f*.30)+vec3(.65,.35,1.6)*pow(abs(vUv.x*2.-1.),24.)*.7*0.; }
-  else if(m==10.){ float n=noise3(vL*18.); s.alb=mix(vec3(.025,.02,.035),vec3(.10,.085,.13),n); s.rough=.7; }
+  else if(m==10.){ float n=grain3(vL*18.); s.alb=mix(vec3(.025,.02,.035),vec3(.10,.085,.13),n); s.rough=.7; }
   else if(m==11.){ float f=pow(1.-max(dot(N,V),0.),2.); s.alb=vec3(.3,.12,.7); s.rough=.05; extra=vec3(.55,.22,1.6)*(1.0+1.8*f)+vec3(1.1,.8,1.8)*pow(.5+.5*sin(uTime*1.2+vA.w*20.),10.); }
   else if(m>17.5){ // 쇠이빨: 검은 강철에 핏빛이 끝에서부터 번진다
     float t=clamp(vUv.y+.06,0.,1.), n=fbm(vL.xy*13.+vL.z*17.+vA.w*9.), g=vA.y, ed=smoothstep(.80,.99,abs(cos(vUv.x*12.5663))); s.alb=mix(vec3(.10,.09,.12),vec3(.52,.48,.56),n*.75); s.alb=mix(s.alb,vec3(.95,.86,.90),ed*.8*t); s.metal=1.; s.rough=.24+.30*n-.14*ed;
@@ -378,7 +378,7 @@ void main(){
 )";
 static const char DEPTH_FS[] = NOISE_FN R"(
 in vec3 vP,vN,vMat,vL; in vec2 vUv; flat in vec4 vA,vI;
-void main(){ float dz=vA.z; if(dz>0.&&noise3(vL*vec3(9.,7.,9.)+vA.w*31.)*.75+vL.y*.22<dz*1.1) discard; }
+void main(){ float dz=vA.z; if(dz>0.&&grain3(vL*vec3(9.,7.,9.)+vA.w*31.)*.75+vL.y*.22<dz*1.1) discard; }
 )";
 
 // ---------------------------------------------------------------- 칸 표시 / 바닥 빛 (판에 붙는 육각 스티커)

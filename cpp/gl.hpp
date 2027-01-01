@@ -1,7 +1,9 @@
 // WebGL2 함수 선언: 실제 구현은 src/board3d.js 가 넘겨준다 (객체는 정수 번호로 주고받는다)
 #pragma once
 
+#ifndef JS // 윈도우 프로그램에서는 native/src/scene 이 먼저 정한다
 #define JS(name) extern "C" __attribute__((import_module("env"), import_name(#name)))
+#endif
 
 JS(createShader) int glCreateShader(int type);
 JS(shaderSource) void glShaderSource(int sh, const char* a, int an, const char* b, int bn);

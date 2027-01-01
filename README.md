@@ -140,7 +140,7 @@ node tools/simulate.mjs 300     # 헤드리스 AI vs AI 회귀/밸런스 테스�
 - 브라우저는 누르기 전 소리를 막을 수 있어, 그때는 로고가 소리 없이 지나간다. 설치한 앱에서는 대개 소리가 난다.
 
 ## 홈 화면
-- 위쪽 막대: 플레이 / 홈 / 구슬 도감 / 게임 방법 / 설치, 소리, 설정. 가운데: 차원문이 열린 3D 회랑과 제목. 오른쪽: 내 이름과 고유 코드, 티어, 친구 목록과 최근 전적(위의 갈피로 바꾼다), 친구 추가.
+- 위쪽 막대: 플레이 / 홈 / 구슬 도감 / 게임 방법 / 윈도우용 받기(윈도우의 브라우저), 소리, 설정. 윈도우 프로그램에서는 받기 대신 끝내기. 가운데: 차원문이 열린 3D 회랑과 제목. 오른쪽: 내 이름과 고유 코드, 티어, 친구 목록과 최근 전적(위의 갈피로 바꾼다), 친구 추가.
 - 게임은 플레이를 눌러 모드 카드 5장에서 고른다. 경쟁전 카드는 내 티어 화면을 열고, 거기서 '경쟁전 시작'을 누른다.
 - 화면 안의 네 장면(홈, 모드 선택, 단계 목록, 경쟁전)은 `src/home.js`가 바꾸고 모양은 `src/home.css`에 있다. 금속 판과 글씨는 `src/forge.js`의 `api.home`이 그린다.
 - 배경은 세 번째 C++ 모듈 `src/gate.wasm`이 실시간으로 그린다: `cpp/gate.hpp` 회랑과 석상의 모양, `cpp/gate_shaders.hpp` 재질과 차원문과 빛, `cpp/gate.cpp` 장면과 카메라, `src/gate3d.js` 크기와 시간. 마우스를 따라 시점이 조금 움직인다. 홈이 안 보이면 멈추고, 느린 그래픽에서는 해상도를 낮춘다. WebGL2가 없으면 구운 그림(`home-gate.webp`)이 나온다. 이 모듈만 고칠 때는 `npm run build:3d gate`.
@@ -225,6 +225,7 @@ src/
   cloud.js    서버 저장: 자동 계정, 복구 코드, 고유 코드, 친구 관계, 경쟁전 결과 올리기 (DOM 없음)
   friends.js  친구의 접속 여부와 지금 하는 일, 친구 확인, 대전 신청 주고받기 (DOM 없음)
   social.js   친구 목록, 친구 추가 창, 대전 신청 알림 (모양은 social.css)
+  app.js      윈도우 프로그램: 웹의 받기 창, 프로그램의 업데이트 창과 전체 화면, 끝내기 (모양은 app.css)
   main.js     흐름 컨트롤러 (모드 선택 -> 본체와 함정 지정 -> 턴 루프 / 핫시트 가림막 / AI 턴)
   style.css   굵은 외곽선 카툰 스타일 + CSS 애니메이션 (100dvh, 스크롤 없음)
 tools/
@@ -233,6 +234,7 @@ tools/
   test-trial.mjs 단계 모드 시험
   test-cloud.mjs + fake-firebase.mjs  서버 규칙과 저장 시험
   bake-scene.html + scene/  홈 배경, 모드 그림, 티어 휘장, 구슬 주머니, 버튼과 프로필 같은 화면 부품을 굽는 도구
+native/       윈도우 프로그램 (아래 "윈도우 프로그램")
 ```
 
 ## 정보 공개 원칙
@@ -265,6 +267,19 @@ tools/
 ## 배포 (GitHub Pages)
 - `vite.config.js`의 `base: './'`로 하위 경로(`https://<user>.github.io/<repo>/`)에서도 동작.
 - `npm run deploy` = 빌드 후 `dist`를 `gh-pages` 브랜치로 강제 푸시 (`tools/deploy.mjs`). 저장소 설정의 Pages 소스는 `gh-pages` 브랜치 루트.
+
+## 윈도우 프로그램 (native/)
+브라우저 엔진 없이 도는 C++ 프로그램이다. 게임 코드는 따로 쓰지 않는다. `src/`의 자바스크립트를 `native/tools/js2cpp.mjs`가 C++로 옮겨 컴파일하고, `cpp/`의 3D 엔진을 그대로 함께 컴파일한다. 그래서 **웹 게임을 고치면 프로그램에도 똑같이 들어간다.** 웹에서 하는 사람과 프로그램에서 하는 사람이 서로 만난다.
+- `native/src/js` 자바스크립트의 값과 기본 함수, `ui` HTML/CSS 엔진(Direct2D), `host` 문서, 그림판, WebGL2(OpenGL), 소리, 통신, `net` WebRTC와 PeerJS, 업데이트(`care.cpp`), `app` 창. 바깥 라이브러리는 쓰지 않는다.
+- 만들기: Zig 0.17. `node native/tools/pack.mjs`(그림, 글꼴, 소리를 `game.pak`에 담기), `node native/tools/build.mjs game`. 결과는 `native/build`에 생긴다(다른 곳에 두려면 `native/out.txt`에 폴더를 적는다).
+- 옮기지 못하는 문법: 느슨한 `==`, 라벨, `class`, 제너레이터, `this`. 새 CSS나 브라우저 기능을 썼으면 프로그램에서도 되는지 본다.
+- 시험: `node native/test/rules.mjs`(웹과 프로그램의 대전이 한 수까지 같은지), `sound.mjs`(효과음), `same.mjs <할 일 파일> <폴더>`(웹과 프로그램의 화면을 나란히 찍기), `online.mjs`(이 컴퓨터 안의 가짜 서버로 둘을 붙이기), `update.mjs 받기|끊김|취소|고침`. 시험용 `play.exe`는 바깥 인터넷에 닿지 않는다. `SHADOWS.exe`를 그냥 켜면 진짜 서버에 계정이 생긴다.
+- 새 버전 내기:
+  1. `native/src/net/care.cpp`의 `VERSION`을 올리고 `native/tools/app/news.txt`에 버전과 바뀐 점을 적는다(업데이트 창에 그대로 보인다).
+  2. `powershell -ExecutionPolicy Bypass -File native/tools/app/build.ps1` -> `release` 폴더에 `SHADOWS-Setup.exe`, `SHADOWS.exe`, `game.pak`, `app.json`.
+  3. 시험한 바로 그 파일 셋을 깃허브 릴리스 `v버전`에 올린 **다음에** `app.json`을 `public/app.json`에 넣고 배포한다. 다시 지으면 지문이 달라지므로 시험한 것을 올린다.
+- 설치하면 `%LOCALAPPDATA%\Programs\SHADOWS`에 들어가고, 저장은 그 안의 `data/save.json`, 오류는 `data/error.txt`에 남는다. 서명하지 않은 프로그램이라 처음 열 때 'Windows의 PC 보호' 창이 뜬다.
+- 웹 게임과 프로그램은 같은 PeerJS 접두사를 쓴다. 온라인에서 주고받는 모양을 바꾸면 접두사도 바꾸고 둘을 함께 낸다.
 
 ## 디자인
 - 다크 판타지 테마: `src/theme-dark.css` (기본 스타일 `src/style.css` 위를 덮어씀). 배경 그림은 `src/ui.js`의 `GOTHIC_BG` SVG.

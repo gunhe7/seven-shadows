@@ -274,6 +274,20 @@ export function createFriends({ state, onChange, onAsk, onAccepted, onMessage })
     return r && { ...blank, ...cards.get(uid), uid, ok: r.ok, mine: r.mine, state: r.ok ? (lineOf(uid)?.state ?? '') : '' };
   };
   const fail = (type) => Object.assign(new Error(type), { type });
+  /** 받은 요청을 받아들인다 */
+  async function accept(uid) {
+    const r = rowOf(uid);
+    if (!r || r.ok) return;
+    try {
+      await Cloud.acceptLink(r.id);
+    } catch (e) {
+      refresh().catch(() => {}); // 상대가 그사이 거두었을 수 있다
+      throw e;
+    }
+    r.ok = true;
+    onChange();
+    dial(uid);
+  }
 
   return {
     start,
@@ -299,26 +313,14 @@ export function createFriends({ state, onChange, onAsk, onAccepted, onMessage })
       if (r?.ok) throw Object.assign(fail('already'), { card });
       if (r?.mine) throw Object.assign(fail('sent'), { card });
       if (rows.length >= MAX_FRIENDS) throw fail('full');
-      if (r) return await this.accept(card.uid), { card, friend: true };
+      if (r) return await accept(card.uid), { card, friend: true };
       await Cloud.askLink(card.uid);
       cards.set(card.uid, { ...card, at: Date.now() });
       await refresh();
       dial(card.uid, { t: 'knock' });
       return { card, friend: false };
     },
-    async accept(uid) {
-      const r = rowOf(uid);
-      if (!r || r.ok) return;
-      try {
-        await Cloud.acceptLink(r.id);
-      } catch (e) {
-        refresh().catch(() => {}); // 상대가 그사이 거두었을 수 있다
-        throw e;
-      }
-      r.ok = true;
-      onChange();
-      dial(uid);
-    },
+    accept,
     /** 거절, 요청 취소, 친구 끊기 */
     async cut(uid) {
       const r = rowOf(uid);
