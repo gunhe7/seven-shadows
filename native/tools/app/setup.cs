@@ -165,9 +165,11 @@ class SetupWindow : Form {
     grab = Point.Empty;
     if (x.Contains(e.Location) && !busy) Close();
     else if (go.Contains(e.Location)) Install();
-    else if (spot.Contains(e.Location) && over) { Process.Start("https://gunhe7.github.io/shadow/#net"); Close(); }
+    else if (spot.Contains(e.Location) && over) Get();
     else if (spot.Contains(e.Location) && !busy) Pick();
   }
+  /** SHADOW.net 을 받는 쪽을 연다 */
+  void Get() { Process.Start("https://gunhe7.github.io/shadow/#net"); Close(); }
   /** 설치할 곳을 고른다. 고른 폴더 안에 게임 폴더를 따로 만든다 */
   void Pick() {
     using (FolderBrowserDialog d = new FolderBrowserDialog { Description = "게임을 설치할 곳을 고르세요. 그 안에 SHADOWS 폴더를 만듭니다." }) {
@@ -176,7 +178,7 @@ class SetupWindow : Form {
     say = "";
     Invalidate();
   }
-  protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Enter) Install(); else if (e.KeyCode == Keys.Escape && !busy) Close(); }
+  protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { if (over) Get(); else Install(); } else if (e.KeyCode == Keys.Escape && !busy) Close(); }
   protected override void OnFormClosing(FormClosingEventArgs e) { if (busy && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; base.OnFormClosing(e); }
 
   async void Install() {
@@ -193,6 +195,7 @@ class SetupWindow : Form {
       if (!Setup.Net()) { // 게임은 SHADOW.net 에서만 켜진다
         busy = false;
         over = true;
+        spot = new Rectangle(P(20), P(374), ClientSize.Width - P(40), P(34)); // 글 어디를 눌러도 된다
         done = 100;
         say = "설치를 마쳤습니다. 게임은 SHADOW.net에서 켭니다. 여기를 눌러 SHADOW.net을 받으세요.";
         Invalidate();

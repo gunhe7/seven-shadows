@@ -62,7 +62,7 @@ export function createLogin(root, on, { toast, confirm }) {
         ${had ? '' : field('name', '게임에서 쓸 이름', { max: 10, now: Rank.profile().name, hint: '한글, 영문, 숫자로 열 자까지' })}<p class="lg-msg" role="alert"></p><button class="btn primary lg-go" data-lg="go">아이디 만들기</button>${foot(false)}`;
     else if (v === 'made')
       body.innerHTML = `<section class="fs-mine"><small>만든 아이디</small><output class="fs-tag">${esc(Cloud.id())}</output><p>SHADOW.net과 두 게임에 이 아이디로 로그인합니다.</p></section><p class="lg-lead">비밀번호를 잊으면 복구 코드로 되찾습니다. 코드는 SHADOW.net의 설정에서 볼 수 있으니 미리 적어 두세요.</p><button class="btn primary lg-go" data-lg="close">확인</button>`;
-    else body.innerHTML = '<p class="lg-lead">비밀번호는 SHADOW.net 앱의 로그인 화면에서 ‘비밀번호 찾기’를 눌러 다시 정합니다. 앱에 로그인해 두었으면 게임을 끄고 앱의 설정에서 먼저 로그아웃하세요. 설치한 게임에 로그인해 둔 컴퓨터가 아니면 복구 코드가 필요합니다.</p><button class="btn lg-go" data-lg="in">돌아가기</button>';
+    else body.innerHTML = '<p class="lg-lead">비밀번호는 SHADOW.net 앱의 로그인 화면에서 ‘비밀번호 찾기’를 눌러 다시 정합니다. 앱에 로그인해 두었으면 먼저 앱의 설정에서 복구 코드를 적어 두고, 게임을 끈 다음 로그아웃하세요. 비밀번호를 다시 정할 때 그 코드를 넣습니다.</p><button class="btn lg-go" data-lg="in">돌아가기</button>';
     $('#lgTitle').textContent = v === 'lost' ? '비밀번호 찾기' : v === 'made' ? '아이디를 만들었습니다' : 'SHADOW 아이디';
     on.settings(false);
     sheet.classList.remove('hidden');
