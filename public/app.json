@@ -1,13 +1,13 @@
 {
-  "version": "1.0.0",
-  "setup": 77353984,
+  "version": "1.1.0",
+  "setup": 77446656,
   "notes": [
-    "윈도우용 SHADOWS가 나왔습니다. 브라우저 없이 바탕화면에서 바로 켭니다",
-    "컴퓨터와 대전, 단계 모드, 빠른 대전, 경쟁전, 친구와 대전을 웹 게임과 똑같이 할 수 있고, 웹에서 하는 사람과도 만납니다",
-    "웹에서 하던 기록은 설정의 복구 코드로 이어집니다"
+    "SHADOW 아이디로 로그인합니다. 아이디 하나로 SHADOW.net과 두 게임을 함께 쓰고, 다른 컴퓨터에서도 이어집니다",
+    "하던 기록은 아이디를 만들면 그대로 이어집니다. 적어 둔 복구 코드는 버리지 마세요. 비밀번호를 잊었을 때 SHADOW.net에서 씁니다",
+    "로그인하지 않아도 컴퓨터와 대전, 단계 모드, 빠른 대전을 할 수 있습니다. 경쟁전과 친구는 로그인하면 열립니다"
   ],
   "files": [
-    { "name": "SHADOWS.exe", "url": "https://github.com/gunhe7/seven-shadows/releases/download/v1.0.0/SHADOWS.exe", "size": 22044672, "sha256": "b0156c0c325d85c033ae7392fc918ab304b82f5a81559afa17b51b90a442ca4f" },
-    { "name": "game.pak", "url": "https://github.com/gunhe7/seven-shadows/releases/download/v1.0.0/game.pak", "size": 54037270, "sha256": "7dd21fd0e364fa32abfbcb10541fd6f50a0a3a107c69537e09a6bcb69cec6d3a" }
+    { "name": "SHADOWS.exe", "url": "https://github.com/gunhe7/seven-shadows/releases/download/v1.1.0/SHADOWS.exe", "size": 22136832, "sha256": "3c0e8deee69c20f05077160a7a887a8941203e8327543bae27a3565f6cab0471" },
+    { "name": "game.pak", "url": "https://github.com/gunhe7/seven-shadows/releases/download/v1.1.0/game.pak", "size": 54037540, "sha256": "6090a4bebcff0a7172edd9fb1f250c58538427aefa4bf69aaa76c093203aca0b" }
   ]
 }
