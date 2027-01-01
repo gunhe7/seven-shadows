@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SHADOWS</title>
+<meta name="theme-color" content="#07060b">
+<link rel="icon" type="image/png" sizes="32x32" href="art/icon-32.png">
+<link rel="canonical" href="https://gunhe7.github.io/shadow/shadows.html">
+<noscript><meta http-equiv="refresh" content="0; url=https://gunhe7.github.io/shadow/shadows.html"></noscript>
+<style>
+body { min-height: 100vh; margin: 0; padding: 24px; box-sizing: border-box; display: grid; place-items: center; background: #07060b; color: #ece6da; font: 400 1.125rem/1.85 'Nanum Myeongjo', Batang, serif; text-align: center; word-break: keep-all; }
+a { color: #ece6da; text-underline-offset: .4em; text-decoration-color: #6b6176; text-decoration-thickness: 1px; }
+a:hover { text-decoration-color: #d2a767; }
+a:focus-visible { outline: 2px solid #d2a767; outline-offset: 6px; }
+h1 { margin: 0; font-size: 1rem; font-weight: 400; color: #b0a8bb; }
+output { display: block; margin: .1em 0 .35em; padding-left: .22em; font-size: clamp(3rem, 12vw, 5.5rem); font-weight: 800; line-height: 1.2; letter-spacing: .22em; user-select: all; }
+p { margin: 0 0 2em; }
+</style>
+</head>
+<body>
+<main>
+<section id="room" hidden>
+<h1>SHADOWS 방 코드</h1>
+<output></output>
+<p>SHADOW.net에서 SHADOWS를 켜고,<br>친구와 대전의 방 참가에 이 코드를 넣으세요.</p>
+</section>
+<a href="https://gunhe7.github.io/shadow/shadows.html">SHADOW 홈페이지로 이동</a>
+</main>
+<script>
+navigator.serviceWorker?.getRegistration?.().then((r) => r?.update()).catch(() => {}); // 예전에 저장된 게임이 있으면 치운다
+// 게임의 '링크 복사'가 이 주소에 방 코드를 붙여 준다 (?room=ABCDE). 그 링크로 온 사람에게는 코드를 보여 준다
+const code = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), go = document.querySelector('a');
+if (code.length === 5) {
+  const room = document.querySelector('#room');
+  room.querySelector('output').textContent = code, room.hidden = false;
+  go.textContent = 'SHADOW.net이 없으면 여기에서 받기', go.href = 'https://gunhe7.github.io/shadow/#net';
+} else location.replace(go.href);
+</script>
+</body>
+</html>
