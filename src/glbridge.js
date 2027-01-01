@@ -63,6 +63,10 @@ export function glImports(gl, memory) {
       gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride, off);
       if (div) gl.vertexAttribDivisor(loc, div);
     },
+    vertexAttribN(loc, size, type, stride, off) {
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, size, type, true, stride, off);
+    },
     drawElementsInstanced: (m, n, t, off, k) => gl.drawElementsInstanced(m, n, t, off, k),
     drawArraysInstanced: (m, first, n, k) => gl.drawArraysInstanced(m, first, n, k),
     createTexture: () => put(gl.createTexture()),

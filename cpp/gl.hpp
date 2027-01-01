@@ -21,6 +21,7 @@ JS(bufferSubData) void glBufferSubData(int target, int off, const void* p, int n
 JS(createVertexArray) int glCreateVertexArray();
 JS(bindVertexArray) void glBindVertexArray(int v);
 JS(vertexAttrib) void glVertexAttrib(int loc, int size, int stride, int off, int divisor);
+JS(vertexAttribN) void glVertexAttribN(int loc, int size, int type, int stride, int off); // 정수를 0..1 / -1..1 로 읽는 자리
 JS(drawElementsInstanced) void glDrawElementsInstanced(int mode, int n, int type, int off, int inst);
 JS(drawArraysInstanced) void glDrawArraysInstanced(int mode, int first, int n, int inst);
 JS(createTexture) int glCreateTexture();
@@ -52,7 +53,7 @@ JS(polygonOffset) void glPolygonOffset(float a, float b);
 JS(clear) void glClear(float r, float g, float b, float a, int mask);
 
 enum {
-  GL_TRIANGLES = 4, GL_FLOAT = 0x1406, GL_UNSIGNED_BYTE = 0x1401, GL_UNSIGNED_SHORT = 0x1403, GL_UNSIGNED_INT = 0x1405, GL_HALF_FLOAT = 0x140B,
+  GL_TRIANGLES = 4, GL_BYTE = 0x1400, GL_SHORT = 0x1402, GL_FLOAT = 0x1406, GL_UNSIGNED_BYTE = 0x1401, GL_UNSIGNED_SHORT = 0x1403, GL_UNSIGNED_INT = 0x1405, GL_HALF_FLOAT = 0x140B,
   GL_ARRAY_BUFFER = 0x8892, GL_ELEMENT_ARRAY_BUFFER = 0x8893, GL_STATIC_DRAW = 0x88E4, GL_DYNAMIC_DRAW = 0x88E8,
   GL_VERTEX_SHADER = 0x8B31, GL_FRAGMENT_SHADER = 0x8B30, GL_TEXTURE_2D = 0x0DE1,
   GL_RGBA = 0x1908, GL_RGBA8 = 0x8058, GL_RGBA16F = 0x881A, GL_DEPTH_COMPONENT = 0x1902, GL_DEPTH_COMPONENT16 = 0x81A5, GL_DEPTH_COMPONENT24 = 0x81A6,

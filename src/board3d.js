@@ -3,6 +3,7 @@
 // WebGL2 나 WebAssembly 를 쓸 수 없으면 null 을 돌려준다.
 import WASM_URL from './board3d.wasm?url';
 import { glImports } from './glbridge.js';
+import { fetchPiece, givePiece } from './piece.js';
 
 const CELLS_W = 9.5; // 판 크기 (칸 폭 단위)
 const CELLS_H = 8.0829;
@@ -29,6 +30,8 @@ export async function createBoard3D(board, opts) {
   let x = null; // C++ 가 내보낸 함수들
   const memory = () => x.memory.buffer;
   const { env, put, settled } = glImports(gl, memory);
+  const sculpt = fetchPiece();
+  sculpt.catch(() => {}); // 실패하면 아래에서 기다릴 때 알린다
   const bytes = await (await fetch(WASM_URL)).arrayBuffer();
   const { instance } = await WebAssembly.instantiate(bytes, { env });
   x = instance.exports;
@@ -36,8 +39,9 @@ export async function createBoard3D(board, opts) {
   let quality = opts.phone ? 1 : 2;
   const hall = opts.hall;
   x.warm(hall ? 1 : 0);
-  await settled();
+  const [piece] = await Promise.all([sculpt, settled()]);
   x.init(quality, hdr ? 1 : 0);
+  givePiece(piece, { gl, put, x }, hall);
   if (hall) x.hall_on();
   if (gl.isContextLost()) return null;
 

@@ -71,7 +71,7 @@ const far = (s, p) => hexDist(p, getUnit(s, 'A2')) >= 4;
 export const STAGES = [
   {
     name: '말 움직이기',
-    art: 'trial-step.webp',
+    art: 'trial-step-2.webp',
     brief: '한 칸씩 옮기고 턴 넘기기',
     goal: '내 말을 옮기고 턴을 넘겨 보세요.',
     learned: ['말은 맞닿은 칸으로 한 칸씩 움직입니다', '한 칸에 AP 1개, AP는 턴마다 2개씩 찹니다', '할 일이 없으면 턴 종료를 누릅니다'],
@@ -86,7 +86,7 @@ export const STAGES = [
   },
   {
     name: '처형하기',
-    art: 'trial-strike.webp',
+    art: 'trial-strike-2.webp',
     brief: '맞닿은 본체를 쓰러뜨리기',
     goal: '정체가 드러난 본체 B1과 B2를 모두 처형하세요.',
     learned: ['상대 본체 둘을 처형하면 이깁니다', '맞닿은 상대 말만 처형할 수 있습니다', '처형은 한 턴에 한 번, 한 판에 네 번까지입니다'],
@@ -102,7 +102,7 @@ export const STAGES = [
   },
   {
     name: '본체 찾기',
-    art: 'guide-scan.webp',
+    art: 'guide-scan-2.webp',
     brief: '구슬로 진짜를 가려내기',
     goal: '숨어 있는 마지막 본체를 구슬로 찾아 처형하세요.',
     learned: ['12시에 온 구슬은 그 턴에 쓸 수 있습니다', '정보 구슬의 결과는 나만 봅니다', '넓게 살핀 뒤 한 말씩 좁혀 갑니다'],
@@ -148,7 +148,7 @@ export const STAGES = [
   },
   {
     name: '본체 숨기기',
-    art: 'trial-hide.webp',
+    art: 'trial-hide-2.webp',
     brief: '치환과 연막으로 속이기',
     goal: '들켜 버린 내 본체를 치환과 연막으로 숨기세요.',
     learned: ['치환은 맞닿은 두 말의 정체를 바꿉니다. 바꾸는 척만 할 수도 있습니다', '연막 속의 본체는 상대가 스캔해도 분신으로 보입니다', '연막은 3턴이 지나면 걷히고, 처형은 막지 못합니다'],
@@ -170,7 +170,7 @@ export const STAGES = [
   },
   {
     name: '단서 모으기',
-    art: 'trial-clue.webp',
+    art: 'trial-clue-2.webp',
     brief: '정보 구슬 네 가지로 추리하기',
     goal: '숨은 본체 하나를 찾아 처형하세요. 여기서는 구슬을 쓰면 차례가 저절로 넘어갑니다.',
     learned: ['구역 탐지로 넓게, 연쇄 탐지로 좁게 살핍니다', '음파 탐지의 거리로 후보를 더 줄입니다', '대조는 이미 아는 말과 비교해야 답이 나옵니다', '분신으로 밝혀진 말에는 메모로 X를 적어 둡니다'],
@@ -208,7 +208,7 @@ export const STAGES = [
   },
   {
     name: '판 흔들기',
-    art: 'trial-quake.webp',
+    art: 'trial-quake-2.webp',
     brief: '전술 구슬 네 가지로 지키기',
     goal: '쫓기는 본체 A2를 지켜 내세요. 여기서도 구슬을 쓰면 차례가 저절로 넘어갑니다.',
     learned: ['추적 표식을 붙인 말이 치환되면 진짜인지 알 수 있습니다', '충격파는 맞닿은 상대 말을 원하는 칸으로 보냅니다', '장애물은 맞닿은 두 칸을 막습니다', '원격 치환은 멀리 떨어진 말과도 정체를 바꿉니다'],
@@ -229,7 +229,7 @@ export const STAGES = [
   },
   {
     name: '함정 가려내기',
-    art: 'trial-trap.webp',
+    art: 'trial-trap-2.webp',
     brief: '함정을 피하고 이용하기',
     goal: 'B2와 B3 가운데 하나는 본체, 하나는 함정입니다. 본체만 골라 처형하세요.',
     learned: ['함정을 처형한 사람은 자기 본체 하나를 함께 잃습니다', '함정은 움직이지 못하고, 충격파에도 밀리지 않습니다', '한 번이라도 움직인 말은 함정이 아닙니다', '함정 탐지, 정밀 판별, 대조는 함정을 알아봅니다'],
@@ -254,7 +254,7 @@ export const STAGES = [
   },
   {
     name: '꾸미고 지키기',
-    art: 'trial-mask.webp',
+    art: 'trial-mask-2.webp',
     brief: '위장, 보호막, 행군 써 보기',
     goal: '직접 쳐들어온 상대 본체 B1을 속이고, 막고, 에워싸 처형하세요. 여기서도 위장과 보호막을 쓰면 차례가 저절로 넘어갑니다.',
     learned: ['위장한 분신은 상대가 스캔하면 본체로 보입니다', '보호막을 씌운 말은 상대의 다음 차례가 끝날 때까지 처형당하지 않습니다', '행군은 AP 없이 말을 세 개까지 한 칸씩 옮깁니다'],
@@ -279,7 +279,7 @@ export const STAGES = [
   },
   {
     name: '실전',
-    art: 'guide-camp.webp',
+    art: 'guide-camp-2.webp',
     brief: '쉬운 컴퓨터와 끝까지 겨루기',
     goal: '쉬운 컴퓨터를 이기세요. 말은 8개씩, 시간 제한은 없습니다.',
     learned: ['이제 모든 규칙을 직접 써 봤습니다'],

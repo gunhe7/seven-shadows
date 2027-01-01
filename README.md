@@ -100,13 +100,19 @@ node tools/simulate.mjs 300     # 헤드리스 AI vs AI 회귀/밸런스 테스�
   - `kit-lock` 구슬을 무는 발톱 고리(`src/socket.js`), `kit-seal` 자물통(잠김 / 열림), `kit-chain` 이어 붙이는 쇠사슬, `kit-arrow` 단계 모드의 화살촉.
   - `kit-hex`(작게 쓰는 것은 `kit-hex-s`) 6칸: 빈 홈, 이긴 판, 진 판, 치른 판, 행동력, 쓴 행동력. `kit-token` 본체 증표, `kit-trap` 함정 증표, `kit-pips` 본체 / 처형 기회, `kit-icons` 버튼 그림, `kit-hero-*` 초상화.
 - `tools/scene/pouch.webp` - 게임 방법의 뽑기 그림에 들어가는 주머니 (게임 화면의 주머니는 C++ 엔진이 바로 그린다). `tools/bake-scene.html`의 `bakePouch`가 `tools/scene/pouch.glsl`을 빛 추적으로 굽는다.
-- `public/assets/guide-*.webp` - 게임 방법의 장면 그림, `trial-*.webp`와 `card-trial.webp` - 단계 모드의 그림. `tools/bake-guide.html`이 게임과 같은 3D 엔진의 카메라를 옮겨 가며 찍는다. 배치와 글은 `src/guide.js`, 모양은 `src/guide.css`. 말이나 판의 모양을 바꾸면 다시 굽는다.
+- `public/assets/guide-*.webp` - 게임 방법의 장면 그림, `trial-*.webp`와 `card-trial-2.webp` - 단계 모드의 그림. `tools/bake-guide.html`이 게임과 같은 3D 엔진의 카메라를 옮겨 가며 찍는다. 배치와 글은 `src/guide.js`, 모양은 `src/guide.css`. 말이나 판의 모양을 바꾸면 다시 굽는다.
 - 그 밖의 아이콘은 모두 코드 안의 SVG.
 
 ## 3D 판 (C++ / WebAssembly)
 - 판과 말은 `cpp/`의 C++20 엔진이 그린다. `src/board3d.wasm`으로 미리 컴파일해 넣어 두므로 플레이하는 사람은 아무것도 설치하지 않는다.
 - 고친 뒤에는 `npm run build:3d` (Zig 0.17 필요: `winget install zig.zig`). 게임만 고칠 때는 필요 없다.
-- `cpp/mesh.hpp` 말/판/장애물 모양, `cpp/shaders.hpp` 재질과 빛, `cpp/engine.cpp` 장면/그림자/반사/빛 번짐/움직임, `src/board3d.js` 게임과의 연결.
+- `cpp/mesh.hpp` 판/장애물/명패 모양, `cpp/piece_shaders.hpp` 말의 재질, `cpp/shaders.hpp` 나머지 재질과 빛, `cpp/engine.cpp` 장면/그림자/반사/빛 번짐/움직임, `src/board3d.js` 게임과의 연결.
+- 말은 Blender로 깎은 모형이다(`src/piece.bin`, `src/piece-relief.webp`). 두건과 망토는 천 시뮬레이션으로 드리우고, 금자수와 금테의 결은 4096px 요철 그림 한 장에 굽는다. 가까이 볼 때(삼각형 약 9만 9천 개), 판에서 볼 때(약 1만 6천 개), 그림자와 반사(약 3천 개)의 세 벌이 들어 있고 엔진이 화면 크기에 따라 고른다(`engine.cpp`의 `sortPieces`). 푸는 쪽은 `src/piece.js`.
+- 말을 고칠 때만 Blender 5.3과 ffmpeg가 필요하다. 만드는 코드는 `tools/piece/`(`cloth.py` 천, `shape.py` 도형 도구, `build.py` 모형과 무늬, `show.py` 미리보기).
+  1. 천 계산: `blender -b --factory-startup -P tools/piece/drape.py -- <작업 폴더> cloak cape robe hood`
+  2. 모형: `blender -b --factory-startup -P tools/piece/build.py -- <작업 폴더> mesh`
+  3. 무늬: 같은 `build.py`에 `paint hood`, `paint cloak`, `paint cape robe stoles strips`(셋을 동시에 돌려도 된다), 그 뒤 `merge hood cloak cape`
+  4. 압축: `ffmpeg -y -i <작업 폴더>/relief.png -pix_fmt yuv420p -c:v libwebp -quality 70 -compression_level 5 src/piece-relief.webp`
 - 상대 말에 적은 메모(X / ? / !)도 엔진이 그린다: 말의 가슴에 달리는 금테 인장(`buildSeal`), 바꾸면 동전처럼 뒤집힌다. `set_unit` 깃발의 비트 8, 9로 넘긴다.
 - 좌표 글자(A-I, 1-9)는 화면 위에 얹지 않고 석판 테두리에 새긴다(`BOARD_FS`의 `rimAt`). 말 뒤로 가려지므로, 윗줄이 말에 덮여도 읽을 수 있게 아래 테두리에도 새긴다.
 - 파랑(언제나 화면을 보는 사람)은 판 건너의 상대를, 빨강은 보는 사람을 바라본다. 스킬 장면에서는 주인공이 카메라 쪽으로, 때리는 말은 맞는 말 쪽으로 돌아섰다가 돌아온다(`cpp/cine.hpp`의 `facing`).
